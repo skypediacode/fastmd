@@ -1,5 +1,13 @@
 # FastMD Changelog
 
+## [3.7.6] - 2026-12-03
+
+### Fixed
+- Keep the Microsoft Store and portable builds separate when both are installed on the same PC: single-instance launches, recovery snapshots, and WebView2 and export browser profiles no longer cross between them.
+
+### Changed
+- The build script finds `rustup` in `%USERPROFILE%\.cargo\bin` when it is not on `PATH`, so AnyDoc tool sync works from a fresh shell.
+
 ## [3.7.5] - 2026-11-27
 
 ### Changed
