@@ -1,6 +1,7 @@
 #include "ExportManager.h"
 #include "ThemedMessageBox.h"
 #include "AppShutdown.h"
+#include "AppIdentity.h"
 #include "PdfExportHost.h"
 
 #include <QFile>
@@ -107,7 +108,7 @@ QStringList fastHeadlessFlags()
 QString persistentBrowserProfileDir()
 {
     static const QString dir = [] {
-        QString path = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+        QString path = AppIdentity::writableLocation(QStandardPaths::AppLocalDataLocation);
         if (path.isEmpty())
             path = QDir::tempPath() + QStringLiteral("/FastMD");
         path += QStringLiteral("/ExportBrowserProfile");

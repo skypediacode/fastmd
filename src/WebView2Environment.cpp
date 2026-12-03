@@ -1,5 +1,6 @@
 #include "WebView2Environment.h"
 #include "StartupProfiler.h"
+#include "AppIdentity.h"
 
 #include <QDir>
 #include <QList>
@@ -57,7 +58,7 @@ void requestEnvironment(std::function<void(ICoreWebView2Environment*)> cb)
     s.creating = true;
 
     // Writable user-data folder (the exe dir may be read-only, e.g. Program Files).
-    QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    QString dataDir = AppIdentity::writableLocation(QStandardPaths::AppLocalDataLocation);
     if (dataDir.isEmpty())
         dataDir = QDir::tempPath() + QStringLiteral("/FastMD");
     dataDir += QStringLiteral("/WebView2");

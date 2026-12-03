@@ -159,6 +159,7 @@ set(SOURCES
     src/ApplicationTheme.cpp
     src/MainWindow.cpp
     src/DocumentModel.cpp
+    src/AppIdentity.cpp
     src/RecoveryManager.cpp
     src/RecentFilesManager.cpp
     src/RecentFoldersManager.cpp
@@ -510,7 +511,7 @@ if(FASTMD_BUILD_TESTS)
     # Kept separate from MarkdownCompatibilityTest: ExportManagerPdf.cpp drags in
     # Widgets/PrintSupport, and this test drives a real headless browser.
     add_executable(PdfMetadataTest tests/PdfMetadataTest.cpp
-        src/ExportManager.cpp src/ExportManagerPdf.cpp src/PdfExportHost.cpp src/HeaderFooter.cpp
+        src/ExportManager.cpp src/ExportManagerPdf.cpp src/PdfExportHost.cpp src/HeaderFooter.cpp src/AppIdentity.cpp
         src/ExportManagerMarkdown.cpp src/MarkdownExtensions.cpp src/MarkdownToc.cpp
         src/MarkdownPreviewRenderer.cpp src/MathRenderer.cpp src/ApplicationTheme.cpp)
     target_include_directories(PdfMetadataTest PRIVATE src ${md4c_SOURCE_DIR}/src ${WEBVIEW2_INCLUDE_DIR})
@@ -559,7 +560,7 @@ if(FASTMD_BUILD_TESTS)
     # Writes real WebView2 PDFs (and print HTML for a header/footer-enabled
     # browser) for tests/pdf/headerfootercases.py to inspect.
     add_executable(PdfHeaderFooterTest tests/PdfHeaderFooterTest.cpp
-        src/ExportManager.cpp src/ExportManagerPdf.cpp src/PdfExportHost.cpp src/HeaderFooter.cpp
+        src/ExportManager.cpp src/ExportManagerPdf.cpp src/PdfExportHost.cpp src/HeaderFooter.cpp src/AppIdentity.cpp
         src/ExportManagerMarkdown.cpp src/MarkdownExtensions.cpp src/MarkdownToc.cpp
         src/MarkdownPreviewRenderer.cpp src/MathRenderer.cpp src/ApplicationTheme.cpp)
     target_include_directories(PdfHeaderFooterTest PRIVATE src ${md4c_SOURCE_DIR}/src ${WEBVIEW2_INCLUDE_DIR})
@@ -570,7 +571,7 @@ if(FASTMD_BUILD_TESTS)
     # Writes real PDFs from each export path for tests/pdf/outlinecases.py,
     # which checks their bookmarks against the rendered headings.
     add_executable(PdfOutlineTest tests/PdfOutlineTest.cpp
-        src/ExportManager.cpp src/ExportManagerPdf.cpp src/PdfExportHost.cpp src/HeaderFooter.cpp
+        src/ExportManager.cpp src/ExportManagerPdf.cpp src/PdfExportHost.cpp src/HeaderFooter.cpp src/AppIdentity.cpp
         src/ExportManagerMarkdown.cpp src/MarkdownExtensions.cpp src/MarkdownToc.cpp
         src/MarkdownPreviewRenderer.cpp src/MathRenderer.cpp src/ApplicationTheme.cpp)
     target_include_directories(PdfOutlineTest PRIVATE src ${md4c_SOURCE_DIR}/src ${WEBVIEW2_INCLUDE_DIR})

@@ -1,4 +1,5 @@
 #include "RatePrompt.h"
+#include "AppIdentity.h"
 
 #include <QDate>
 #include <QDateTime>
@@ -17,7 +18,6 @@
 
 #ifdef Q_OS_WIN
 #include <windows.h>
-#include <appmodel.h>
 #include <shobjidl.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Services.Store.h>
@@ -48,12 +48,7 @@ constexpr bool kShowAtEveryStoreStartupForUiReview = false;
 
 bool isPackaged()
 {
-#ifdef Q_OS_WIN
-    UINT32 length = 0;
-    return GetCurrentPackageFullName(&length, nullptr) != APPMODEL_ERROR_NO_PACKAGE;
-#else
-    return false;
-#endif
+    return AppIdentity::isPackaged();
 }
 
 bool isEnabledForThisBuild()

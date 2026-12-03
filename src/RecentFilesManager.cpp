@@ -1,5 +1,6 @@
 #include "RecentFilesManager.h"
 #include "AlignedMenu.h"
+#include "AppIdentity.h"
 
 #include <QAction>
 
@@ -7,7 +8,6 @@
 #include <windows.h>
 #include <shlobj.h>
 #include <shobjidl.h>
-#include <appmodel.h>
 #include <QDir>
 #include <string>
 #endif
@@ -46,10 +46,7 @@ void RecentFilesManager::add(const QString& path)
     //     the entry to the running process' real (package) AUMID.
     //   - Unpackaged: main() pins an explicit "Skypedia.FastMD" AUMID (kept in
     //     sync with the shortcut), so we register under the same AppID.
-    static const bool isPackaged = [] {
-        UINT32 len = 0;
-        return GetCurrentPackageFullName(&len, nullptr) != APPMODEL_ERROR_NO_PACKAGE;
-    }();
+    const bool isPackaged = AppIdentity::isPackaged();
 
     const std::wstring nativePath = QDir::toNativeSeparators(path).toStdWString();
     IShellItem* shellItem = nullptr;

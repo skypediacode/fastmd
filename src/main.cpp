@@ -28,21 +28,24 @@
 #include "IconHelper.h"
 #include "CliExport.h"
 #include "QtGpuProbe.h"
+#include "AppIdentity.h"
 #include <QProxyStyle>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <shobjidl.h>
-#include <appmodel.h>
 #endif
 
 namespace {
-constexpr auto kInstanceServerName = "FastMD.SingleInstance.v1";
-
 #ifdef Q_OS_WIN
+std::wstring instanceMutexName()
+{
+    return (QStringLiteral("Local\\") + AppIdentity::instanceKey()).toStdWString();
+}
+
 struct InstanceMutex {
     InstanceMutex()
-        : handle(CreateMutexW(nullptr, FALSE, L"Local\\FastMD.SingleInstance.v1"))
+        : handle(CreateMutexW(nullptr, FALSE, instanceMutexName().c_str()))
         , alreadyExists(handle && GetLastError() == ERROR_ALREADY_EXISTS)
     {
     }
@@ -65,7 +68,7 @@ bool releaseInstanceMutex()
         CloseHandle(mutex.handle);
         mutex.handle = nullptr;
     }
-    HANDLE other = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\FastMD.SingleInstance.v1");
+    HANDLE other = OpenMutexW(SYNCHRONIZE, FALSE, instanceMutexName().c_str());
     if (!other)
         return true;
     CloseHandle(other);
@@ -75,7 +78,7 @@ bool releaseInstanceMutex()
 bool waitForExistingInstanceToExit()
 {
     for (int attempt = 0; attempt != 200; ++attempt) {
-        HANDLE handle = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\FastMD.SingleInstance.v1");
+        HANDLE handle = OpenMutexW(SYNCHRONIZE, FALSE, instanceMutexName().c_str());
         if (!handle)
             return true;
         CloseHandle(handle);
@@ -116,7 +119,7 @@ QStringList launchPaths(const QStringList& args)
 bool forwardToExistingInstance(const QStringList& files)
 {
     QLocalSocket socket;
-    socket.connectToServer(QString::fromLatin1(kInstanceServerName));
+    socket.connectToServer(AppIdentity::instanceKey());
     if (!socket.waitForConnected(300))
         return false;
 
@@ -229,9 +232,7 @@ int main(int argc, char* argv[])
     // MSIX-packaged launches already get a correct AppUserModelID assigned by
     // the OS from the package identity - overriding it here would be wrong,
     // so only do this when running unpackaged.
-    UINT32 packageNameLength = 0;
-    const bool isPackaged = GetCurrentPackageFullName(&packageNameLength, nullptr) != APPMODEL_ERROR_NO_PACKAGE;
-    if (!isPackaged)
+    if (!AppIdentity::isPackaged())
         SetCurrentProcessExplicitAppUserModelID(L"Skypedia.FastMD");
 #endif
 
@@ -341,8 +342,8 @@ int main(int argc, char* argv[])
         }
 #endif
 
-        QLocalServer::removeServer(QString::fromLatin1(kInstanceServerName));
-        if (!instanceServer.listen(QString::fromLatin1(kInstanceServerName))) {
+        QLocalServer::removeServer(AppIdentity::instanceKey());
+        if (!instanceServer.listen(AppIdentity::instanceKey())) {
             if (forwardToExistingInstance(pathsToOpen))
                 return 0;
             return 1;

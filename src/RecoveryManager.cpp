@@ -1,4 +1,5 @@
 #include "RecoveryManager.h"
+#include "AppIdentity.h"
 
 #include <QDataStream>
 #include <QDir>
@@ -15,7 +16,7 @@ const quint16 kVersion = 3;
 
 QString RecoveryManager::recoveryDirectory()
 {
-    const QString path = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+    const QString path = AppIdentity::writableLocation(QStandardPaths::AppDataLocation)
         + QStringLiteral("/recovery");
     QDir().mkpath(path);
     return path;

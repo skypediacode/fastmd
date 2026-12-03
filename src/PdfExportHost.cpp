@@ -1,5 +1,6 @@
 #include "PdfExportHost.h"
 #include "AppShutdown.h"
+#include "AppIdentity.h"
 
 #include <QThread>
 #include <QObject>
@@ -85,7 +86,7 @@ HWND createHostWindow()
 
 QString persistentWebView2ExportProfileDir()
 {
-    QString path = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    QString path = AppIdentity::writableLocation(QStandardPaths::AppLocalDataLocation);
     if (path.isEmpty())
         path = QDir::tempPath() + QStringLiteral("/FastMD");
     path += QStringLiteral("/WebView2Export");
