@@ -1,5 +1,18 @@
 # FastMD Changelog
 
+## [3.7.7] - 2026-12-06
+
+### Added
+- Added smooth editor scrolling for mouse-wheel notches, with immediate pixel-accurate scrolling for touchpads and synchronized preview scrolling.
+- Added toolbar-only formatting and insertion commands to the menus and Shortcuts dialog.
+
+### Changed
+- Slimmed the main toolbar and completed the Format and Insert menus, with the table picker anchored to its toolbar button.
+- The System theme now follows the Windows app mode and updates when Windows switches between light and dark.
+
+### Fixed
+- Fixed toolbar hover highlights that could remain visible after the cursor left.
+
 ## [3.7.6] - 2026-12-03
 
 ### Fixed
