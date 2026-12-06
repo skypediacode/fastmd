@@ -3,6 +3,9 @@
 #include "LanguageSelectorPopup.h"
 #include "StartupProfiler.h"
 #include "CommandShortcutRegistry.h"
+#include "PopupPlacement.h"
+#include <QGuiApplication>
+#include <QScreen>
 
 #include "TabWidget.h"
 #include "MarkdownEditor.h"
@@ -197,6 +200,7 @@ public:
         , m_cb(std::move(callback))
     {
         setAttribute(Qt::WA_DeleteOnClose);
+        setObjectName(QStringLiteral("tableSizePicker"));
         setMouseTracking(true);
         updateSize();
 
@@ -823,6 +827,33 @@ QString MainWindow::currentWorkspaceFolder() const
     return file.isFile() ? file.absolutePath() : QString();
 }
 
+QRect MainWindow::tablePickerFallbackAnchor() const
+{
+    if (m_activeEditor && m_activeEditor->viewport() && m_activeEditor->viewport()->isVisible()) {
+        const QRect cursor = m_activeEditor->cursorRect();
+        if (m_activeEditor->viewport()->rect().intersects(cursor))
+            return QRect(m_activeEditor->viewport()->mapToGlobal(cursor.topLeft()), cursor.size());
+    }
+    return QRect(QCursor::pos(), QSize(1, 1));
+}
+
+void MainWindow::showTablePicker(const QRect& anchorGlobal)
+{
+    if (!m_activeEditor)
+        return;
+    auto* picker = new TableSizePicker([this](int rows, int cols) {
+        if (m_activeEditor) m_activeEditor->fmtTable(rows, cols);
+    }, this);
+    const QScreen* screen = QGuiApplication::screenAt(anchorGlobal.center());
+    if (!screen)
+        screen = QGuiApplication::screenAt(QCursor::pos());
+    if (!screen)
+        screen = QGuiApplication::primaryScreen();
+    const QRect available = screen ? screen->availableGeometry() : QRect(QPoint(0, 0), QSize(1 << 20, 1 << 20));
+    picker->move(PopupPlacement::below(anchorGlobal, picker->size(), available));
+    picker->show();
+}
+
 void MainWindow::copyCurrentFilePath()
 {
     const TabPage* page = m_tabs ? m_tabs->currentPage() : nullptr;
@@ -1322,6 +1353,8 @@ void MainWindow::createMenus()
 {
     // ---- File ----
     auto* file = new AlignedMenu(tr("&File"), this);
+    // Shared toolbar actions carry icons the other File entries do not.
+    file->setActionIconsVisible(false);
     m_menuBar->addMenu(file);
 
     auto mkAct = [&](QMenu* m, const QString& text, QKeySequence sc, auto* recv, auto slot) -> QAction* {
@@ -1367,7 +1400,8 @@ void MainWindow::createMenus()
     auto* actSaveAs  = mkAct(file, tr("Save &As…"),     CommandShortcutRegistry::defaultShortcut(CommandId::FileSaveAs), this, &MainWindow::saveFileAs);
     auto* actSaveAll = mkAct(file, tr("Save A&ll"),     CommandShortcutRegistry::defaultShortcut(CommandId::FileSaveAll), this, &MainWindow::saveAll);
     file->addSeparator();
-    mkAct(file, tr("Close &Tab"), CommandShortcutRegistry::defaultShortcut(CommandId::FileCloseTab), this, [this] {
+    m_fileMenu = file;
+    m_actFileCloseTab = mkAct(file, tr("Close &Tab"), CommandShortcutRegistry::defaultShortcut(CommandId::FileCloseTab), this, [this] {
         if (m_tabs->count() > 0)
             onTabCloseRequested(m_tabs->currentIndex());
     });
@@ -1867,6 +1901,12 @@ void MainWindow::createMenus()
     m_actWordWrap->setChecked(m_wordWrapEnabled);
     m_actWordWrap->setShortcut(CommandShortcutRegistry::defaultShortcut(CommandId::ViewWordWrap));
 
+    m_actSwitchEditorMode = view->addAction(tr("Switch Editor Mode"), this, [this] {
+        if (m_actModeToggle && m_actModeToggle->isEnabled())
+            m_actModeToggle->trigger();
+    });
+    m_actSwitchEditorMode->setShortcut(CommandShortcutRegistry::defaultShortcut(CommandId::ViewSwitchEditorMode));
+
     m_actDocumentSummary = view->addAction(tr("Document &Statistics"), this, &MainWindow::showDocumentSummary);
 
     m_actMathToolbar = new QAction(tr("&Math Toolbar"), this);
@@ -2302,6 +2342,22 @@ void MainWindow::createToolbar()
                                   &MainWindow::openCurrentFolderInTerminal, false);
     m_actToolbarReveal->setProperty("commandPaletteCategory", tr("File"));
     m_actToolbarTerminal->setProperty("commandPaletteCategory", tr("File"));
+    // The same QActions also sit in the File menu under the shorter tab-menu
+    // labels. Tooltips and the palette keep the long names (and so their ids),
+    // and the palette still registers them from m_tbIcons.
+    for (QAction* shared : { m_actToolbarReveal, m_actToolbarTerminal }) {
+        shared->setProperty("commandPaletteTitle", shared->text());
+        shared->setToolTip(shared->text());
+    }
+    m_actToolbarReveal->setText(tr("Reveal in Explorer"));
+    m_actToolbarTerminal->setText(tr("Open Folder in Terminal"));
+    if (m_fileMenu && m_actFileCloseTab) {
+        for (QAction* shared : { m_actToolbarCopyPath, m_actToolbarReveal, m_actToolbarTerminal }) {
+            shared->setProperty("commandPaletteFromToolbar", true);
+            m_fileMenu->insertAction(m_actFileCloseTab, shared);
+        }
+        m_fileMenu->insertSeparator(m_actFileCloseTab);
+    }
     m_toolbar->addSeparator();
 
     // ── Inline formatting ─────────────────────────────────────
@@ -2471,22 +2527,36 @@ void MainWindow::createToolbar()
     
     // Table button — shows a size picker popup
     {
+        // The menu/shortcut/palette action owns the shortcut; the toolbar button is
+        // a proxy so a toolbar click can anchor the picker to the button while
+        // every other source anchors to where it was invoked.
         auto* actTable = addMat(QChar(0xE228), tr("Table"), CommandShortcutRegistry::defaultShortcut(CommandId::InsertTable), this, [this]() {
-            if (!m_activeEditor) return;
-            auto* picker = new TableSizePicker([this](int rows, int cols) {
-                if (m_activeEditor) m_activeEditor->fmtTable(rows, cols);
-            }, this);
-            QPoint pos = QCursor::pos();
-            if (m_tableButton && m_tableButton->isVisible()) {
-                pos = m_tableButton->mapToGlobal(QPoint(0, m_tableButton->height()));
-            }
-            picker->move(pos);
-            picker->show();
-        }, true);
-        
+            QRect anchor = m_tableMenuAnchor;
+            if (anchor.isNull())
+                anchor = tablePickerFallbackAnchor();
+            showTablePicker(anchor);
+        }, true, false);
+
         m_formatActions.append(actTable);
         menuTable = keepPaletteEntry(actTable);
-        m_tableButton = qobject_cast<QToolButton*>(m_toolbar->widgetForAction(actTable));
+
+        auto* toolbarTable = new QAction(tr("Table"), this);
+        toolbarTable->setToolTip(actTable->toolTip());
+        toolbarTable->setProperty("alignedMenuShortcut", actTable->shortcut().toString(QKeySequence::NativeText));
+        toolbarTable->setProperty("commandPaletteHidden", true);
+        connect(toolbarTable, &QAction::triggered, this, [this] {
+            if (m_tableButton && m_tableButton->isVisible()) {
+                showTablePicker(QRect(m_tableButton->mapToGlobal(QPoint(0, 0)), m_tableButton->size()));
+                return;
+            }
+            QRect anchor = tablePickerFallbackAnchor();
+            showTablePicker(anchor);
+        });
+        m_toolbar->addAction(toolbarTable);
+        m_tableButton = qobject_cast<QToolButton*>(m_toolbar->widgetForAction(toolbarTable));
+        if (m_tableButton)
+            m_tableButton->setAccessibleName(tr("Table"));
+        m_tbIcons.append({toolbarTable, false, QChar(0xE228), {}});
     }
     auto* toolbarLink = new QAction(tr("Link"), this);
     toolbarLink->setToolTip(tr("Insert Inline Link"));
@@ -2557,8 +2627,9 @@ void MainWindow::createToolbar()
     m_actModeToggle->setCheckable(true);
     m_actModeToggle->setChecked(true);
     m_actModeToggle->setText(tr("Markdown"));
-    m_actModeToggle->setShortcut(CommandShortcutRegistry::defaultShortcut(CommandId::ViewSwitchEditorMode));
-    m_actModeToggle->setToolTip(tip(tr("Switch editor mode"), m_actModeToggle->shortcut()));
+    // Ctrl+M is owned by View > Switch Editor Mode, not by this action.
+    m_actModeToggle->setToolTip(tip(tr("Switch Editor Mode"),
+        m_actSwitchEditorMode ? m_actSwitchEditorMode->shortcut() : QKeySequence()));
     connect(m_actModeToggle, &QAction::triggered, this, &MainWindow::setEditorMode);
     m_toolbar->addAction(m_actModeToggle);
     m_tbIcons.append({m_actModeToggle, false, QChar(0xE873), {}});
@@ -2572,6 +2643,15 @@ void MainWindow::createToolbar()
     // Table, Image and Math were reachable only from the toolbar. They go in the
     // Insert menu, after the code group and ahead of Links.
     m_insertMenu->insertAction(m_insertLinksAnchor, menuTable);
+    // The menu closes before the chosen action fires, so this is the last point
+    // at which the Table item's geometry is known.
+    connect(m_insertMenu, &QMenu::aboutToHide, this, [this, menuTable] {
+        if (!m_insertMenu || m_insertMenu->activeAction() != menuTable)
+            return;
+        const QRect local = m_insertMenu->actionGeometry(menuTable);
+        m_tableMenuAnchor = QRect(m_insertMenu->mapToGlobal(local.topLeft()), local.size());
+        QTimer::singleShot(0, this, [this] { m_tableMenuAnchor = QRect(); });
+    });
     m_insertMenu->insertAction(m_insertLinksAnchor, menuImage);
     m_insertMenu->insertAction(m_insertLinksAnchor, menuBrowseImage);
     m_insertMenu->insertSeparator(m_insertLinksAnchor);

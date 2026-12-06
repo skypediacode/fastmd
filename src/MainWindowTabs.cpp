@@ -2246,8 +2246,11 @@ void MainWindow::syncCurrentTabUi()
             : readOnly ? readOnlyModeLabel(pg->model->editorMode())
             : (markdown ? tr("Markdown") : tr("Code/Text")));
         m_actModeToggle->setEnabled(!readOnly && !bundled);
+        if (m_actSwitchEditorMode)
+            m_actSwitchEditorMode->setEnabled(m_actModeToggle->isEnabled());
         if (!readOnly) {
-            const QString shortcutText = m_actModeToggle->shortcut().toString(QKeySequence::NativeText);
+            const QString shortcutText = m_actSwitchEditorMode
+                ? m_actSwitchEditorMode->shortcut().toString(QKeySequence::NativeText) : QString();
             m_actModeToggle->setToolTip(tr("Switch Editor Mode (%1)").arg(shortcutText));
         }
     }

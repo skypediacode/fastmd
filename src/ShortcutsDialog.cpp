@@ -297,6 +297,9 @@ void ShortcutsDialog::populateShortcuts()
     if (auto* act = findAction(QStringLiteral("&Word Wrap"))) {
         addShortcutRow(m_tree, viewCat, cleanText(act->text()), act->shortcut());
     }
+    if (auto* act = findAction(QStringLiteral("Switch Editor Mode"))) {
+        addShortcutRow(m_tree, viewCat, cleanText(act->text()), act->shortcut());
+    }
     if (auto* act = findAction(QStringLiteral("&Refresh"))) {
         addShortcutRow(m_tree, viewCat, cleanText(act->text()), act->shortcut());
     }
@@ -403,9 +406,6 @@ void ShortcutsDialog::populateShortcuts()
         else if (text == tr("Page Break")) {
             for (const QKeySequence& shortcut : act->shortcuts())
                 addShortcutRow(m_tree, editorCat, text, shortcut);
-        }
-        else if (text == tr("Markdown") && act->isCheckable()) {
-            addShortcutRow(m_tree, editorCat, tr("Switch Editor Mode"), act->shortcut());
         }
     }
 }

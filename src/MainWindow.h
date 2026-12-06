@@ -356,6 +356,8 @@ private:
     void createMenus();
     void createToolbar();
     QString currentWorkspaceFolder() const;
+    void showTablePicker(const QRect& anchorGlobal);
+    QRect tablePickerFallbackAnchor() const;
     void copyCurrentFilePath();
     void revealCurrentFileInExplorer();
     void openCurrentFolderInTerminal();
@@ -776,6 +778,16 @@ private:
     QAction*      m_actToolbarCopyPath = nullptr;
     QAction*      m_actToolbarTerminal = nullptr;
     QAction*      m_actModeToggle = nullptr;
+    // View > Switch Editor Mode owns Ctrl+M and forwards to m_actModeToggle,
+    // whose label and checked state follow the document and so cannot be a menu item.
+    QAction*      m_actSwitchEditorMode = nullptr;
+    // File > Close Tab: the active-file group is inserted ahead of it once the
+    // toolbar actions exist.
+    QMenu*        m_fileMenu = nullptr;
+    QAction*      m_actFileCloseTab = nullptr;
+    // Global rect of the Insert menu's Table item, held only for the event-loop
+    // turn in which that item was chosen, so the picker opens beside it.
+    QRect         m_tableMenuAnchor;
     QAction*      m_actFormatDocument = nullptr;
     QAction*      m_actHighlight = nullptr;
     // createToolbar() adds the toolbar-hosted editing actions to these menus at

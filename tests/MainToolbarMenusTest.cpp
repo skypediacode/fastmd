@@ -3,9 +3,19 @@
 #include "MainWindow.h"
 #include "MarkdownEditor.h"
 
+#include "PopupPlacement.h"
+
 #include <QAction>
 #include <QApplication>
+#include <QClipboard>
+#include <QCursor>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QMenu>
+#include <QScreen>
+#include <QSet>
+#include <QTest>
 #include <QMenuBar>
 #include <QSettings>
 #include <QStringList>
@@ -13,6 +23,7 @@
 #include <QTemporaryDir>
 #include <QToolBar>
 #include <cstdio>
+#include <functional>
 
 namespace {
 int checks = 0;
@@ -250,6 +261,240 @@ void run()
         }
     }
 
+    // ---- File: active-file group after the Save group -------------------
+    QMenu* file = topLevelMenu(bar, QStringLiteral("File"));
+    CHECK(file);
+    QAction* copyPath = nullptr;
+    QAction* reveal = nullptr;
+    QAction* terminal = nullptr;
+    if (file) {
+        const QStringList items = outline(file);
+        const int saveAll = items.indexOf(QStringLiteral("Save All"));
+        CHECK(saveAll >= 0);
+        CHECK(items.mid(saveAll + 1, 7)
+              == QStringList({ "-", "Copy Path", "Reveal in Explorer",
+                               "Open Folder in Terminal", "-", "Close Tab",
+                               "Reopen Closed Tab" }));
+        copyPath = findIn(file, QStringLiteral("Copy Path"));
+        reveal = findIn(file, QStringLiteral("Reveal in Explorer"));
+        terminal = findIn(file, QStringLiteral("Open Folder in Terminal"));
+        CHECK(copyPath && reveal && terminal);
+        CHECK(!findIn(file, QStringLiteral("Open Active File Folder in External Terminal")));
+    }
+    if (copyPath && reveal && terminal) {
+        // One QAction each, shared with the toolbar; no new shortcuts.
+        const QList<QAction*> toolbarActions = toolbar->actions();
+        for (QAction* shared : { copyPath, reveal, terminal }) {
+            CHECK(toolbarActions.contains(shared));
+            CHECK(shared->shortcuts().isEmpty());
+            CHECK(shared->isVisible());
+        }
+        CHECK(reveal->toolTip() == QStringLiteral("Reveal Active File in Explorer"));
+        CHECK(terminal->toolTip() == QStringLiteral("Open Active File Folder in Terminal"));
+
+        // Unsaved tab: no path, so all three are disabled.
+        CHECK(!copyPath->isEnabled() && !reveal->isEnabled() && !terminal->isEnabled());
+
+        QTemporaryDir dir;
+        CHECK(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("active.md"));
+        QFile out(path);
+        CHECK(out.open(QIODevice::WriteOnly));
+        out.write("# active\n");
+        out.close();
+        CHECK(QMetaObject::invokeMethod(&window, "openFilePath", Qt::DirectConnection,
+                                        Q_ARG(QString, path), Q_ARG(bool, false)));
+        CHECK(copyPath->isEnabled() && reveal->isEnabled() && terminal->isEnabled());
+        QApplication::clipboard()->clear();
+        copyPath->trigger();
+        CHECK(QApplication::clipboard()->text()
+              == QDir::toNativeSeparators(QFileInfo(path).absoluteFilePath()));
+    }
+
+    // ---- View: Switch Editor Mode under Word Wrap ------------------------
+    QMenu* view = topLevelMenu(bar, QStringLiteral("View"));
+    CHECK(view);
+    if (view) {
+        const QStringList items = outline(view);
+        const int wrap = items.indexOf(QStringLiteral("Word Wrap"));
+        CHECK(wrap >= 0 && items.value(wrap + 1) == QStringLiteral("Switch Editor Mode"));
+        QAction* mode = findIn(view, QStringLiteral("Switch Editor Mode"));
+        CHECK(mode);
+        if (mode) {
+            const QKeySequence ctrlM = CommandShortcutRegistry::defaultShortcut(
+                CommandId::ViewSwitchEditorMode);
+            CHECK(ctrlM == QKeySequence(Qt::CTRL | Qt::Key_M));
+            CHECK(!mode->isCheckable());
+            CHECK(mode->shortcut() == ctrlM);
+            int owners = 0;
+            for (auto* candidate : window.findChildren<QAction*>()) {
+                if (candidate->shortcuts().contains(ctrlM))
+                    ++owners;
+            }
+            CHECK(owners == 1);
+
+            // The dynamic toolbar toggle keeps its text and flips with the menu item.
+            QAction* toggle = nullptr;
+            for (QAction* candidate : toolbar->actions()) {
+                if (candidate->isCheckable()
+                    && (plain(candidate->text()) == QStringLiteral("Markdown")
+                        || plain(candidate->text()) == QStringLiteral("Code/Text")))
+                    toggle = candidate;
+            }
+            CHECK(toggle);
+            if (toggle) {
+                CHECK(toggle->shortcuts().isEmpty());
+                CHECK(toggle->toolTip().startsWith(QStringLiteral("Switch Editor Mode")));
+                CHECK(mode->isEnabled() == toggle->isEnabled());
+                const QString before = plain(toggle->text());
+                mode->trigger();
+                CHECK(plain(toggle->text()) != before);
+                mode->trigger();
+                CHECK(plain(toggle->text()) == before);
+            }
+        }
+    }
+
+    // ---- Nothing functional is reachable only from the toolbar -----------
+    {
+        QSet<const QAction*> menuActions;
+        QSet<QString> menuTexts;
+        std::function<void(const QMenu*)> collect = [&](const QMenu* menu) {
+            for (const QAction* action : menu->actions()) {
+                if (action->isSeparator())
+                    continue;
+                menuActions.insert(action);
+                QString label = plain(action->text());
+                while (label.endsWith(QChar(0x2026)) || label.endsWith(QLatin1Char('.')))
+                    label.chop(1);
+                menuTexts.insert(label);
+                if (action->menu())
+                    collect(action->menu());
+            }
+        };
+        for (const QAction* top : bar->actions()) {
+            if (top->menu())
+                collect(top->menu());
+        }
+        // Toolbar controls whose menu counterpart has another label or is a
+        // different action wired to the same slot (proxies and split buttons).
+        const QSet<QString> equivalents = {
+            QStringLiteral("Open"),           // File > Open...
+            QStringLiteral("Find"),           // Edit > Find...
+            QStringLiteral("Insert Math"),    // Insert > Inline Math / Block Math
+            QStringLiteral("Link"),           // Insert > Links > Insert Inline Link...
+            QStringLiteral("Alignment"),      // Format > Align *
+            QStringLiteral("Insert Markdown Image"),
+            QStringLiteral("Markdown"),       // View > Switch Editor Mode
+            QStringLiteral("Code/Text"),
+        };
+        QStringList exclusive;
+        for (const QAction* action : toolbar->actions()) {
+            if (action->isSeparator() || action->text().isEmpty())
+                continue;
+            const QString text = plain(action->text());
+            if (menuActions.contains(action) || menuTexts.contains(text)
+                || equivalents.contains(text))
+                continue;
+            exclusive << text;
+        }
+        if (!exclusive.isEmpty())
+            std::printf("  toolbar-only: %s\n", qPrintable(exclusive.join(QStringLiteral(" | "))));
+        CHECK(exclusive.isEmpty());
+    }
+
+    // ---- Table picker placement -----------------------------------------
+    {
+        const QSize picker(220, 240);
+        const QRect screen(0, 0, 1920, 1040);
+        // Below and left-aligned; whole pixels, no scaling applied.
+        CHECK(PopupPlacement::below(QRect(100, 50, 36, 36), picker, screen) == QPoint(100, 86));
+        // Right edge: shifted left to fit.
+        CHECK(PopupPlacement::below(QRect(1900, 50, 20, 20), picker, screen) == QPoint(1700, 70));
+        // Bottom edge: flips above the anchor.
+        CHECK(PopupPlacement::below(QRect(100, 900, 40, 20), picker, screen) == QPoint(100, 660));
+        // Neither fits: clamped to the bottom of the work area.
+        CHECK(PopupPlacement::below(QRect(0, 100, 40, 20), picker, QRect(0, 0, 400, 300))
+              == QPoint(0, 60));
+        // Secondary monitor to the left (negative origin) and one above (negative y).
+        const QRect left(-1920, 0, 1920, 1080);
+        CHECK(PopupPlacement::below(QRect(-30, 10, 20, 20), picker, left) == QPoint(-220, 30));
+        CHECK(PopupPlacement::below(QRect(-1930, 10, 20, 20), picker, left) == QPoint(-1920, 30));
+        const QRect above(0, -1080, 1920, 1080);
+        CHECK(PopupPlacement::below(QRect(10, -40, 20, 20), picker, above) == QPoint(10, -280));
+        // Fractional scaling (150%) is already folded into logical geometry.
+        CHECK(PopupPlacement::below(QRect(1279, 20, 36, 36), picker, QRect(0, 0, 1280, 693))
+              == QPoint(1060, 56));
+    }
+    QAction* tableAction = nullptr;
+    QAction* tableProxy = nullptr;
+    for (QAction* action : toolbar->actions()) {
+        if (plain(action->text()) == QStringLiteral("Table"))
+            tableProxy = action;
+    }
+    if (insert)
+        tableAction = findIn(insert, QStringLiteral("Table"));
+    CHECK(tableAction && tableProxy && tableAction != tableProxy);
+    if (tableAction && tableProxy && insert && editor) {
+        CHECK(tableProxy->shortcuts().isEmpty());
+        CHECK(tableAction->shortcut() == CommandShortcutRegistry::defaultShortcut(
+                                             CommandId::InsertTable));
+        const auto pickers = [] {
+            QList<QWidget*> found;
+            for (QWidget* widget : QApplication::topLevelWidgets()) {
+                if (widget->objectName() == QStringLiteral("tableSizePicker") && widget->isVisible())
+                    found << widget;
+            }
+            return found;
+        };
+        const auto closePickers = [&] {
+            for (QWidget* widget : pickers())
+                widget->close();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        };
+
+        // Insert-menu invocation: opens at the chosen menu item.
+        closePickers();
+        insert->popup(QPoint(120, 60));
+        QTest::qWait(20);
+        insert->setActiveAction(tableAction);
+        const QRect item = QRect(insert->mapToGlobal(insert->actionGeometry(tableAction).topLeft()),
+                                 insert->actionGeometry(tableAction).size());
+        QTest::keyClick(insert, Qt::Key_Return);
+        QTest::qWait(20);
+        QList<QWidget*> opened = pickers();
+        CHECK(opened.size() == 1);
+        if (opened.size() == 1) {
+            const QScreen* screen = QGuiApplication::screenAt(item.center());
+            const QRect available = screen ? screen->availableGeometry() : QRect(0, 0, 800, 600);
+            const QRect geometry = opened.first()->geometry();
+            CHECK(geometry.topLeft() == PopupPlacement::below(item, geometry.size(), available));
+            CHECK(available.contains(geometry));
+        }
+        closePickers();
+
+        // Shortcut / palette invocation: fallback, still on screen.
+        tableAction->trigger();
+        opened = pickers();
+        CHECK(opened.size() == 1);
+        if (opened.size() == 1) {
+            const QScreen* screen = QGuiApplication::primaryScreen();
+            CHECK(screen && screen->availableGeometry().contains(opened.first()->geometry()));
+        }
+        closePickers();
+
+        // The menu anchor is not remembered by a later non-menu invocation.
+        tableAction->trigger();
+        opened = pickers();
+        CHECK(opened.size() == 1);
+        closePickers();
+
+        // Toolbar proxy opens the same picker.
+        tableProxy->trigger();
+        CHECK(pickers().size() == 1);
+        closePickers();
+    }
+
     // Command Palette: ids are the established ones, each registered once.
     QAction* paletteAction = nullptr;
     for (auto* action : window.findChildren<QAction*>()) {
@@ -269,10 +514,15 @@ void run()
                             "insert.checklist", "insert.blockquote", "insert.heading-1",
                             "insert.heading-6", "insert.horizontal-rule", "insert.table",
                             "insert.image", "insert.inline-math", "insert.block-math",
-                            "insert.browse-image", "edit.replace", "edit.find" })
+                            "insert.browse-image", "edit.replace", "edit.find",
+                            "file.copy-path", "file.reveal-active-file-in-explorer",
+                            "file.open-active-file-folder-in-terminal",
+                            "file.open-active-file-folder-in-external-terminal",
+                            "view.switch-editor-mode", "navigation.switch-language-mode" })
         CHECK(commandCount(registry, QString::fromLatin1(id)) == 1);
     for (const char* gone : { "format.bold", "format.bullet-list", "format.checklist",
-                              "insert.find-and-replace" })
+                              "insert.find-and-replace", "file.reveal-in-explorer",
+                              "file.open-folder-in-terminal" })
         CHECK(commandCount(registry, QString::fromLatin1(gone)) == 0);
 
     editor->document()->setModified(false);
