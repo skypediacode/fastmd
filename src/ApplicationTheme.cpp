@@ -7,6 +7,11 @@
 #include <QColor>
 #include <QPalette>
 #include <QStyle>
+#include <QStyleHints>
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
 
 namespace ApplicationTheme {
 
@@ -66,19 +71,55 @@ bool applyEditorFontFamily(const QString& family)
     return true;
 }
 
+bool systemPrefersDark()
+{
+    switch (QGuiApplication::styleHints()->colorScheme()) {
+    case Qt::ColorScheme::Dark:
+        return true;
+    case Qt::ColorScheme::Light:
+        return false;
+    default:
+        break;
+    }
+#ifdef Q_OS_WIN
+    const COLORREF window = GetSysColor(COLOR_WINDOW);
+    return QColor(GetRValue(window), GetGValue(window), GetBValue(window)).lightness() < 128;
+#else
+    return false;
+#endif
+}
+
+bool resolvesDark(const QString& theme)
+{
+    if (theme == QStringLiteral("system"))
+        return systemPrefersDark();
+    return theme == QStringLiteral("dark");
+}
+
 bool apply(const QString& theme)
 {
-    bool dark = theme == QStringLiteral("dark");
-    if (theme == QStringLiteral("system"))
-        dark = QApplication::palette().color(QPalette::Window).lightness() < 128;
+    const bool dark = resolvesDark(theme);
+    const bool installed = qApp->property("fastmd.applicationTheme").isValid();
 
-    // Palette first: setStyleSheet() repolishes every live widget, and a
-    // stylesheet-styled widget fixes the palette current at that moment onto
-    // itself and its children, which a later setPalette() never reaches.
-    QApplication::setPalette(palette(dark));
-    qApp->setStyleSheet(styleSheet(dark));
+    if (!installed || dark != isDark()) {
+        // Palette first: setStyleSheet() repolishes every live widget, and a
+        // stylesheet-styled widget fixes the palette current at that moment onto
+        // itself and its children, which a later setPalette() never reaches.
+        QApplication::setPalette(palette(dark));
+        qApp->setStyleSheet(styleSheet(dark));
+    }
     qApp->setProperty("fastmd.applicationTheme", theme);
     qApp->setProperty("fastmd.applicationThemeDark", dark);
+
+    if (!qApp->property("fastmd.followsColorScheme").toBool()) {
+        qApp->setProperty("fastmd.followsColorScheme", true);
+        // Queued: Qt emits this from inside its own theme-change handling, which
+        // a palette and stylesheet change should not re-enter.
+        QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, qApp, [] {
+            if (qApp->property("fastmd.applicationTheme").toString() == QStringLiteral("system"))
+                apply(QStringLiteral("system"));
+        }, Qt::QueuedConnection);
+    }
     return dark;
 }
 

@@ -412,6 +412,7 @@ private:
     static void activateOpenDocument(const OpenDocumentRef& document);
 
     void applyTheme(const QString& theme);
+    void followSystemColorScheme();
     void syncWorkspaceHeaderHeight();
     void updateWindowTitle();
     void updatePreview();
@@ -992,6 +993,7 @@ private:
     bool m_scrollSyncing = false;
     bool m_firstPainted = false;
     bool m_themeEverApplied = false;
+    bool m_themeDark = false;
     QTimer* m_writeSettingsTimer = nullptr;
     QTimer* m_wordCountTimer = nullptr;
     int m_lastWordCount = 0;

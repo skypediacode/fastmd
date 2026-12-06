@@ -553,10 +553,7 @@ void MainWindow::ensureFindOverlay()
 
     m_findOverlay = new FindOverlay(m_findController, this);
     syncFindTarget();
-    const bool dark = (m_theme == QStringLiteral("dark"))
-        || (m_theme == QStringLiteral("system")
-            && QApplication::palette().color(QPalette::Window).lightness() < 128);
-    m_findOverlay->setDarkMode(dark);
+    m_findOverlay->setDarkMode(ApplicationTheme::isDark());
 }
 
 // A PDF tab's Editor exists but is hidden and empty: searching it can only ever

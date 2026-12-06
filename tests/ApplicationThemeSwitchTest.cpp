@@ -9,12 +9,20 @@
 // Also guards the Editor font preference: the QSS rule it appends must reach
 // MarkdownEditor (outranking the QPlainTextEdit rule) and nothing else, survive
 // a theme switch, and leave the default stylesheet untouched.
+//
+// And the System theme: it must follow the Windows app mode, not the palette
+// FastMD itself installed (Dark -> System on a light Windows used to stay dark),
+// keep following it while selected, leave explicit Light/Dark alone, and not
+// repolish the application when light/dark does not change. On the windows
+// platform QStyleHints::setColorScheme() runs Qt's own Windows theme-change
+// path, so no Windows setting is touched.
 
 #include "ApplicationTheme.h"
 
 #include <QApplication>
 #include <QHBoxLayout>
 #include <QPlainTextEdit>
+#include <QStyleHints>
 #include <QTabWidget>
 #include <QToolButton>
 #include <QWidget>
@@ -99,6 +107,100 @@ void testRuntimeSwitch(const QString& startTheme)
     }
 }
 
+class StyleChangeCounter : public QObject {
+public:
+    int count = 0;
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (event->type() == QEvent::StyleChange)
+            ++count;
+        return QObject::eventFilter(watched, event);
+    }
+};
+
+void settle()
+{
+    for (int i = 0; i < 3; ++i)
+        QApplication::processEvents();
+}
+
+void setWindowsAppMode(Qt::ColorScheme scheme)
+{
+    QGuiApplication::styleHints()->setColorScheme(scheme);
+    settle();
+}
+
+void checkInstalled(bool dark, const char* theme, int line)
+{
+    check(ApplicationTheme::isDark() == dark, "isDark() matches the expected theme", line);
+    check(isDarkColor(QApplication::palette().color(QPalette::Window)) == dark,
+          "application palette matches the expected theme", line);
+    check(qApp->styleSheet() == ApplicationTheme::styleSheet(dark),
+          "application stylesheet matches the expected theme", line);
+    check(qApp->property("fastmd.applicationTheme").toString() == QLatin1String(theme),
+          "applied theme key is recorded", line);
+}
+
+void testSystemTheme()
+{
+    if (QGuiApplication::platformName() != QStringLiteral("windows")) {
+        std::printf("testSystemTheme skipped: needs the windows platform\n");
+        return;
+    }
+
+    setWindowsAppMode(Qt::ColorScheme::Light);
+    CHECK(!ApplicationTheme::systemPrefersDark());
+    ApplicationTheme::apply(QStringLiteral("dark"));
+    CHECK(!ApplicationTheme::apply(QStringLiteral("system")));
+    checkInstalled(false, "system", __LINE__);
+
+    setWindowsAppMode(Qt::ColorScheme::Dark);
+    CHECK(ApplicationTheme::systemPrefersDark());
+    ApplicationTheme::apply(QStringLiteral("light"));
+    CHECK(ApplicationTheme::apply(QStringLiteral("system")));
+    checkInstalled(true, "system", __LINE__);
+
+    // While System is selected it follows Windows.
+    setWindowsAppMode(Qt::ColorScheme::Light);
+    checkInstalled(false, "system", __LINE__);
+    setWindowsAppMode(Qt::ColorScheme::Dark);
+    checkInstalled(true, "system", __LINE__);
+
+    // Explicit modes do not.
+    ApplicationTheme::apply(QStringLiteral("light"));
+    setWindowsAppMode(Qt::ColorScheme::Light);
+    setWindowsAppMode(Qt::ColorScheme::Dark);
+    checkInstalled(false, "light", __LINE__);
+    ApplicationTheme::apply(QStringLiteral("dark"));
+    setWindowsAppMode(Qt::ColorScheme::Light);
+    checkInstalled(true, "dark", __LINE__);
+    setWindowsAppMode(Qt::ColorScheme::Dark);
+    checkInstalled(true, "dark", __LINE__);
+
+    // Switching to a theme that renders the same does not repolish anything.
+    QWidget probe;
+    probe.show();
+    settle();
+    StyleChangeCounter counter;
+    probe.installEventFilter(&counter);
+    CHECK(ApplicationTheme::apply(QStringLiteral("system")));
+    settle();
+    CHECK(counter.count == 0);
+    checkInstalled(true, "system", __LINE__);
+    setWindowsAppMode(Qt::ColorScheme::Light);
+    CHECK(counter.count > 0);
+    counter.count = 0;
+    CHECK(!ApplicationTheme::apply(QStringLiteral("light")));
+    settle();
+    CHECK(counter.count == 0);
+    checkInstalled(false, "light", __LINE__);
+    probe.removeEventFilter(&counter);
+
+    QGuiApplication::styleHints()->setColorScheme(Qt::ColorScheme::Unknown);
+    settle();
+}
+
 void testEditorFontFamily()
 {
     ApplicationTheme::apply(QStringLiteral("light"));
@@ -145,6 +247,7 @@ int main(int argc, char** argv)
     testRuntimeSwitch(QStringLiteral("light"));
     testRuntimeSwitch(QStringLiteral("dark"));
     testEditorFontFamily();
+    testSystemTheme();
     if (g_failures == 0)
         std::printf("ApplicationThemeSwitchTest: all checks passed\n");
     return g_failures == 0 ? 0 : 1;

@@ -143,6 +143,7 @@
 #include <QShortcut>
 #include <QInputDialog>
 #include <QGuiApplication>
+#include <QStyleHints>
 #include <QScreen>
 #include <QClipboard>
 #include <QShowEvent>
@@ -436,6 +437,8 @@ MainWindow::MainWindow(QWidget* parent, StartupMode mode, StartupSettings startu
     if (m_actTerminal)
         m_actTerminal->setChecked(m_terminalVisible && m_startupMode == StartupMode::Normal);
     applyTheme(m_theme);
+    connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this,
+            &MainWindow::followSystemColorScheme, Qt::QueuedConnection);
     FASTMD_MARK("  ctor: applyTheme");
 
     connect(m_tabs, &TabWidget::editorActivated, this, &MainWindow::onEditorActivated);
@@ -707,15 +710,7 @@ void MainWindow::createWorkspacePanel()
             TabPage* pg = m_tabs->currentPage();
             return pg ? pg->model->filePath() : QString();
         },
-        [this]() -> bool {
-            bool dark = false;
-            if (m_theme == QStringLiteral("dark")) {
-                dark = true;
-            } else if (m_theme == QStringLiteral("system")) {
-                dark = (QApplication::palette().color(QPalette::Window).lightness() < 128);
-            }
-            return dark;
-        },
+        []() { return ApplicationTheme::isDark(); },
         this);
     // Read-only: the selection is copied out of the editor, never edited or cleared.
     m_workspacePanelCtrl->setSearchSeedProvider([this]() -> QString {
@@ -2723,9 +2718,7 @@ void MainWindow::ensureMathToolbar()
 {
     if (m_mathToolbar || !m_toolbarRootWidget || !m_toolbarRootLayout)
         return;
-    const bool dark = m_theme == QStringLiteral("dark")
-        || (m_theme == QStringLiteral("system")
-            && QApplication::palette().color(QPalette::Window).lightness() < 128);
+    const bool dark = ApplicationTheme::isDark();
     m_mathToolbar = std::make_unique<MathToolbar>(m_toolbarRootWidget, dark);
     m_mathToolbar->containerWidget()->installEventFilter(this);
     m_mathToolbar->setMatrixButtonHandler([this]() { openMatrixInsertDialog(); });
@@ -2741,9 +2734,7 @@ void MainWindow::ensureChemistryToolbar()
 {
     if (m_chemistryToolbar || !m_toolbarRootWidget || !m_toolbarRootLayout)
         return;
-    const bool dark = m_theme == QStringLiteral("dark")
-        || (m_theme == QStringLiteral("system")
-            && QApplication::palette().color(QPalette::Window).lightness() < 128);
+    const bool dark = ApplicationTheme::isDark();
     m_chemistryToolbar = std::make_unique<ChemistryToolbar>(m_toolbarRootWidget, dark);
     m_chemistryToolbar->containerWidget()->installEventFilter(this);
     // Right before the splitter, i.e. after the Math toolbar if it exists.
@@ -2902,7 +2893,8 @@ void MainWindow::applyTheme(const QString& theme)
     Q_ASSERT_X(alreadyApplied || m_themeEverApplied, "MainWindow::applyTheme",
                "startup re-applied the application stylesheet: theme value diverged from main()");
     m_themeEverApplied = true;
-    bool dark = alreadyApplied ? ApplicationTheme::isDark() : ApplicationTheme::apply(theme);
+    const bool dark = alreadyApplied ? ApplicationTheme::isDark() : ApplicationTheme::apply(theme);
+    m_themeDark = dark;
 
     // A theme change is one of the things that can change how a document renders
     // without editing it, so every tab's cached "preview is current" state is
@@ -3013,8 +3005,24 @@ void MainWindow::syncWorkspaceHeaderHeight()
 void MainWindow::setTheme(const QString& theme)
 {
     ApplicationTheme::apply(theme);
-    applyTheme(theme);
+    // The theme is application-wide. A window left behind would keep the old
+    // chrome, and its writeSettings() would persist the old choice.
+    for (QWidget* topLevel : QApplication::topLevelWidgets()) {
+        if (auto* window = qobject_cast<MainWindow*>(topLevel))
+            window->applyTheme(theme);
+    }
     writeSettings();
+}
+
+// A Windows app-mode change. ApplicationTheme re-applies System on its own; the
+// call here only removes any dependence on which queued slot runs first. Every
+// window then re-themes its own chrome, and only if light/dark really changed.
+void MainWindow::followSystemColorScheme()
+{
+    if (m_theme == QStringLiteral("system"))
+        ApplicationTheme::apply(m_theme);
+    if (ApplicationTheme::isDark() != m_themeDark)
+        applyTheme(m_theme);
 }
 
 // ---------------------------------------------------------------------------
