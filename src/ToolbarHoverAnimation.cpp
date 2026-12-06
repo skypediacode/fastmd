@@ -275,10 +275,14 @@ private:
             return value.isValid() ? value.value<QColor>() : fallback;
         };
 
+        // Stop before comparing. A Leave that arrives before the fade-in's first
+        // frame finds the value still at the hover-out target; returning early
+        // there left the fade-in running, and the button ended fully
+        // highlighted with no hover owner and no later event to clear it.
         auto start = [hovered](QVariantAnimation* animation, const QColor& current, const QColor& target) {
+            animation->stop();
             if (current == target)
                 return;
-            animation->stop();
             animation->setDuration(hovered ? kHoverInDuration : kHoverOutDuration);
             animation->setStartValue(current);
             animation->setEndValue(target);

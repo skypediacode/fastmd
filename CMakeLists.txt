@@ -439,6 +439,13 @@ if(FASTMD_BUILD_TESTS)
     target_include_directories(NativeWindowCursorSyncTest PRIVATE src)
     target_link_libraries(NativeWindowCursorSyncTest PRIVATE Qt6::Widgets)
 
+    add_executable(ToolbarHoverAnimationTest tests/ToolbarHoverAnimationTest.cpp
+        src/ToolbarHoverAnimation.cpp)
+    target_include_directories(ToolbarHoverAnimationTest PRIVATE src)
+    target_link_libraries(ToolbarHoverAnimationTest PRIVATE Qt6::Widgets Qt6::Test)
+    target_compile_definitions(ToolbarHoverAnimationTest PRIVATE
+        FASTMD_QT_PLATFORMS_DIR="$<TARGET_FILE_DIR:Qt6::Core>/../plugins/platforms")
+
     add_executable(ProportionalSplitterGeometryTest tests/ProportionalSplitterGeometryTest.cpp)
     target_include_directories(ProportionalSplitterGeometryTest PRIVATE src)
     target_link_libraries(ProportionalSplitterGeometryTest PRIVATE Qt6::Core)
