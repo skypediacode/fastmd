@@ -73,6 +73,7 @@ QString expectedTab(Id id)
     case Id::ShowExportSuccessDialog:
         return QStringLiteral("General");
     case Id::HighlightCurrentLine:
+    case Id::SmoothScrolling:
     case Id::RenderSingleLineBreaks:
     case Id::DefaultEditorMode:
     case Id::AutoSave:
@@ -125,6 +126,7 @@ QString values(const PreferencesDialog& d)
         QString::number(d.openImagesExternally()), QString::number(d.showExportSuccessDialog()),
         QString::number(static_cast<int>(d.defaultNewDocMode())),
         QString::number(d.highlightCurrentLineEnabled()),
+        QString::number(d.smoothScrollingEnabled()),
         QString::number(d.renderSingleLineBreaksEnabled()),
         QString::number(d.autoSaveEnabled()), QString::number(d.autoSaveDelayMs()),
         QString::number(d.crashRecoveryEnabled()),

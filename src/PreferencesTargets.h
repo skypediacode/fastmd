@@ -29,6 +29,7 @@ enum class Id {
     OpenImagesExternally,
     ShowExportSuccessDialog,
     HighlightCurrentLine,
+    SmoothScrolling,
     RenderSingleLineBreaks,
     DefaultEditorMode,
     AutoSave,

@@ -263,6 +263,7 @@ void MainWindow::showPreferences(std::optional<PreferencesTargets::Id> target)
     dlg.setAutoSaveDelayMs(m_autoSaveDelayMs);
     dlg.setCrashRecoveryEnabled(m_crashRecoveryEnabled);
     dlg.setHighlightCurrentLineEnabled(m_highlightCurrentLineEnabled);
+    dlg.setSmoothScrollingEnabled(m_smoothScrollingEnabled);
     dlg.setRenderSingleLineBreaksEnabled(m_renderSingleLineBreaks);
     // Opening Preferences is one of the three surfaces allowed to trigger the
     // installed-language enumeration.
@@ -297,6 +298,8 @@ void MainWindow::showPreferences(std::optional<PreferencesTargets::Id> target)
             m_renderSingleLineBreaks != dlg.renderSingleLineBreaksEnabled();
         m_renderSingleLineBreaks = dlg.renderSingleLineBreaksEnabled();
         m_tabs->setCurrentLineHighlightEnabled(m_highlightCurrentLineEnabled);
+        m_smoothScrollingEnabled = dlg.smoothScrollingEnabled();
+        m_tabs->setSmoothScrollingEnabled(m_smoothScrollingEnabled);
         for (QTimer* timer : m_autoSaveTimers)
             timer->setInterval(m_autoSaveDelayMs);
         // applySpellCheckState() persists on its own, so this must run before

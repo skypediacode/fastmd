@@ -1165,6 +1165,24 @@ void PreviewWidget::setBodyFontFamily(const QString& family)
     pushBodyFont();
 }
 
+void PreviewWidget::setSmoothScrolling(bool enabled)
+{
+    if (m_smoothScrolling == enabled)
+        return;
+    m_smoothScrolling = enabled;
+    pushSmoothScrolling();
+}
+
+void PreviewWidget::pushSmoothScrolling()
+{
+    if (!d || !d->shellReady)
+        return;
+    QJsonObject msg;
+    msg["type"] = "smoothScrolling";
+    msg["enabled"] = m_smoothScrolling;
+    d->postJson(msg);
+}
+
 void PreviewWidget::setDocumentSpacing(const DocumentSpacing::Settings& spacing)
 {
     const DocumentSpacing::Settings normalized = DocumentSpacing::normalized(spacing);
@@ -1395,6 +1413,8 @@ void PreviewWidget::handleWebMessage(const QString& json)
             pushBodyFont();
         if (!m_documentSpacing.isDefault())
             pushDocumentSpacing();
+        if (!m_smoothScrolling)
+            pushSmoothScrolling();
         pushContent();
     } else if (type == "resync") {
         // The page refused a patch: its body is not the one the patch was

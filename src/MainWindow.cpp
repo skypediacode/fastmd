@@ -3093,24 +3093,26 @@ void MainWindow::connectEditor(MarkdownEditor* editor, PreviewWidget* preview)
         });
 
         // Bidirectional proportional scroll sync. The WebView2 preview has no
-        // QScrollBar, so its position is expressed as a fraction (0..1).
-        connect(editor->verticalScrollBar(), &QScrollBar::valueChanged,
-                this, [this](int) {
+        // QScrollBar, so its position is expressed as a fraction (0..1). Each
+        // side follows the other's rendered position, frame by frame while a
+        // wheel animation runs, and never animates as a follower; a follower
+        // update also cancels any animation of its own. With smooth scrolling
+        // off the editor's position is its whole-line scrollbar value.
+        connect(editor, &MarkdownEditor::scrollPositionChanged,
+                this, [this]() {
             if (m_scrollSyncing || !m_activeEditor || !m_activePreview) return;
-            QScrollBar* src = m_activeEditor->verticalScrollBar();
-            int srcMax = src->maximum();
+            const int srcMax = m_activeEditor->verticalScrollBar()->maximum();
             if (srcMax == 0) return;
             m_scrollSyncing = true;
-            m_activePreview->setScrollFraction(double(src->value()) / srcMax);
+            m_activePreview->setScrollFraction(m_activeEditor->scrollPosition() / srcMax);
             m_scrollSyncing = false;
         });
         connect(preview, &PreviewWidget::scrolled,
                 this, [this](double fraction) {
             if (m_scrollSyncing || !m_activeEditor || !m_activePreview) return;
             if (m_activePreview->isRefreshing()) return;
-            QScrollBar* dst = m_activeEditor->verticalScrollBar();
             m_scrollSyncing = true;
-            dst->setValue(qRound(fraction * dst->maximum()));
+            m_activeEditor->setScrollPosition(fraction * m_activeEditor->verticalScrollBar()->maximum());
             m_scrollSyncing = false;
         });
     }

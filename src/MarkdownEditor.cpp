@@ -61,6 +61,9 @@ bool setWindowsTitleBarDarkMode(QWidget* window, bool dark, bool includeCaptionC
 #endif
 
 namespace {
+// Smooth scrolling moves the viewport up by a sub-line offset and relies on
+// the editor's own top edge to clip it; with a positive padding the visible
+// top edge of the text would move with the offset.
 constexpr int kEditorTopPadding = 0;
 constexpr int kLineNumberGutterGap = 0;
 
@@ -298,6 +301,17 @@ MarkdownEditor::MarkdownEditor(QWidget* parent, int fontPixelSize)
             this, &MarkdownEditor::onBlockCountChanged);
     connect(this, &QPlainTextEdit::updateRequest,
             this, &MarkdownEditor::onUpdateRequest);
+    connect(verticalScrollBar(), &QScrollBar::valueChanged,
+            this, &MarkdownEditor::onVerticalScrollValueChanged);
+    verticalScrollBar()->installEventFilter(this);
+    // An edit that shrinks the document to the current line would otherwise
+    // leave the sub-line offset showing blank space past the last line.
+    connect(verticalScrollBar(), &QScrollBar::rangeChanged, this, [this](int, int maximum) {
+        if (!m_applyingScroll && m_scrollOffsetPx > 0 && verticalScrollBar()->value() >= maximum)
+            clearScrollOffset();
+    });
+    connect(this, &QPlainTextEdit::cursorPositionChanged,
+            this, &MarkdownEditor::revealCursorFromScrollOffset);
     connect(m_debounce, &QTimer::timeout,
             this,       &MarkdownEditor::contentReady);
     connect(this, &QPlainTextEdit::cursorPositionChanged,
@@ -687,7 +701,7 @@ int MarkdownEditor::lineNumberWidth() const
 void MarkdownEditor::repositionLineNumberArea()
 {
     int w = lineNumberWidth();
-    setViewportMargins(w + kLineNumberGutterGap, kEditorTopPadding, 0, 0);
+    setViewportMargins(w + kLineNumberGutterGap, kEditorTopPadding - m_scrollOffsetPx, 0, 0);
     QRect cr = contentsRect();
     m_lineNumbers->setGeometry(QRect(cr.left(), cr.top(), w, cr.height()));
     emit lineNumberWidthChanged(w);
@@ -695,6 +709,15 @@ void MarkdownEditor::repositionLineNumberArea()
 
 void MarkdownEditor::resizeEvent(QResizeEvent* e)
 {
+    if (m_applyingScroll) {
+        // The viewport grew by the sub-line offset. Keep the scroll range
+        // computed for its natural height, or the maximum would flicker by a
+        // line as the offset comes and goes.
+        if (m_scrollOffsetPx == 0)
+            QPlainTextEdit::resizeEvent(e);
+        return;
+    }
+    clearScrollOffset();
     QPlainTextEdit::resizeEvent(e);
     repositionLineNumberArea();
     scheduleSpellCheck();
@@ -706,8 +729,10 @@ void MarkdownEditor::resizeEvent(QResizeEvent* e)
 void MarkdownEditor::changeEvent(QEvent* e)
 {
     QPlainTextEdit::changeEvent(e);
-    if (e->type() == QEvent::FontChange)
+    if (e->type() == QEvent::FontChange) {
+        clearScrollOffset();
         setTabStopDistance(QFontMetricsF(font()).horizontalAdvance(QLatin1Char(' ')) * 4);
+    }
 }
 
 // A large document is still being highlighted in time slices; whatever is about
@@ -993,6 +1018,8 @@ void MarkdownEditor::wheelEvent(QWheelEvent* e)
         }
     }
 
+    if (m_smoothScrolling && handleSmoothWheel(e))
+        return;
     QPlainTextEdit::wheelEvent(e);
 }
 
@@ -1273,7 +1300,7 @@ void MarkdownEditor::paintLineNumbers(QPaintEvent* event)
     int curLine = textCursor().blockNumber();
     QTextBlock block = firstVisibleBlock();
     int blockNum     = block.blockNumber();
-    int top    = qRound(blockBoundingGeometry(block).translated(contentOffset()).top()) + kEditorTopPadding;
+    int top    = qRound(blockBoundingGeometry(block).translated(contentOffset()).top()) + gutterContentTop();
     int bottom = top + qRound(blockBoundingRect(block).height());
 
     painter.setFont(document()->defaultFont());
@@ -1497,7 +1524,7 @@ QTextBlock MarkdownEditor::gutterBlockAt(int y) const
     const int probe = qBound(0, y, qMax(0, height - 1));
 
     QTextBlock block = firstVisibleBlock();
-    qreal top = blockBoundingGeometry(block).translated(contentOffset()).top() + kEditorTopPadding;
+    qreal top = blockBoundingGeometry(block).translated(contentOffset()).top() + gutterContentTop();
     QTextBlock hit = block;
     while (block.isValid()) {
         const qreal bottom = top + blockBoundingRect(block).height();

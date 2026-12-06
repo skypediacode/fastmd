@@ -12,7 +12,7 @@ constexpr const char* kStartupKeys[] = {
     "files/openHtmlExternally", "files/openImagesExternally", "export/showSuccessDialog",
     "defaultSaveFolder", "defaultNewDocMode",
     "editorFontSize", "editor/fontFamily", "preview/fontFamily",
-    "document/lineSpacing", "document/paragraphSpacing", "document/listSpacing", "gitDiffZoomDelta", "editor/highlightCurrentLine", "editor/renderSingleLineBreaks",
+    "document/lineSpacing", "document/paragraphSpacing", "document/listSpacing", "gitDiffZoomDelta", "editor/highlightCurrentLine", "editor/smoothScrolling", "editor/renderSingleLineBreaks",
     "statusBarVisible", "spellCheck/enabled", "spellCheck/language",
     "find/matchCase", "find/wholeWord", "find/regex", "find/preserveCase",
     "lastSaveFolder", "lastOpenFolder", "lastExportFolder", "workspace/recentFolders",

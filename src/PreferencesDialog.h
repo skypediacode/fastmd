@@ -52,6 +52,8 @@ public:
 
     bool    highlightCurrentLineEnabled() const;
     void    setHighlightCurrentLineEnabled(bool enable);
+    bool    smoothScrollingEnabled() const;
+    void    setSmoothScrollingEnabled(bool enable);
     bool renderSingleLineBreaksEnabled() const;
     void setRenderSingleLineBreaksEnabled(bool enable);
 
@@ -112,6 +114,7 @@ private:
     QRadioButton* m_defaultModeMarkdownRadio = nullptr;
     QRadioButton* m_defaultModePlainTextRadio = nullptr;
     QCheckBox*   m_highlightCurrentLineCheckbox = nullptr;
+    QCheckBox*   m_smoothScrollingCheckbox = nullptr;
     QCheckBox*   m_renderSingleLineBreaksCheckbox = nullptr;
     QPushButton* m_associateMarkdownTextButton = nullptr;
     QPushButton* m_associateAllSupportedButton = nullptr;

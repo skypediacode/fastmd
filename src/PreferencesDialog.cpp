@@ -254,6 +254,7 @@ PreferencesDialog::PreferencesDialog(QWidget* parent)
         m_defaultModePlainTextRadio->setChecked(true);
     }
     m_highlightCurrentLineCheckbox->setChecked(s.value(QStringLiteral("editor/highlightCurrentLine"), true).toBool());
+    m_smoothScrollingCheckbox->setChecked(s.value(QStringLiteral("editor/smoothScrolling"), true).toBool());
     m_renderSingleLineBreaksCheckbox->setChecked(s.value(QStringLiteral("editor/renderSingleLineBreaks"), true).toBool());
 
     connect(buttonBox, &QDialogButtonBox::accepted, this, [this]() {
@@ -279,6 +280,7 @@ PreferencesDialog::PreferencesDialog(QWidget* parent)
         s.setValue(QStringLiteral("defaultNewDocMode"), m_defaultModeMarkdownRadio->isChecked() ?
             static_cast<int>(EditorMode::Markdown) : static_cast<int>(EditorMode::PlainText));
         s.setValue(QStringLiteral("editor/highlightCurrentLine"), m_highlightCurrentLineCheckbox->isChecked());
+        s.setValue(QStringLiteral("editor/smoothScrolling"), m_smoothScrollingCheckbox->isChecked());
         s.setValue(QStringLiteral("editor/renderSingleLineBreaks"), m_renderSingleLineBreaksCheckbox->isChecked());
         accept();
     });
@@ -335,6 +337,7 @@ QList<QWidget*> PreferencesDialog::targetWidgets(PreferencesTargets::Id target) 
     case Id::OpenImagesExternally:     return { m_openImagesExternallyCheckbox };
     case Id::ShowExportSuccessDialog:  return { m_showExportSuccessDialogCheckbox };
     case Id::HighlightCurrentLine:     return { m_highlightCurrentLineCheckbox };
+    case Id::SmoothScrolling:          return { m_smoothScrollingCheckbox };
     case Id::RenderSingleLineBreaks:   return { m_renderSingleLineBreaksCheckbox };
     // The checked radio button is the one Tab would land on.
     case Id::DefaultEditorMode:
@@ -425,6 +428,16 @@ bool PreferencesDialog::highlightCurrentLineEnabled() const
 void PreferencesDialog::setHighlightCurrentLineEnabled(bool enable)
 {
     m_highlightCurrentLineCheckbox->setChecked(enable);
+}
+
+bool PreferencesDialog::smoothScrollingEnabled() const
+{
+    return m_smoothScrollingCheckbox->isChecked();
+}
+
+void PreferencesDialog::setSmoothScrollingEnabled(bool enable)
+{
+    m_smoothScrollingCheckbox->setChecked(enable);
 }
 
 bool PreferencesDialog::renderSingleLineBreaksEnabled() const
@@ -720,6 +733,11 @@ void PreferencesDialog::setupEditorTab(QWidget* tab)
 
     m_highlightCurrentLineCheckbox = new QCheckBox(tr("Highlight current line"), tab);
     layout->addWidget(m_highlightCurrentLineCheckbox);
+
+    m_smoothScrollingCheckbox = new QCheckBox(tr("Smooth scrolling"), tab);
+    m_smoothScrollingCheckbox->setToolTip(
+        tr("Animate mouse wheel scrolling in the editor and Markdown preview."));
+    layout->addWidget(m_smoothScrollingCheckbox);
 
     m_renderSingleLineBreaksCheckbox = new QCheckBox(
         tr("Render single line breaks as visible line breaks"), tab);

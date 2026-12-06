@@ -183,6 +183,8 @@ public:
     void refreshTitle(int index);
     void setDarkMode(bool dark);
     void setCurrentLineHighlightEnabled(bool enabled);
+    // Mouse-wheel animation in every tab's editor and preview, present and future.
+    void setSmoothScrollingEnabled(bool enabled);
     // The Preview font family for every tab's preview, present and future.
     void setPreviewFontFamily(const QString& family);
     void setDocumentSpacing(const DocumentSpacing::Settings& spacing);
@@ -240,6 +242,7 @@ private:
     bool            m_darkMode    = false;
     bool            m_layoutGuard = false;
     bool            m_currentLineHighlightEnabled = true;
+    bool            m_smoothScrollingEnabled = true;
     QString         m_previewFontFamily;
     DocumentSpacing::Settings m_documentSpacing;
     bool            m_spellCheckActive = false;

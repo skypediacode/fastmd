@@ -1,4 +1,5 @@
 #pragma once
+#include <QElapsedTimer>
 #include <QFont>
 #include <QPlainTextEdit>
 #include <QTextBlock>
@@ -19,6 +20,7 @@ class MenuCommandBar;
 class QPropertyAnimation;
 class QFocusEvent;
 class QShowEvent;
+class QHideEvent;
 class QMouseEvent;
 
 class MarkdownEditor : public QPlainTextEdit {
@@ -62,6 +64,18 @@ public:
 
     void setCurrentLineHighlightEnabled(bool enabled);
     bool currentLineHighlightEnabled() const { return m_currentLineHighlightEnabled; }
+
+    // Smooth scrolling (MarkdownEditorScroll.cpp). The position is in visual
+    // lines, the vertical scrollbar's unit; it is fractional only while smooth
+    // scrolling has left the view between two lines. Disabled, every path is
+    // QPlainTextEdit's own whole-line scrolling.
+    void   setSmoothScrollingEnabled(bool enabled);
+    bool   smoothScrollingEnabled() const { return m_smoothScrolling; }
+    double scrollPosition() const;
+    // Immediate, never animated: sync, restore and other programmatic moves.
+    void   setScrollPosition(double lines);
+    bool   isScrollAnimating() const;
+    int    scrollOffsetPixels() const { return m_scrollOffsetPx; }
 
     // Spell checking is entirely inert while this is false: no timer is
     // created, no signal is connected, and no ranges are held.
@@ -196,9 +210,13 @@ signals:
     void lineNumberWidthChanged(int width);
     // MainWindow resolves the document path to its containing folder.
     void terminalRequested(const QString& filePath);
+    // Once per rendered scroll step, whoever caused it.
+    void scrollPositionChanged();
 
 protected:
     void showEvent(QShowEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
     void paintEvent(QPaintEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
     void changeEvent(QEvent* event) override;
@@ -219,6 +237,8 @@ private slots:
     void onBlockCountChanged(int);
     void onUpdateRequest(const QRect& rect, int dy);
     void onTextChanged();
+    void onVerticalScrollValueChanged();
+    void stepScrollAnimation();
 
 private:
     struct BlockSelectionRange {
@@ -289,6 +309,29 @@ private:
     void                flashLine(int line);
 
     bool                m_currentLineHighlightEnabled = true;
+
+    bool                handleSmoothWheel(QWheelEvent* event);
+    void                animateScrollBy(double lines);
+    void                stopScrollAnimation();
+    void                applyScrollPosition(double lines, bool allowOffset);
+    void                setScrollOffset(int pixels);
+    void                clearScrollOffset();
+    void                revealCursorFromScrollOffset();
+    qreal               visualLineHeight(int line) const;
+    int                 gutterContentTop() const;
+
+    bool                m_smoothScrolling = false;
+    // Pixels the top visual line is scrolled past the scrollbar's whole line.
+    // Rendered by moving the viewport up; the editor's own edge clips it.
+    int                 m_scrollOffsetPx = 0;
+    // Set while this class moves the scrollbar or the viewport itself, so the
+    // scrollbar and resize handlers can tell its steps from anyone else's.
+    bool                m_applyingScroll = false;
+    QTimer*             m_scrollAnimTimer = nullptr;
+    QElapsedTimer       m_scrollAnimClock;
+    QElapsedTimer       m_fineWheelClock;
+    double              m_scrollAnimFrom = 0.0;
+    double              m_scrollAnimTo = 0.0;
 
     // Absolute document positions of the misspellings currently painted.
     // Deliberately viewport-scoped, so its size is bounded by the window

@@ -73,6 +73,10 @@ public:
     // Document Spacing (line, paragraph, list). Sent to the page only on a change,
     // or on ready when non-default.
     void setDocumentSpacing(const DocumentSpacing::Settings& spacing);
+    // Chromium animates wheel scrolling itself; when this is off the page
+    // turns mouse-wheel notches into instant scrolls. Sent only when it
+    // differs from the page's default (on).
+    void setSmoothScrolling(bool enabled);
     void ensureInitialized();
 
     // Moves real keyboard focus into the WebView2 child. A plain Qt setFocus()
@@ -249,6 +253,7 @@ private:
     int     m_baseFontSize = FastMdDefaults::PreviewFontSize;
     QString m_bodyFontFamily;
     DocumentSpacing::Settings m_documentSpacing;
+    bool    m_smoothScrolling = true;
     bool    m_refreshing = false;
     double  m_lastScrollFraction = 0.0;
     double  m_lastPostedScrollFraction = 0.0;
@@ -269,6 +274,7 @@ private:
     void pushTheme();                 // sends current theme/font size to the shell
     void pushBodyFont();              // sends the font stack; only on change or ready
     void pushDocumentSpacing();       // sends the spacing variables; only on change or ready
+    void pushSmoothScrolling();
     void updateBrowserAccelerators();
     // True for any standalone read-only document opened via showReadOnlyFile()
     // (HTML or SVG) as opposed to the live Markdown preview shell -- the two

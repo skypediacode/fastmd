@@ -10,6 +10,7 @@
  *     { type: 'scrollToFraction', fraction }    programmatic scroll (sync)
  *     { type: 'scrollToAnchor', id }            outline / heading navigation
  *     { type: 'scrollToSourceLine', line }      one-time post-restore sync
+ *     { type: 'smoothScrolling', enabled }      false: wheel notches scroll instantly
  *   Page -> host  (chrome.webview.postMessage, JSON objects):
  *     { type: 'ready' }                         shell finished loading
  *     { type: 'rendered', seq }                 content displayed (bench uses this)
@@ -1019,10 +1020,37 @@
   // based zoom -- forward it through the same message channel as scroll sync
   // instead, so MainWindow's existing zoomIn()/zoomOut() stay the single
   // source of truth for preview zoom.
+  //
+  // Plain wheel scrolling is Chromium's own, animated when Windows animations
+  // are on. With FastMD's Smooth scrolling turned off, a mouse-wheel notch
+  // (wheelDeltaY a multiple of 120) scrolls the page instantly by the distance
+  // Chromium would have animated. Touchpads and free-spinning wheels, inner
+  // scrollers, and handlers that consumed the event keep native behavior.
+  var smoothWheel = true;
+
+  function innerScroller(el, dy) {
+    for (; el && el.nodeType === 1 && el !== document.body && el !== document.documentElement;
+         el = el.parentElement) {
+      if (el.scrollHeight <= el.clientHeight) continue;
+      var overflow = getComputedStyle(el).overflowY;
+      if (overflow !== 'auto' && overflow !== 'scroll') continue;
+      if (dy < 0 ? el.scrollTop > 0 : el.scrollTop + el.clientHeight < el.scrollHeight) return el;
+    }
+    return null;
+  }
+
   window.addEventListener('wheel', function (ev) {
-    if (!ev.ctrlKey) return;
+    if (ev.ctrlKey) {
+      ev.preventDefault();
+      post({ type: 'zoom', delta: ev.deltaY < 0 ? 1 : -1 });
+      return;
+    }
+    if (smoothWheel || ev.defaultPrevented || ev.shiftKey || ev.altKey || ev.metaKey) return;
+    if (ev.deltaMode !== 0 || ev.deltaX !== 0 || !ev.deltaY) return;
+    if (!ev.wheelDeltaY || ev.wheelDeltaY % 120 !== 0) return;
+    if (innerScroller(ev.target, ev.deltaY)) return;
     ev.preventDefault();
-    post({ type: 'zoom', delta: ev.deltaY < 0 ? 1 : -1 });
+    window.scrollBy({ top: ev.deltaY, left: 0, behavior: 'instant' });
   }, { passive: false });
 
   // Intercept link activation: everything opens in the default browser. This is
@@ -1586,6 +1614,7 @@
         case 'spacing':          setDocumentSpacing(msg.lh || '', msg.pspace || '', msg.ligap || ''); break;
         case 'scrollToFraction': scrollToFraction(msg.fraction || 0, !!msg.smooth); break;
         case 'scrollToSourceLine': scrollToSourceLine(msg.line || 0, !!msg.flash); break;
+        case 'smoothScrolling':  smoothWheel = msg.enabled !== false; break;
         case 'scrollToAnchor':
           var t = document.getElementById(msg.id) ||
                   document.querySelector('[name="' + msg.id + '"]');

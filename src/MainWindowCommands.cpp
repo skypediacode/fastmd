@@ -142,6 +142,7 @@ const QHash<QString, QStringList>& titleAliases()
         { QStringLiteral("open image files externally"), { QStringLiteral("picture"), QStringLiteral("photo"), QStringLiteral("image viewer"), QStringLiteral("external viewer"), QStringLiteral("default app") } },
         { QStringLiteral("show dialog after export"), { QStringLiteral("export dialog"), QStringLiteral("open exported file") } },
         { QStringLiteral("highlight current line"), { QStringLiteral("current line"), QStringLiteral("cursor line"), QStringLiteral("line highlight") } },
+        { QStringLiteral("smooth scrolling"), { QStringLiteral("scroll"), QStringLiteral("animation"), QStringLiteral("mouse wheel"), QStringLiteral("touchpad") } },
         { QStringLiteral("render single line breaks"), { QStringLiteral("line break"), QStringLiteral("newline"), QStringLiteral("soft break"), QStringLiteral("commonmark") } },
         { QStringLiteral("default editor mode"), { QStringLiteral("new document"), QStringLiteral("default mode"), QStringLiteral("new file mode") } },
         { QStringLiteral("auto save"),         { QStringLiteral("autosave"), QStringLiteral("save automatically") } },

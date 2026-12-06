@@ -195,6 +195,7 @@ set(SOURCES
     src/CommandPalettePopup.cpp
     src/TextTransforms.cpp
     src/MarkdownFormatting.cpp
+    src/MarkdownEditorScroll.cpp
     src/MarkdownInlineFormatting.cpp
     src/MarkdownMathFormatting.cpp
     src/MarkdownToc.cpp
@@ -862,7 +863,8 @@ if(FASTMD_BUILD_TESTS)
     target_include_directories(MarkdownEditorHighlightingTest PRIVATE
         $<TARGET_PROPERTY:FastMD,INCLUDE_DIRECTORIES>)
     target_compile_definitions(MarkdownEditorHighlightingTest PRIVATE
-        $<TARGET_PROPERTY:FastMD,COMPILE_DEFINITIONS>)
+        $<TARGET_PROPERTY:FastMD,COMPILE_DEFINITIONS>
+        FASTMD_KSYNTAXHIGHLIGHTING_DATA_DIR="${CMAKE_SOURCE_DIR}/resources/ksyntaxhighlighting")
     target_compile_options(MarkdownEditorHighlightingTest PRIVATE
         $<TARGET_PROPERTY:FastMD,COMPILE_OPTIONS>)
     target_link_libraries(MarkdownEditorHighlightingTest PRIVATE
@@ -890,6 +892,18 @@ if(FASTMD_BUILD_TESTS)
     target_compile_options(MarkdownEditorPageBreakTest PRIVATE
         $<TARGET_PROPERTY:FastMD,COMPILE_OPTIONS>)
     target_link_libraries(MarkdownEditorPageBreakTest PRIVATE
+        $<TARGET_PROPERTY:FastMD,LINK_LIBRARIES> Qt6::Test)
+
+    qt_add_executable(MarkdownEditorSmoothScrollTest
+        tests/MarkdownEditorSmoothScrollTest.cpp
+        ${_workspace_test_sources})
+    target_include_directories(MarkdownEditorSmoothScrollTest PRIVATE
+        $<TARGET_PROPERTY:FastMD,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(MarkdownEditorSmoothScrollTest PRIVATE
+        $<TARGET_PROPERTY:FastMD,COMPILE_DEFINITIONS>)
+    target_compile_options(MarkdownEditorSmoothScrollTest PRIVATE
+        $<TARGET_PROPERTY:FastMD,COMPILE_OPTIONS>)
+    target_link_libraries(MarkdownEditorSmoothScrollTest PRIVATE
         $<TARGET_PROPERTY:FastMD,LINK_LIBRARIES> Qt6::Test)
 
     qt_add_executable(PreferencesNavigationTest

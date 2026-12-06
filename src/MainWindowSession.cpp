@@ -544,6 +544,7 @@ void MainWindow::readSettings()
     m_diffZoomDelta = s.value(QStringLiteral("gitDiffZoomDelta"), 0).toInt();
     m_tabs->setDiffZoomDelta(m_diffZoomDelta);
     m_highlightCurrentLineEnabled = s.value(QStringLiteral("editor/highlightCurrentLine"), true).toBool();
+    m_smoothScrollingEnabled = s.value(QStringLiteral("editor/smoothScrolling"), true).toBool();
     // Off by default. The language is validated against what Windows actually
     // has installed the first time any spell-check surface is used, never here
     // - resolving it would spawn the platform factory on the startup path.
@@ -566,6 +567,7 @@ void MainWindow::readSettings()
         m_findController->setOptions(findOptions);
     }
     m_tabs->setCurrentLineHighlightEnabled(m_highlightCurrentLineEnabled);
+    m_tabs->setSmoothScrollingEnabled(m_smoothScrollingEnabled);
     m_lastSaveFolder    = s.value(QStringLiteral("lastSaveFolder")).toString();
     m_lastOpenFolder    = s.value(QStringLiteral("lastOpenFolder")).toString();
     m_lastExportFolder  = s.value(QStringLiteral("lastExportFolder")).toString();
@@ -761,6 +763,7 @@ void MainWindow::writeSettings()
     s.setValue(QStringLiteral("defaultSaveFolder"), m_defaultSaveFolder);
     s.setValue(QStringLiteral("defaultNewDocMode"), static_cast<int>(m_defaultNewDocMode));
     s.setValue(QStringLiteral("editor/highlightCurrentLine"), m_highlightCurrentLineEnabled);
+    s.setValue(QStringLiteral("editor/smoothScrolling"), m_smoothScrollingEnabled);
     s.setValue(QStringLiteral("spellCheck/enabled"), m_spellCheckEnabled);
     s.setValue(QStringLiteral("spellCheck/language"), m_spellCheckLanguage);
     {

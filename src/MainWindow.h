@@ -874,6 +874,7 @@ private:
     QString             m_defaultSaveFolder;
     EditorMode          m_defaultNewDocMode = EditorMode::Markdown;
     bool                m_highlightCurrentLineEnabled = true;
+    bool                m_smoothScrollingEnabled = true;
     // The single authority for spell-check state. Preferences, the Edit menu,
     // the status-bar popup and the Command Palette all mutate it through
     // applySpellCheckState() and never write these members directly.

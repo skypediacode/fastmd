@@ -805,12 +805,14 @@ int TabWidget::addNewTab(const QString& filePath, bool activate,
     page->editor->setMarkdownMode(page->model->editorMode() == EditorMode::Markdown);
     page->editor->setWordWrapEnabled(wordWrapEnabled);
     page->editor->setCurrentLineHighlightEnabled(m_currentLineHighlightEnabled);
+    page->editor->setSmoothScrollingEnabled(m_smoothScrollingEnabled);
     page->editor->setSpellCheckActive(m_spellCheckActive && spellCheckEligible(*page->model));
     FASTMD_MARK("    tab: panes configured");
 
     page->preview->setBaseFontSize(fontSize);
     page->preview->setBodyFontFamily(m_previewFontFamily);
     page->preview->setDocumentSpacing(m_documentSpacing);
+    page->preview->setSmoothScrolling(m_smoothScrollingEnabled);
     if (isImage) {
         page->imageViewer = new ImageViewer;
         ThemeCard::setRole(page->imageViewer, ThemePalette::Editor);
@@ -1040,6 +1042,15 @@ void TabWidget::setCurrentLineHighlightEnabled(bool enabled)
     m_currentLineHighlightEnabled = enabled;
     for (auto* p : m_pages)
         p->editor->setCurrentLineHighlightEnabled(enabled);
+}
+
+void TabWidget::setSmoothScrollingEnabled(bool enabled)
+{
+    m_smoothScrollingEnabled = enabled;
+    for (auto* p : m_pages) {
+        p->editor->setSmoothScrollingEnabled(enabled);
+        p->preview->setSmoothScrolling(enabled);
+    }
 }
 
 void TabWidget::setPreviewFontFamily(const QString& family)

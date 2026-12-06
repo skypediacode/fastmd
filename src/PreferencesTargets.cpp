@@ -42,6 +42,7 @@ const QVector<Spec>& all()
         { Id::OpenImagesExternally,     tr("Open Image Files Externally") },
         { Id::ShowExportSuccessDialog,  tr("Show Dialog After Export") },
         { Id::HighlightCurrentLine,     tr("Highlight Current Line") },
+        { Id::SmoothScrolling,          tr("Smooth Scrolling") },
         { Id::RenderSingleLineBreaks,   tr("Render Single Line Breaks") },
         { Id::DefaultEditorMode,        tr("Default Editor Mode") },
         { Id::AutoSave,                 tr("Auto Save") },
