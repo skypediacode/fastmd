@@ -376,13 +376,13 @@ void ShortcutsDialog::populateShortcuts()
         else if (text == tr("Heading 4")) addShortcutRow(m_tree, editorCat, text, act->shortcut());
         else if (text == tr("Heading 5")) addShortcutRow(m_tree, editorCat, text, act->shortcut());
         else if (text == tr("Heading 6")) addShortcutRow(m_tree, editorCat, text, act->shortcut());
-        else if (text == tr("Bullet list")) addShortcutRow(m_tree, editorCat, text, act->shortcut());
-        else if (text == tr("Numbered list")) addShortcutRow(m_tree, editorCat, text, act->shortcut());
+        else if (text == tr("Bullet List")) addShortcutRow(m_tree, editorCat, text, act->shortcut());
+        else if (text == tr("Numbered List")) addShortcutRow(m_tree, editorCat, text, act->shortcut());
         else if (text == tr("Checklist")) addShortcutRow(m_tree, editorCat, text, act->shortcut());
         else if (text == tr("Blockquote")) addShortcutRow(m_tree, editorCat, text, act->shortcut());
         else if (text == tr("Code Block")) addShortcutRow(m_tree, editorCat, text, act->shortcut());
-        else if (text == tr("Inline math")) addShortcutRow(m_tree, editorCat, text, act->shortcut());
-        else if (text == tr("Block math")) addShortcutRow(m_tree, editorCat, text, act->shortcut());
+        else if (text == tr("Inline Math")) addShortcutRow(m_tree, editorCat, text, act->shortcut());
+        else if (text == tr("Block Math")) addShortcutRow(m_tree, editorCat, text, act->shortcut());
         else if (text == tr("Table")) addShortcutRow(m_tree, editorCat, text, act->shortcut());
         else if (text == tr("Insert Inline Link")) addShortcutRow(m_tree, editorCat, text, act->shortcut());
         else if (text == tr("Insert Reference Link")) addShortcutRow(

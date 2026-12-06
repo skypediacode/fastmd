@@ -778,6 +778,11 @@ private:
     QAction*      m_actModeToggle = nullptr;
     QAction*      m_actFormatDocument = nullptr;
     QAction*      m_actHighlight = nullptr;
+    // createToolbar() adds the toolbar-hosted editing actions to these menus at
+    // the anchors below, so each command keeps its one QAction.
+    QMenu*        m_formatMenu = nullptr;
+    QMenu*        m_insertMenu = nullptr;
+    QAction*      m_insertLinksAnchor = nullptr;
     // The alignment actions are shared by the Format menu and the main toolbar.
     // One QAction per command keeps menu, toolbar, shortcut and palette in sync.
     QAction*      m_actAlignLeft = nullptr;

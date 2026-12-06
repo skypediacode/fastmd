@@ -411,7 +411,7 @@ static const QVector<CommandShortcutDefinition>& definitionsTable()
             CommandId::InsertBulletList,
             "insert.bulletList",
             "Insert",
-            "Bullet list",
+            "Bullet List",
             QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_8),
             {}
         },
@@ -419,7 +419,7 @@ static const QVector<CommandShortcutDefinition>& definitionsTable()
             CommandId::InsertNumberList,
             "insert.numberList",
             "Insert",
-            "Numbered list",
+            "Numbered List",
             QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_7),
             {}
         },
@@ -499,7 +499,7 @@ static const QVector<CommandShortcutDefinition>& definitionsTable()
             CommandId::InsertInlineMath,
             "insert.inlineMath",
             "Insert",
-            "Inline math",
+            "Inline Math",
             QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_M),
             {}
         },
@@ -507,7 +507,7 @@ static const QVector<CommandShortcutDefinition>& definitionsTable()
             CommandId::InsertBlockMath,
             "insert.blockMath",
             "Insert",
-            "Block math",
+            "Block Math",
             QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_B),
             {}
         },

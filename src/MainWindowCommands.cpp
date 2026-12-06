@@ -431,6 +431,10 @@ void MainWindow::registerCommands()
             const QString text = cleanMenuText(action->text());
             if (text.isEmpty())
                 continue;
+            // Menu entries that share a toolbar action keep the palette entry
+            // the toolbar registry produces (category Insert, flat title).
+            if (action->property("commandPaletteFromToolbar").toBool())
+                continue;
             if (QMenu* sub = action->menu()) {
                 // Recent Files/Folders are rebuilt from disk state; their
                 // entries are documents, not commands.
@@ -481,8 +485,7 @@ void MainWindow::registerCommands()
         const QString actionTitle = cleanMenuText(icon.action->text());
         const QString commandTitle = icon.action->property("commandPaletteTitle").toString();
         const QString title = commandTitle.isEmpty() ? actionTitle : commandTitle;
-        if (title.isEmpty() || title.compare(QStringLiteral("Find and Replace"),
-                                             Qt::CaseInsensitive) == 0)
+        if (title.isEmpty())
             continue;
         const QString category = icon.action->property("commandPaletteCategory").toString();
         add(category.isEmpty()

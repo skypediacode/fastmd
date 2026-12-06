@@ -1452,6 +1452,7 @@ void MainWindow::createMenus()
     // command palette and toolbar all invoke exactly the same edit operation.
     auto* formatMenu = new AlignedMenu(tr("F&ormat"), this);
     formatMenu->setActionIconsVisible(false);
+    m_formatMenu = formatMenu;
     m_menuBar->addMenu(formatMenu);
     m_actHighlight = mkAct(formatMenu, tr("Highlight"),
                            CommandShortcutRegistry::defaultShortcut(CommandId::FormatHighlight), this, [this] {
@@ -1498,6 +1499,8 @@ void MainWindow::createMenus()
     // shared with the toolbar and command palette, so their shortcuts and
     // command identities remain unchanged.
     auto* insertMenu = new AlignedMenu(tr("&Insert"), this);
+    insertMenu->setActionIconsVisible(false);
+    m_insertMenu = insertMenu;
     m_menuBar->addMenu(insertMenu);
     auto* dateTimeMenu = new AlignedMenu(tr("Date && Time"), this);
     // Preserve the established command-palette category/IDs while grouping
@@ -1657,6 +1660,7 @@ void MainWindow::createMenus()
     insertMenu->addAction(m_actInsertCodeBlock);
     insertMenu->addSeparator();
     insertMenu->addMenu(linksMenu);
+    m_insertLinksAnchor = linksMenu->menuAction();
     insertMenu->addMenu(footnotesMenu);
     insertMenu->addMenu(calloutMenu);
     insertMenu->addMenu(dateTimeMenu);
@@ -2168,7 +2172,8 @@ void MainWindow::createToolbar()
 
     // Register a Material-icon action and add to the toolbar
     auto addMat = [&](QChar code, const QString& tooltip, QKeySequence sc,
-                      auto* recv, auto slot, bool bindShortcut = true) -> QAction* {
+                      auto* recv, auto slot, bool bindShortcut = true,
+                      bool toolbarButton = true) -> QAction* {
         auto* a = new QAction(tooltip, this);
         a->setToolTip(tip(tooltip, sc));
         // Some toolbar actions intentionally do not bind their shortcut: the
@@ -2178,11 +2183,22 @@ void MainWindow::createToolbar()
             a->setProperty("alignedMenuShortcut", sc.toString(QKeySequence::NativeText));
         if (!sc.isEmpty() && bindShortcut) a->setShortcut(sc);
         connect(a, &QAction::triggered, recv, slot);
-        m_toolbar->addAction(a);
-        if (auto* button = qobject_cast<QToolButton*>(m_toolbar->widgetForAction(a)))
-            button->setAccessibleName(tooltip);
+        if (toolbarButton) {
+            m_toolbar->addAction(a);
+            if (auto* button = qobject_cast<QToolButton*>(m_toolbar->widgetForAction(a)))
+                button->setAccessibleName(tooltip);
+        } else {
+            addAction(a);
+        }
         m_tbIcons.append({a, false, code, {}});
         return a;
+    };
+
+    // The action also lives in a menu, but the palette keeps registering it from
+    // m_tbIcons so its established category and command id do not change.
+    const auto keepPaletteEntry = [](QAction* action) {
+        action->setProperty("commandPaletteFromToolbar", true);
+        return action;
     };
 
     // Keep keyboard-only headings in this registry too so the palette
@@ -2212,10 +2228,11 @@ void MainWindow::createToolbar()
 
     // Convenience: Material-icon formatting button wired to the active editor
     auto addFmtMat = [&](QChar code, const QString& tooltip, QKeySequence sc,
-                         void (MarkdownEditor::*slot)(), bool bindShortcut = true) -> QAction* {
+                         void (MarkdownEditor::*slot)(), bool bindShortcut = true,
+                         bool toolbarButton = true) -> QAction* {
         QAction* a = addMat(code, tooltip, sc, this, [this, slot]() {
             if (m_activeEditor) (m_activeEditor->*slot)();
-        }, bindShortcut);
+        }, bindShortcut, toolbarButton);
         m_formatActions.append(a);
         return a;
     };
@@ -2289,32 +2306,35 @@ void MainWindow::createToolbar()
 
     // ── Inline formatting ─────────────────────────────────────
     // format_bold=0xE238  format_italic=0xE23F  format_strikethrough=0xE257
-    addFmtMat(QChar(0xE238), tr("Bold"),          CommandShortcutRegistry::defaultShortcut(CommandId::FormatBold), &MarkdownEditor::fmtBold);
-    addFmtMat(QChar(0xE23F), tr("Italic"),        CommandShortcutRegistry::defaultShortcut(CommandId::FormatItalic), &MarkdownEditor::fmtItalic);
-    addFmtMat(QChar(0xE257), tr("Strikethrough"), CommandShortcutRegistry::defaultShortcut(CommandId::FormatStrikethrough), &MarkdownEditor::fmtStrike);
-    if (m_actHighlight) {
-        m_actHighlight->setToolTip(tip(tr("Highlight"), m_actHighlight->shortcut()));
-        m_toolbar->addAction(m_actHighlight);
-        if (auto* button = qobject_cast<QToolButton*>(m_toolbar->widgetForAction(m_actHighlight)))
-            button->setAccessibleName(tr("Highlight"));
-        // 2/3 of the box is the 24px glyph that read correctly at 150%. At a
-        // full-box em the pencil's underline bar overflows the icon at every
-        // scale factor, so the bar is clipped at the bottom and sides.
-        m_actHighlight->setProperty("toolbarGlyphScale", 2.0 / 3.0);
-        // The action belongs to Format, so all UI surfaces dispatch through
-        // one command rather than a toolbar proxy.
-        m_tbIcons.append({m_actHighlight, false, QChar(0xE22B), {}});
-    }
+    // Highlight is a Format-menu action only; it no longer has a toolbar button.
+    m_formatMenu->insertAction(m_actHighlight, keepPaletteEntry(
+        addFmtMat(QChar(0xE238), tr("Bold"),          CommandShortcutRegistry::defaultShortcut(CommandId::FormatBold), &MarkdownEditor::fmtBold)));
+    m_formatMenu->insertAction(m_actHighlight, keepPaletteEntry(
+        addFmtMat(QChar(0xE23F), tr("Italic"),        CommandShortcutRegistry::defaultShortcut(CommandId::FormatItalic), &MarkdownEditor::fmtItalic)));
+    m_formatMenu->insertAction(m_actHighlight, keepPaletteEntry(
+        addFmtMat(QChar(0xE257), tr("Strikethrough"), CommandShortcutRegistry::defaultShortcut(CommandId::FormatStrikethrough), &MarkdownEditor::fmtStrike)));
     m_toolbar->addSeparator();
 
     // ── Headings (text icons) ─────────────────────────────────
-    addTxt(QStringLiteral("H1"), tr("Heading 1"), CommandShortcutRegistry::defaultShortcut(CommandId::InsertHeading1), &MarkdownEditor::fmtH1, true, -2);
-    addTxt(QStringLiteral("H2"), tr("Heading 2"), CommandShortcutRegistry::defaultShortcut(CommandId::InsertHeading2), &MarkdownEditor::fmtH2, true, -2);
-    addTxt(QStringLiteral("H3"), tr("Heading 3"), CommandShortcutRegistry::defaultShortcut(CommandId::InsertHeading3), &MarkdownEditor::fmtH3, true, -2);
+    // H1-H3 have toolbar buttons, H4-H6 are keyboard-only; all six are listed
+    // in the Format > Headings submenu, which sits after the Superscript group.
+    auto* headingsMenu = new AlignedMenu(tr("Headings"), this);
+    headingsMenu->setActionIconsVisible(false);
+    m_formatMenu->insertMenu(m_actAlignLeft, headingsMenu);
+    m_formatMenu->insertSeparator(m_actAlignLeft);
+    const auto addHeading = [&](const QString& text, const QString& title, CommandId id,
+                                void (MarkdownEditor::*slot)(), int yOffset, bool toolbarButton) {
+        QAction* heading = addTxt(text, title, CommandShortcutRegistry::defaultShortcut(id), slot,
+                                  true, yOffset, toolbarButton);
+        headingsMenu->addAction(keepPaletteEntry(heading));
+    };
+    addHeading(QStringLiteral("H1"), tr("Heading 1"), CommandId::InsertHeading1, &MarkdownEditor::fmtH1, -2, true);
+    addHeading(QStringLiteral("H2"), tr("Heading 2"), CommandId::InsertHeading2, &MarkdownEditor::fmtH2, -2, true);
+    addHeading(QStringLiteral("H3"), tr("Heading 3"), CommandId::InsertHeading3, &MarkdownEditor::fmtH3, -2, true);
     m_toolbar->addSeparator();
-    addTxt(QStringLiteral("H4"), tr("Heading 4"), CommandShortcutRegistry::defaultShortcut(CommandId::InsertHeading4), &MarkdownEditor::fmtH4, true, 0, false);
-    addTxt(QStringLiteral("H5"), tr("Heading 5"), CommandShortcutRegistry::defaultShortcut(CommandId::InsertHeading5), &MarkdownEditor::fmtH5, true, 0, false);
-    addTxt(QStringLiteral("H6"), tr("Heading 6"), CommandShortcutRegistry::defaultShortcut(CommandId::InsertHeading6), &MarkdownEditor::fmtH6, true, 0, false);
+    addHeading(QStringLiteral("H4"), tr("Heading 4"), CommandId::InsertHeading4, &MarkdownEditor::fmtH4, 0, false);
+    addHeading(QStringLiteral("H5"), tr("Heading 5"), CommandId::InsertHeading5, &MarkdownEditor::fmtH5, 0, false);
+    addHeading(QStringLiteral("H6"), tr("Heading 6"), CommandId::InsertHeading6, &MarkdownEditor::fmtH6, 0, false);
     // format_align_left/center/right/justify. The shared Format-menu actions
     // retain their command identities while the toolbar exposes them through
     // one icon-enabled dropdown.
@@ -2352,23 +2372,17 @@ void MainWindow::createToolbar()
     // ── Block formatting ──────────────────────────────────────
     // format_list_bulleted=0xE241  format_list_numbered=0xE242
     // checklist=0xE6B1  format_quote=0xE244
-    addFmtMat(QChar(0xE241), tr("Bullet list"),   CommandShortcutRegistry::defaultShortcut(CommandId::InsertBulletList), &MarkdownEditor::fmtBulletList);
-    addFmtMat(QChar(0xE242), tr("Numbered list"), CommandShortcutRegistry::defaultShortcut(CommandId::InsertNumberList), &MarkdownEditor::fmtNumberList);
-    addFmtMat(QChar(0xE6B1), tr("Checklist"),     CommandShortcutRegistry::defaultShortcut(CommandId::InsertChecklist), &MarkdownEditor::fmtChecklist);
-    addFmtMat(QChar(0xE244), tr("Blockquote"),    CommandShortcutRegistry::defaultShortcut(CommandId::InsertBlockquote), &MarkdownEditor::fmtQuote);
-    // horizontal_rule=0xF108. This is a glyph, rather than a toolbar
-    // separator, so the insertion command remains clearly discoverable.
-    auto* toolbarHorizontalRule = new QAction(tr("Horizontal Rule"), this);
-    toolbarHorizontalRule->setToolTip(tr("Insert Horizontal Rule"));
-    toolbarHorizontalRule->setProperty(
-        "alignedMenuShortcut", m_actHorizontalRule->shortcut().toString(QKeySequence::NativeText));
-    connect(toolbarHorizontalRule, &QAction::triggered,
-            m_actHorizontalRule, &QAction::trigger);
-    m_toolbar->addAction(toolbarHorizontalRule);
-    if (auto* button = qobject_cast<QToolButton*>(m_toolbar->widgetForAction(toolbarHorizontalRule)))
-        button->setAccessibleName(tr("Insert Horizontal Rule"));
-    m_tbIcons.append({toolbarHorizontalRule, false, QChar(0xF108), {}});
-    m_formatActions.append(toolbarHorizontalRule);
+    // Bullet and Numbered lists keep their buttons; Checklist and Blockquote are
+    // Format-menu items only. All four sit directly in the Format menu.
+    m_formatMenu->insertAction(m_actAlignLeft, keepPaletteEntry(
+        addFmtMat(QChar(0xE241), tr("Bullet List"),   CommandShortcutRegistry::defaultShortcut(CommandId::InsertBulletList), &MarkdownEditor::fmtBulletList)));
+    m_formatMenu->insertAction(m_actAlignLeft, keepPaletteEntry(
+        addFmtMat(QChar(0xE242), tr("Numbered List"), CommandShortcutRegistry::defaultShortcut(CommandId::InsertNumberList), &MarkdownEditor::fmtNumberList)));
+    m_formatMenu->insertAction(m_actAlignLeft, keepPaletteEntry(
+        addFmtMat(QChar(0xE6B1), tr("Checklist"),     CommandShortcutRegistry::defaultShortcut(CommandId::InsertChecklist), &MarkdownEditor::fmtChecklist, true, false)));
+    m_formatMenu->insertAction(m_actAlignLeft, keepPaletteEntry(
+        addFmtMat(QChar(0xE244), tr("Blockquote"),    CommandShortcutRegistry::defaultShortcut(CommandId::InsertBlockquote), &MarkdownEditor::fmtQuote, true, false)));
+    m_formatMenu->insertSeparator(m_actAlignLeft);
     m_toolbar->addSeparator();
 
     // ── Code block, table, link, image ───────────────────────
@@ -2391,6 +2405,14 @@ void MainWindow::createToolbar()
     if (auto* button = qobject_cast<QToolButton*>(m_toolbar->widgetForAction(toolbarCodeBlock)))
         button->setAccessibleName(tr("Code Block"));
     m_tbIcons.append({toolbarCodeBlock, false, QChar(0xE86F), {}});
+    // These toolbar actions are also listed in the Insert menu (added at the end
+    // of this function, once every one of them exists).
+    QAction* menuInlineMath = nullptr;
+    QAction* menuBlockMath = nullptr;
+    QAction* menuTable = nullptr;
+    QAction* menuImage = nullptr;
+    QAction* menuBrowseImage = nullptr;
+
     // ── Math ──────────────────────────────────────────────────
     // The individual actions stay separate so their existing commands,
     // shortcuts, undo behavior and palette entries are unchanged.  The main
@@ -2412,12 +2434,14 @@ void MainWindow::createToolbar()
             m_tbIcons.append({action, false, icon, {}});
             return action;
         };
-        auto* inlineMath = createMathAction(tr("Inline math"),
+        auto* inlineMath = createMathAction(tr("Inline Math"),
             CommandShortcutRegistry::defaultShortcut(CommandId::InsertInlineMath), &MarkdownEditor::fmtMathInline,
             QChar(0xEA5F));
-        auto* blockMath = createMathAction(tr("Block math"),
+        auto* blockMath = createMathAction(tr("Block Math"),
             CommandShortcutRegistry::defaultShortcut(CommandId::InsertBlockMath), &MarkdownEditor::fmtMathBlock,
             QChar(0xE24A));
+        menuInlineMath = keepPaletteEntry(inlineMath);
+        menuBlockMath = keepPaletteEntry(blockMath);
 
         auto* mathAction = new QAction(tr("Insert Math"), this);
         mathAction->setToolTip(tr("Insert Math"));
@@ -2461,6 +2485,7 @@ void MainWindow::createToolbar()
         }, true);
         
         m_formatActions.append(actTable);
+        menuTable = keepPaletteEntry(actTable);
         m_tableButton = qobject_cast<QToolButton*>(m_toolbar->widgetForAction(actTable));
     }
     auto* toolbarLink = new QAction(tr("Link"), this);
@@ -2492,12 +2517,15 @@ void MainWindow::createToolbar()
 
         m_toolbarImageMenu = new ToolbarDropdownMenu(this);
         m_toolbarImageMenu->addAction(actImage);
-        m_toolbarImageMenu->addAction(tr("Browse Image..."), this, [this]() {
+        QAction* actBrowseImage = m_toolbarImageMenu->addAction(tr("Browse Image..."), this, [this]() {
             if (m_activeEditor) {
                 TabPage* pg = m_tabs->currentPage();
                 m_activeEditor->fmtImage(pg ? pg->model->filePath() : QString());
             }
         });
+        m_formatActions.append(actBrowseImage);
+        menuImage = keepPaletteEntry(actImage);
+        menuBrowseImage = keepPaletteEntry(actBrowseImage);
 
         if (m_imageButton) {
             m_imageButton->setObjectName(QStringLiteral("toolbarImageButton"));
@@ -2519,11 +2547,9 @@ void MainWindow::createToolbar()
     // m_toolbar->addSeparator();
 
     // ── Find / Preview ────────────────────────────────────────
-    // search=0xE8B6  find_replace=0xE881  visibility=0xE8F4  open_in_new=0xE89E
+    // search=0xE8B6. Replace has no button: Edit > Replace (Ctrl+H) and the
+    // Find overlay's expand control reach it.
     addMat(QChar(0xE8B6), tr("Find"), CommandShortcutRegistry::defaultShortcut(CommandId::EditFind), this, &MainWindow::openFind, false);
-    // Shortcut shown in the tooltip only; QKeySequence::Replace is already bound
-    // to the Edit ▸ Replace menu action (avoids an ambiguous-shortcut warning).
-    addMat(QChar(0xE881), tr("Find and Replace"), CommandShortcutRegistry::defaultShortcut(CommandId::EditReplace), this, &MainWindow::openReplace, false);
 
     m_toolbar->addSeparator();
 
@@ -2543,6 +2569,16 @@ void MainWindow::createToolbar()
         button->setAutoRaise(false);
         button->setCursor(Qt::PointingHandCursor);
     }
+    // Table, Image and Math were reachable only from the toolbar. They go in the
+    // Insert menu, after the code group and ahead of Links.
+    m_insertMenu->insertAction(m_insertLinksAnchor, menuTable);
+    m_insertMenu->insertAction(m_insertLinksAnchor, menuImage);
+    m_insertMenu->insertAction(m_insertLinksAnchor, menuBrowseImage);
+    m_insertMenu->insertSeparator(m_insertLinksAnchor);
+    m_insertMenu->insertAction(m_insertLinksAnchor, menuInlineMath);
+    m_insertMenu->insertAction(m_insertLinksAnchor, menuBlockMath);
+    m_insertMenu->insertSeparator(m_insertLinksAnchor);
+
     ToolbarHoverAnimation::install(m_toolbar, ThemeCard::ButtonRadius);
     // Every toolbar item exists by now, so the first button's position is
     // well defined once its layout has been activated.
