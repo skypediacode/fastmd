@@ -1,5 +1,10 @@
 # FastMD Changelog
 
+## [3.7.8] - 2026-12-10
+
+### Changed
+- Tightened the spacing between a paragraph and the list it introduces across Preview, Browser Preview, HTML, print, and PDF.
+
 ## [3.7.7] - 2026-12-06
 
 ### Added
