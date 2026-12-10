@@ -186,6 +186,12 @@ void testStylesheet()
     check(css.contains(QStringLiteral("--space: 16px;")), "--space keeps its value");
     check(css.contains(QStringLiteral("line-height: var(--lh, 1.5);")), "body line-height defaults to 1.5");
     check(css.contains(QStringLiteral("p { margin: 0 0 var(--pspace, var(--space)); }")), "paragraph gap");
+    const int leadInAt = css.indexOf(
+        QStringLiteral("p:has(+ ul, + ol) { margin-bottom: calc(var(--pspace, var(--space)) * 0.5); }"));
+    check(leadInAt >= 0, "a paragraph before a list keeps half the paragraph gap");
+    for (const char* rule : { "li > p {", "dd > p {", "blockquote p {" })
+        check(css.indexOf(QLatin1StringView(rule)) > leadInAt,
+              QStringLiteral("%1 } follows the lead-in rule and overrides it").arg(QLatin1StringView(rule)));
     check(css.contains(QStringLiteral("li { margin: var(--li-gap, 0.25em) 0; }")), "tight list item gap");
     check(css.contains(QStringLiteral("li > p { margin-bottom: calc(var(--li-gap, 0.25em) * 2); }")),
           "loose list gap is twice the item gap");

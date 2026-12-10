@@ -59,7 +59,15 @@
     '<h3 id="hq">Before quote</h3><blockquote id="quote"><p>Quoted</p></blockquote>' +
     '<p id="math">Inline \\(\\frac{a}{b}\\) and \\(\\sum_{i=1}^{n}\\frac{x_i}{y_i}\\) with <code>code</code>, <mark>mark</mark>, ' +
       '<kbd>K</kbd> and \\(x^2\\). ' + LOREM + ' Again \\(\\frac{1}{2}\\) and ' + LOREM + '</p>' +
-    '<p>$$\\sum_{i=1}^{n}\\frac{x_i}{y_i}$$</p><p id="last">End</p>';
+    '<p>$$\\sum_{i=1}^{n}\\frac{x_i}{y_i}$$</p>' +
+    '<p id="lead-ol">Lead</p><ol><li>x</li></ol>' +
+    '<p id="lead-loose">Lead</p><ul><li><p>x</p></li><li><p>y</p></li></ul>' +
+    '<p id="lead-task">Lead</p><ul data-fastmd-task-list="1"><li class="task-list-item" data-fastmd-task-item="1">x</li></ul>' +
+    '<blockquote><p id="in-quote">Lead</p><ul><li>x</li></ul></blockquote>' +
+    '<ul><li><p id="in-item">Lead</p><ul><li>x</li></ul></li></ul>' +
+    '<dl><dt>T</dt><dd><p id="in-dd">Lead</p><ul><li>x</li></ul></dd></dl>' +
+    '<section class="footnotes"><ol><li><p id="in-note">Lead</p><ul><li>x</li></ul></li></ol></section>' +
+    '<p id="last">End</p>';
 
   function $(id) { return document.getElementById(id); }
   function cs(el) { return getComputedStyle(el); }
@@ -92,6 +100,16 @@
     var h = $(id), prev = h.previousElementSibling;
     return h.getBoundingClientRect().top - prev.getBoundingClientRect().bottom;
   }
+  // Paragraphs that introduce a list: tight ul, ol, loose, task list.
+  var LEADS = ['p-b', 'lead-ol', 'lead-loose', 'lead-task'];
+  // From the paragraph to the first item's own box, past any collapsed margins.
+  function leadGap(id) {
+    var p = $(id);
+    return p.nextElementSibling.querySelector('li').getBoundingClientRect().top - p.getBoundingClientRect().bottom;
+  }
+  function nestedLeads() {
+    return ['in-quote', 'in-item', 'in-dd', 'in-note'].map(function (id) { return cs($(id)).marginBottom; }).join('|');
+  }
   function geometry() {
     var g = {};
     HEADINGS.forEach(function (id) { g[id + 'Below'] = gapBelow(id); });
@@ -114,6 +132,15 @@
     var baseClip = clipDelta(), baseCode = boxHeight('code'), baseKbd = boxHeight('kbd');
     var baseGeometry = geometry();
     var rootStyle = document.documentElement.style;
+    var baseNested = nestedLeads();
+    LEADS.forEach(function (id) {
+      expect(near(leadGap(id), 8, 0.6), 'default gap from a paragraph to its list is 8px (' + id + ', ' + leadGap(id).toFixed(2) + ')');
+    });
+    expect(near($('loose').getBoundingClientRect().top - $('tight').getBoundingClientRect().bottom, 16, 0.6),
+           'default gap after a list is still 16px');
+    expect(['in-quote', 'in-item', 'in-dd', 'in-note'].every(function (id, i) {
+      return near(px(baseNested.split('|')[i]), [0.5, 0.5, 0.38, 0][i] * FS, 0.1);
+    }), 'quote, list item, definition and footnote paragraphs keep their own gap (' + baseNested + ')');
     expect(!rootStyle.getPropertyValue('--lh') && !rootStyle.getPropertyValue('--pspace')
            && !rootStyle.getPropertyValue('--li-gap'), 'no spacing variable is set by default');
     expect(near(px(cs(document.body).lineHeight), 1.5 * FS), 'default body line-height is 1.5 (' + cs(document.body).lineHeight + ')');
@@ -168,6 +195,11 @@
              'paragraph ' + pt + 'pt: heading margins and block-card margins unchanged');
       var gapAB = $('p-b').getBoundingClientRect().top - $('p-a').getBoundingClientRect().bottom;
       expect(near(gapAB, want, 0.6), 'paragraph ' + pt + 'pt: real gap between paragraphs');
+      LEADS.forEach(function (id) {
+        expect(near(leadGap(id), Math.max(want / 2, 0.25 * FS), 0.6),
+               'paragraph ' + pt + 'pt: gap from ' + id + ' to its list is half, at least the item gap');
+      });
+      expect(nestedLeads() === baseNested, 'paragraph ' + pt + 'pt: nested lead-in gaps unchanged');
       // Natural collapsing: a heading is never closer than the paragraph above.
       HEADINGS.forEach(function (id) {
         var mt = px(cs($(id)).marginTop);
@@ -192,6 +224,9 @@
       expect(near(px(cs($('p-a')).marginBottom), 16) && near(px(cs($('tight')).marginBottom), 16),
              'list ' + entry[2] + 'em: paragraph and list-end gaps independent');
       expect(JSON.stringify(fixedSnapshot()) === JSON.stringify(base), 'list ' + entry[2] + 'em: fixed spacing unchanged');
+      LEADS.forEach(function (id) {
+        expect(near(leadGap(id), Math.max(8, em), 0.6), 'list ' + entry[2] + 'em: gap from ' + id + ' to its list');
+      });
       var gap = $('t3').getBoundingClientRect().top - $('t2').getBoundingClientRect().bottom;
       expect(gap >= -0.5, 'list ' + entry[2] + 'em: items never overlap');
     });

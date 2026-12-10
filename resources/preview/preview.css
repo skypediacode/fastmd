@@ -205,6 +205,11 @@ h6 { --mt: calc(var(--fs) * 1.09); --mb: calc(var(--fs) * 0.364);
 
 /* Paragraphs & vertical rhythm --------------------------------------------- */
 p { margin: 0 0 var(--pspace, var(--space)); }
+/* A paragraph directly before a list introduces it, so it sits at half the
+   paragraph gap. The first item's margin collapses into this one, so it is
+   never less than --li-gap. Keep it above the equally specific `li > p`,
+   `dd > p` and `blockquote p` rules, which own their gaps. */
+p:has(+ ul, + ol) { margin-bottom: calc(var(--pspace, var(--space)) * 0.5); }
 
 ul, ol { margin: 0 0 var(--pspace, var(--space)); padding-left: 1.6em; }
 /* One gap drives every list relationship: tight items, 2x for a loose item's
