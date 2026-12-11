@@ -1368,6 +1368,29 @@ void MarkdownEditor::paste()
     insertIntoBlockSelection(lines, lines.size() <= 1);
 }
 
+void MarkdownEditor::pasteAsPlainText()
+{
+    // QMimeData::text() falls back to URLs, so copied files would otherwise
+    // paste as file:// text.
+    const QMimeData* source = QApplication::clipboard()->mimeData();
+    if (isReadOnly() || !source || !source->hasFormat(QStringLiteral("text/plain")))
+        return;
+
+    const QString text = source->text();
+    if (text.isEmpty())
+        return;
+
+    if (hasBlockSelection()) {
+        paste();
+        return;
+    }
+
+    // The base class's own insertion, reached without the Smart Paste override.
+    QMimeData plain;
+    plain.setText(text);
+    QPlainTextEdit::insertFromMimeData(&plain);
+}
+
 void MarkdownEditor::keyPressEvent(QKeyEvent* event)
 {
     static bool firstKeyEventHandled = false;

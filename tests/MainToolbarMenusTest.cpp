@@ -261,6 +261,37 @@ void run()
         }
     }
 
+    // ---- Edit: Paste as Plain Text directly below Paste ------------------
+    if (edit) {
+        const QStringList items = outline(edit);
+        const int pasteRow = items.indexOf(QStringLiteral("Paste"));
+        CHECK(pasteRow >= 0 && items.value(pasteRow + 1) == QStringLiteral("Paste as Plain Text"));
+        QAction* smart = findIn(edit, QStringLiteral("Paste"));
+        QAction* pastePlain = findIn(edit, QStringLiteral("Paste as Plain Text"));
+        CHECK(smart && pastePlain);
+        if (smart && pastePlain) {
+            const QKeySequence chord(Qt::CTRL | Qt::SHIFT | Qt::Key_V);
+            CHECK(pastePlain->shortcut() == chord);
+            CHECK(smart->shortcut() == QKeySequence(QKeySequence::Paste));
+            int owners = 0;
+            for (auto* candidate : window.findChildren<QAction*>()) {
+                if (candidate->shortcuts().contains(chord))
+                    ++owners;
+            }
+            CHECK(owners == 1);
+
+            const QString url = QStringLiteral("https://example.com/a");
+            QApplication::clipboard()->setText(url);
+            editor->setPlainText(QString());
+            pastePlain->trigger();
+            CHECK(editor->toPlainText() == url);
+            editor->setPlainText(QString());
+            smart->trigger();
+            CHECK(editor->toPlainText() == QStringLiteral("[link text](%1)").arg(url));
+            editor->setPlainText(QString());
+        }
+    }
+
     // ---- File: active-file group after the Save group -------------------
     QMenu* file = topLevelMenu(bar, QStringLiteral("File"));
     CHECK(file);
@@ -514,7 +545,7 @@ void run()
                             "insert.checklist", "insert.blockquote", "insert.heading-1",
                             "insert.heading-6", "insert.horizontal-rule", "insert.table",
                             "insert.image", "insert.inline-math", "insert.block-math",
-                            "insert.browse-image", "edit.replace", "edit.find",
+                            "insert.browse-image", "edit.replace", "edit.find", "edit.paste", "edit.paste-as-plain-text",
                             "file.copy-path", "file.reveal-active-file-in-explorer",
                             "file.open-active-file-folder-in-terminal",
                             "file.open-active-file-folder-in-external-terminal",

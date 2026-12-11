@@ -40,6 +40,7 @@ enum class CommandId {
     EditCut,
     EditCopy,
     EditPaste,
+    EditPasteAsPlainText,
     EditDelete,
     EditSelectAll,
     EditBack,

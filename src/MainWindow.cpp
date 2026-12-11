@@ -1442,6 +1442,7 @@ void MainWindow::createMenus()
     auto* actCut   = new QAction(tr("Cu&t"),   this); actCut->setShortcut(CommandShortcutRegistry::defaultShortcut(CommandId::EditCut));     edit->addAction(actCut);
     auto* actCopy  = new QAction(tr("&Copy"),  this); actCopy->setShortcut(CommandShortcutRegistry::defaultShortcut(CommandId::EditCopy));   edit->addAction(actCopy);
     auto* actPaste = new QAction(tr("&Paste"), this); actPaste->setShortcut(CommandShortcutRegistry::defaultShortcut(CommandId::EditPaste)); edit->addAction(actPaste);
+    auto* actPastePlain = new QAction(tr("Paste as Plain Text"), this); actPastePlain->setShortcut(CommandShortcutRegistry::defaultShortcut(CommandId::EditPasteAsPlainText)); edit->addAction(actPastePlain);
     auto* actDelete = new QAction(tr("&Delete"), this); actDelete->setShortcut(CommandShortcutRegistry::defaultShortcut(CommandId::EditDelete)); edit->addAction(actDelete);
     auto* actSelectAll = new QAction(tr("Select &All"), this); actSelectAll->setShortcut(CommandShortcutRegistry::defaultShortcut(CommandId::EditSelectAll)); edit->addAction(actSelectAll);
     edit->addSeparator();
@@ -1826,6 +1827,25 @@ void MainWindow::createMenus()
             m_workspacePanelCtrl->pasteSelection();
         else if (m_activeEditor)
             m_activeEditor->paste();
+    });
+    connect(actPastePlain, &QAction::triggered, this, [this]() {
+        // Unlike Ctrl+V, no text field claims Ctrl+Shift+V ahead of this window
+        // shortcut, so typing in one must not paste into the document behind it.
+        QWidget* focus = QApplication::focusWidget();
+        if (focus && focus->isVisible() && !qobject_cast<MarkdownEditor*>(focus)) {
+            if (auto* field = qobject_cast<QLineEdit*>(focus)) {
+                field->paste();
+                return;
+            }
+            if (auto* field = qobject_cast<QPlainTextEdit*>(focus)) {
+                field->paste();
+                return;
+            }
+        }
+        // A viewer tab's hidden editor is still writable.
+        const DocumentModel* model = m_tabs ? m_tabs->currentModel() : nullptr;
+        if (m_activeEditor && model && !model->isViewer())
+            m_activeEditor->pasteAsPlainText();
     });
 
     wireEdit(actCaseUpper,    &MarkdownEditor::convertCaseUpper);

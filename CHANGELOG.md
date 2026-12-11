@@ -1,5 +1,10 @@
 # FastMD Changelog
 
+## [Unreleased]
+
+### Added
+- **Edit > Paste as Plain Text** (`Ctrl+Shift+V`) pastes the clipboard's text exactly as it is, without Smart Paste's Markdown conversion.
+
 ## [3.7.9] - 2026-12-11
 
 ### Added

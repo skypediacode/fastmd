@@ -938,6 +938,18 @@ if(FASTMD_BUILD_TESTS)
     target_link_libraries(MarkdownEditorHeadingTest PRIVATE
         $<TARGET_PROPERTY:FastMD,LINK_LIBRARIES> Qt6::Test)
 
+    qt_add_executable(MarkdownEditorPasteTest
+        tests/MarkdownEditorPasteTest.cpp
+        ${_workspace_test_sources})
+    target_include_directories(MarkdownEditorPasteTest PRIVATE
+        $<TARGET_PROPERTY:FastMD,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(MarkdownEditorPasteTest PRIVATE
+        $<TARGET_PROPERTY:FastMD,COMPILE_DEFINITIONS>)
+    target_compile_options(MarkdownEditorPasteTest PRIVATE
+        $<TARGET_PROPERTY:FastMD,COMPILE_OPTIONS>)
+    target_link_libraries(MarkdownEditorPasteTest PRIVATE
+        $<TARGET_PROPERTY:FastMD,LINK_LIBRARIES> Qt6::Test)
+
     qt_add_executable(MainToolbarMenusTest
         tests/MainToolbarMenusTest.cpp
         ${_workspace_test_sources})

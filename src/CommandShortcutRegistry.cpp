@@ -180,6 +180,14 @@ static const QVector<CommandShortcutDefinition>& definitionsTable()
             {}
         },
         {
+            CommandId::EditPasteAsPlainText,
+            "edit.pasteAsPlainText",
+            "Edit",
+            "Paste as Plain Text",
+            QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_V),
+            {}
+        },
+        {
             CommandId::EditDelete,
             "edit.delete",
             "Edit",

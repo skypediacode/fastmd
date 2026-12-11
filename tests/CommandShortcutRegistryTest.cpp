@@ -72,6 +72,18 @@ int main(int argc, char* argv[])
                     "Find/Replace in Files chord is not shared");
         }
     }
+    {
+        const QKeySequence chord(Qt::CTRL | Qt::SHIFT | Qt::Key_V);
+        require(CommandShortcutRegistry::defaultShortcut(CommandId::EditPasteAsPlainText) == chord,
+                "Paste as Plain Text is Ctrl+Shift+V");
+        for (const auto& def : defs) {
+            if (def.commandId != CommandId::EditPasteAsPlainText)
+                require(!CommandShortcutRegistry::defaultShortcuts(def.commandId).contains(chord),
+                        "Paste as Plain Text chord is not shared");
+        }
+        require(CommandShortcutRegistry::defaultShortcut(CommandId::EditPaste)
+                    == QKeySequence(QKeySequence::Paste), "Paste keeps its shortcut");
+    }
     const CommandId headings[] = {
         CommandId::InsertHeading1, CommandId::InsertHeading2, CommandId::InsertHeading3,
         CommandId::InsertHeading4, CommandId::InsertHeading5, CommandId::InsertHeading6,

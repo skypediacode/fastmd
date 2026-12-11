@@ -246,6 +246,9 @@ void ShortcutsDialog::populateShortcuts()
     if (auto* act = findAction(QStringLiteral("&Paste"))) {
         addShortcutRow(m_tree, editCat, cleanText(act->text()), act->shortcut());
     }
+    if (auto* act = findAction(QStringLiteral("Paste as Plain Text"))) {
+        addShortcutRow(m_tree, editCat, cleanText(act->text()), act->shortcut());
+    }
     if (auto* act = findAction(QStringLiteral("&Delete"))) {
         addShortcutRow(m_tree, editCat, cleanText(act->text()), act->shortcut());
     }

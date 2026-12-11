@@ -163,6 +163,7 @@ const QHash<QString, QStringList>& titleAliases()
         { QStringLiteral("cut"),               { QStringLiteral("clipboard") } },
         { QStringLiteral("copy"),              { QStringLiteral("clipboard") } },
         { QStringLiteral("paste"),             { QStringLiteral("clipboard") } },
+        { QStringLiteral("paste as plain text"), { QStringLiteral("clipboard"), QStringLiteral("unformatted"), QStringLiteral("raw") } },
         { QStringLiteral("select all"),        { QStringLiteral("everything") } },
         { QStringLiteral("find"),              { QStringLiteral("search") } },
         { QStringLiteral("replace"),           { QStringLiteral("substitute"), QStringLiteral("find and replace") } },

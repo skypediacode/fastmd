@@ -543,6 +543,7 @@ in the Command Palette (`F1`).
 | Footnote / Named footnote | `Ctrl+Alt+F` / `Ctrl+Alt+Shift+F` |
 | Refresh (Workspace tree, Preview, or Source Control -- whichever has focus) | `F5` |
 | Insert date/time | Insert ▸ Date & Time (Short/Long/Custom format) |
+| Paste as plain text (no Markdown link or image conversion) | `Ctrl+Shift+V` |
 | Duplicate line / Delete line | `Ctrl+D` / `Ctrl+R` |
 | Move line up / down | `Alt+↑` / `Alt+↓` |
 | Word wrap | `Alt+Z` |

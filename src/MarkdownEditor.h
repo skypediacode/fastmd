@@ -101,6 +101,7 @@ public slots:
     void cut();
     void copy();
     void paste();
+    void pasteAsPlainText();
     void zoomIn(int range = 1);
     void zoomOut(int range = 1);
     void fmtBold();
