@@ -1,6 +1,10 @@
 # FastMD Changelog
 
-## [Unreleased]
+## [3.8.0] - 2026-12-11
+
+### Added
+- **Import as Markdown** and **Insert Content from File** now recognize text in scanned PDF pages with Windows OCR, offline. Text pages are extracted directly and mixed PDFs keep their page order.
+- **Edit > Paste as Plain Text** (`Ctrl+Shift+V`) pastes clipboard text without Smart Paste's Markdown conversion.
 
 ### Added
 - **Edit > Paste as Plain Text** (`Ctrl+Shift+V`) pastes the clipboard's text exactly as it is, without Smart Paste's Markdown conversion.
