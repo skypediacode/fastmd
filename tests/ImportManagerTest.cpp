@@ -4,6 +4,7 @@
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
 #include <QTemporaryDir>
@@ -133,6 +134,37 @@ int main(int argc, char** argv)
 
     ok &= require(!QFileInfo::exists(ImportManager::destinationFor(source)),
                   QStringLiteral("destination must never be an existing file"));
+
+    // Needs the bundled converter beside the test and a scanned PDF, so it only
+    // runs when one is named: FASTMD_TEST_OCR_PDF=test-ocr.pdf.
+    const QString scanned = qEnvironmentVariable("FASTMD_TEST_OCR_PDF");
+    if (!scanned.isEmpty()) {
+        const QString output = root.filePath(QStringLiteral("scanned.md"));
+        ImportManager manager;
+        QEventLoop loop;
+        int progressCount = 0;
+        ImportManager::Outcome outcome;
+        QString failure;
+        QObject::connect(&manager, &ImportManager::ocrProgress, &loop,
+                         [&](int page, int) { progressCount = page; });
+        QObject::connect(&manager, &ImportManager::converted, &loop,
+                         [&](ImportManager::Purpose, const QString&, const ImportManager::Outcome& result) {
+                             outcome = result;
+                             loop.quit();
+                         });
+        QObject::connect(&manager, &ImportManager::conversionFailed, &loop,
+                         [&](ImportManager::Purpose, const QString&, const QString& message) {
+                             failure = message;
+                             loop.quit();
+                         }, Qt::QueuedConnection);
+        if (manager.start(ImportManager::Purpose::ImportDocument, scanned, output))
+            loop.exec();
+        ok &= require(failure.isEmpty() && QFileInfo(output).size() > 0,
+                      QStringLiteral("scanned PDF was not converted: %1").arg(failure));
+        ok &= require(outcome.ocrPages > 0 && progressCount == outcome.ocrPages
+                          && !outcome.ocrLanguage.isEmpty(),
+                      QStringLiteral("scanned PDF did not report its OCR pages"));
+    }
 
     const QString copySourceDir = root.filePath(QStringLiteral("copy-source"));
     const QString copyDestDir = root.filePath(QStringLiteral("copy-destination"));

@@ -177,6 +177,16 @@ This is not hypothetical: v0.1.6's own release note was *"binding error codes"*
 ([#25](https://github.com/firecrawl/anydoc/pull/25)), so it is an actively
 changing surface. Read the release notes for this specifically.
 
+`needsOcr` is different: the wrapper consumes `ConvertError::NeedsOcr` itself
+and reads those pages with Windows OCR (`tools/anydoc-wrapper/src/ocr.rs`), so
+renaming that variant fails the build. The wrapper's own codes are
+`ocrUnavailable`, `ocrNoText` and `ocrFailed`.
+
+It also calls AnyDoc's PDF backend, `pdf-inspector`, for per-page text. Leave
+that dependency unpinned (`"1"`) so it resolves to the copy AnyDoc uses; if
+AnyDoc ever moves to another major version, change it to match, or two copies
+are linked.
+
 ### AnyDoc: new formats appear — *silent*
 
 A new version may support formats that `ImportManager::supportedExtensions()`

@@ -17,7 +17,8 @@ namespace {
 // AnyDoc applies its own resource limits, but a converter that wedges (a
 // pathological PDF, a stalled read off a disconnected share) would otherwise
 // never report back: nothing else ever ends this QProcess. Generous enough that
-// a legitimately slow conversion is never cut short.
+// a legitimately slow conversion is never cut short; each scanned page the
+// converter reports starts it over, so long scans are not cut off either.
 constexpr int kConversionTimeoutMs = 5 * 60 * 1000;
 }
 
@@ -160,6 +161,8 @@ bool ImportManager::start(Purpose purpose, const QString& inputPath, const QStri
 
     m_purpose = purpose;
     m_markdownPath = markdownPath;
+    m_output.clear();
+    m_result = QJsonObject();
     m_process = new QProcess(this);
     m_process->setProcessChannelMode(QProcess::SeparateChannels);
     connect(m_process, qOverload<int, QProcess::ExitStatus>(&QProcess::finished),
@@ -168,6 +171,7 @@ bool ImportManager::start(Purpose purpose, const QString& inputPath, const QStri
         if (error == QProcess::FailedToStart)
             finishProcess();
     });
+    connect(m_process, &QProcess::readyReadStandardOutput, this, &ImportManager::readOutput);
     m_process->start(converterPath(), {
         QStringLiteral("--input"), inputPath,
         QStringLiteral("--output"), markdownPath,
@@ -191,24 +195,54 @@ bool ImportManager::start(Purpose purpose, const QString& inputPath, const QStri
     return true;
 }
 
+void ImportManager::readOutput()
+{
+    if (!m_process)
+        return;
+    m_output += m_process->readAllStandardOutput();
+    qsizetype end = -1;
+    while ((end = m_output.indexOf('\n')) >= 0) {
+        const QByteArray line = m_output.left(end);
+        m_output.remove(0, end + 1);
+        handleOutputLine(line);
+    }
+}
+
+void ImportManager::handleOutputLine(const QByteArray& line)
+{
+    const QJsonObject object = QJsonDocument::fromJson(line).object();
+    if (object.contains(QStringLiteral("ok"))) {
+        m_result = object;
+    } else if (object.contains(QStringLiteral("ocrPage"))) {
+        if (m_timeout && m_timeout->isActive())
+            m_timeout->start();
+        emit ocrProgress(object.value(QStringLiteral("ocrPage")).toInt(),
+                         object.value(QStringLiteral("ocrTotal")).toInt());
+    }
+}
+
 void ImportManager::finishProcess()
 {
     if (!m_process)
         return;
     if (m_timeout)
         m_timeout->stop();
+    readOutput();
+    handleOutputLine(m_output); // Anything left without a final newline.
     QProcess* process = m_process;
     m_process = nullptr;
-    const QByteArray stdoutData = process->readAllStandardOutput();
     const QString stderrText = QString::fromUtf8(process->readAllStandardError()).trimmed();
-    const QJsonDocument json = QJsonDocument::fromJson(stdoutData);
-    const QJsonObject result = json.isObject() ? json.object() : QJsonObject{};
+    const QJsonObject result = m_result;
     const bool succeeded = process->exitStatus() == QProcess::NormalExit
         && process->exitCode() == 0 && result.value(QStringLiteral("ok")).toBool();
     process->deleteLater();
 
     if (succeeded) {
-        emit converted(m_purpose, m_markdownPath, result.value(QStringLiteral("droppedImages")).toInt());
+        Outcome outcome;
+        outcome.droppedImages = result.value(QStringLiteral("droppedImages")).toInt();
+        outcome.ocrPages = result.value(QStringLiteral("ocrPages")).toInt();
+        outcome.ocrLanguage = result.value(QStringLiteral("ocrLanguage")).toString();
+        emit converted(m_purpose, m_markdownPath, outcome);
         return;
     }
 
@@ -231,7 +265,14 @@ void ImportManager::finishProcess()
 QString ImportManager::errorMessage(const QString& code, const QString& detail)
 {
     if (code == QStringLiteral("unsupported"))
-        return QObject::tr("This file format is not supported, or the PDF contains no selectable text.");
+        return QObject::tr("This file format is not supported, or the PDF contains no readable text.");
+    if (code == QStringLiteral("ocrUnavailable"))
+        return QObject::tr("This PDF contains scanned pages, and Windows has no text recognition (OCR) "
+                           "language installed to read them.\n\nIn Windows Settings, open Time & language > "
+                           "Language & region, add a language that offers Optical character recognition, "
+                           "then try again.");
+    if (code == QStringLiteral("ocrNoText"))
+        return QObject::tr("No readable text was found in this scanned PDF.");
     if (code == QStringLiteral("encrypted"))
         return QObject::tr("This document is password-protected and cannot be imported.");
     if (code == QStringLiteral("resourceLimit"))

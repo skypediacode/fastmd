@@ -408,7 +408,9 @@ your back.
 ## 14. Import, export and printing
 
 **File ▸ Import as Markdown…** converts DOCX, ODT, RTF, EPUB, CSV and
-text-based PDF into Markdown. The result is written next to the original
+PDF into Markdown. Scanned PDF pages are read with the text recognition built
+into Windows, so nothing leaves your PC; accuracy depends on the scan and on the
+languages installed in Windows. The result is written next to the original
 (`Report.docx` → `Report.md`, never overwriting an existing file) and opens as
 an ordinary document. Embedded images become alt text rather than files.
 

@@ -21,6 +21,13 @@ The Rust targets are `x86_64-pc-windows-msvc` (x64) and
 Packaging validates each executable's PE machine type before it enters the
 matching portable/MSIX layout. Do not commit the executables.
 
+Scanned PDF pages, which AnyDoc refuses with `NeedsOcr`, are read with
+components that ship with Windows: `src/ocr.rs` renders them with
+`Windows.Data.Pdf` and recognizes them with `Windows.Media.Ocr`, and
+`src/layout.rs` turns the positioned words into Markdown. Neither API needs
+package identity, so the Store and Portable builds behave the same. Run the
+layout tests with `cargo test`.
+
 The wrapper currently rejects documents with embedded assets rather than
 silently losing them. Enable asset extraction only when the pinned AnyDoc
 revision supplies an asset-aware Markdown serialization API.

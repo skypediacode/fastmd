@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QJsonObject>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -21,6 +22,15 @@ public:
         InsertContent,  // Insert > Content from File: goes into the caret.
     };
     Q_ENUM(Purpose)
+
+    struct Outcome {
+        // Embedded images AnyDoc could only render as alt text; see the
+        // wrapper's embedded_asset_count().
+        int droppedImages = 0;
+        // Scanned PDF pages read with Windows OCR, and the language it used.
+        int ocrPages = 0;
+        QString ocrLanguage;
+    };
 
     explicit ImportManager(QObject* parent = nullptr);
     ~ImportManager() override;
@@ -48,12 +58,16 @@ public:
     bool start(Purpose purpose, const QString& inputPath, const QString& markdownPath);
 
 signals:
-    // droppedImages counts embedded images AnyDoc could only render as alt
-    // text; see the wrapper's embedded_asset_count().
-    void converted(ImportManager::Purpose purpose, const QString& markdownPath, int droppedImages);
+    void converted(ImportManager::Purpose purpose, const QString& markdownPath,
+                   const ImportManager::Outcome& outcome);
+    // A scanned page is about to be recognized.
+    void ocrProgress(int page, int total);
     void conversionFailed(ImportManager::Purpose purpose, const QString& title, const QString& message);
 
 private:
+    // One line of converter output: progress, or the final result object.
+    void handleOutputLine(const QByteArray& line);
+    void readOutput();
     void finishProcess();
     // Terminates the converter and reaps it without blocking indefinitely.
     void killProcess();
@@ -65,4 +79,6 @@ private:
     bool m_timedOut = false;
     Purpose m_purpose = Purpose::ImportDocument;
     QString m_markdownPath;
+    QByteArray m_output;
+    QJsonObject m_result;
 };

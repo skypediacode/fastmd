@@ -8,3 +8,18 @@ publish = false
 
 [dependencies]
 anydoc = "=0.2.5"
+
+# AnyDoc's own PDF backend, named directly for its per-page API. Keep it
+# unpinned: it must resolve to the copy the pinned AnyDoc uses.
+pdf-inspector = "1"
+
+# Windows' built-in PDF renderer and OCR engine (bindings only, nothing shipped).
+windows = { version = "0.62", features = [
+    "Data_Pdf",
+    "Foundation",
+    "Foundation_Collections",
+    "Globalization",
+    "Graphics_Imaging",
+    "Media_Ocr",
+    "Storage_Streams",
+] }

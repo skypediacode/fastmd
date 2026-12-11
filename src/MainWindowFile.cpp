@@ -235,10 +235,12 @@ void MainWindow::ensureImportManager()
         return;
     m_importManager = new ImportManager(this);
     connect(m_importManager, &ImportManager::converted, this,
-            [this](ImportManager::Purpose purpose, const QString& markdownPath, int droppedImages) {
+            [this](ImportManager::Purpose purpose, const QString& markdownPath,
+                   const ImportManager::Outcome& outcome) {
                 QGuiApplication::restoreOverrideCursor();
+                statusBar()->clearMessage();
                 if (purpose == ImportManager::Purpose::InsertContent) {
-                    finishInsertContentFromFile(markdownPath, droppedImages);
+                    finishInsertContentFromFile(markdownPath, outcome.droppedImages);
                     return;
                 }
                 // Opened through the normal path, so the tab carries the
@@ -246,13 +248,22 @@ void MainWindow::ensureImportManager()
                 // the file watcher all treat it as an ordinary document.
                 openFilePath(markdownPath);
                 const QString name = QFileInfo(markdownPath).fileName();
-                statusBar()->showMessage(droppedImages > 0
-                    ? tr("Imported %1. %n embedded image(s) became alt text.", nullptr, droppedImages).arg(name)
-                    : tr("Imported %1.").arg(name), 6000);
+                QString status = tr("Imported %1.").arg(name);
+                if (outcome.droppedImages > 0)
+                    status = tr("Imported %1. %n embedded image(s) became alt text.", nullptr,
+                                outcome.droppedImages).arg(name);
+                else if (outcome.ocrPages > 0)
+                    status = tr("Imported %1. %n scanned page(s) read with Windows OCR (%2).", nullptr,
+                                outcome.ocrPages).arg(name, outcome.ocrLanguage);
+                statusBar()->showMessage(status, 6000);
             });
+    connect(m_importManager, &ImportManager::ocrProgress, this, [this](int page, int total) {
+        statusBar()->showMessage(tr("Reading scanned page %1 of %2…").arg(page).arg(total));
+    });
     connect(m_importManager, &ImportManager::conversionFailed, this,
             [this](ImportManager::Purpose purpose, const QString& title, const QString& message) {
                 QGuiApplication::restoreOverrideCursor();
+                statusBar()->clearMessage();
                 if (purpose == ImportManager::Purpose::InsertContent)
                     m_insertContentTarget.clear();
                 themedWarning(this, title, message);

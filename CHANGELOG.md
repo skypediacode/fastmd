@@ -1,5 +1,10 @@
 # FastMD Changelog
 
+## [Unreleased]
+
+### Added
+- **Import as Markdown** and **Insert Content from File** now read scanned PDF pages with the text recognition built into Windows, offline. Text pages are still extracted directly, and mixed PDFs keep their page order.
+
 ## [3.7.8] - 2026-12-10
 
 ### Changed

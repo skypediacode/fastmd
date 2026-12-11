@@ -1,16 +1,21 @@
 //! Native command-line bridge between FastMD and AnyDoc.
 //!
-//! Stdout is reserved for one JSON result object so the Qt host never has to
-//! scrape human-readable diagnostics. This binary is built outside FastMD's
+//! Stdout carries one JSON object per line so the Qt host never has to scrape
+//! human-readable diagnostics: any number of progress objects while pages are
+//! being recognized, then exactly one result object, last. This binary is built outside FastMD's
 //! CMake build, by scripts/sync-bundled-tools.ps1.
+
+mod layout;
+mod ocr;
 
 use std::env;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 fn json_escape(value: &str) -> String {
     value.replace('\\', "\\\\").replace('"', "\\\"")
-        .replace('\n', "\\n").replace('\r', "\\r")
+        .replace('\n', "\\n").replace('\r', "\\r").replace('\t', "\\t")
 }
 
 fn fail(code: &str, message: impl AsRef<str>) -> ! {
@@ -46,6 +51,11 @@ fn embedded_asset_count(bytes: &[u8], format: anydoc::Format) -> usize {
     anydoc::to_document(bytes, format).map(|doc| doc.assets.len()).unwrap_or(0)
 }
 
+fn report_progress(done: usize, total: usize) {
+    println!("{{\"ocrPage\":{},\"ocrTotal\":{total}}}", done + 1);
+    let _ = std::io::stdout().flush();
+}
+
 fn main() {
     let input = PathBuf::from(argument("--input"));
     let output = PathBuf::from(argument("--output"));
@@ -67,8 +77,14 @@ fn main() {
         .unwrap_or_else(|| fail("unsupported", "unrecognized document format"));
 
     let dropped = embedded_asset_count(&bytes, format);
-    let markdown = anydoc::to_markdown_bytes(&bytes, format)
-        .unwrap_or_else(|e| fail(e.code(), e.to_string()));
+    let (markdown, ocr_pages, ocr_language) = match anydoc::to_markdown_bytes(&bytes, format) {
+        Ok(markdown) => (markdown, 0, String::new()),
+        Err(anydoc::ConvertError::NeedsOcr { .. }) => {
+            let output = ocr::convert(&bytes, report_progress).unwrap_or_else(|e| fail(e.code, e.message));
+            (output.markdown, output.ocr_pages, output.language)
+        }
+        Err(e) => fail(e.code(), e.to_string()),
+    };
 
     // Publish atomically, so a failed conversion never leaves a partial .md
     // where FastMD is about to open one.
@@ -81,5 +97,6 @@ fn main() {
         let _ = fs::remove_file(&temp);
         fail("io", e.to_string());
     });
-    println!("{{\"ok\":true,\"droppedImages\":{dropped}}}");
+    println!("{{\"ok\":true,\"droppedImages\":{dropped},\"ocrPages\":{ocr_pages},\"ocrLanguage\":\"{}\"}}",
+             json_escape(&ocr_language));
 }
