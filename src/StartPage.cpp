@@ -231,10 +231,9 @@ public:
         const QString current = currentItem() ? currentItem()->data(Path).toString() : QString();
         const int previousRow = currentRow();
         clear();
-        int unpinned = 0;
         for (bool pinned : {true, false}) {
             for (const auto& entry : m_history->entries()) {
-                if (entry.pinned != pinned || (!pinned && ++unpinned > (m_folders ? 10 : 15)))
+                if (entry.pinned != pinned)
                     continue;
                 const QFileInfo info(entry.path);
                 const QString title = info.fileName().isEmpty() ? entry.path : info.fileName();

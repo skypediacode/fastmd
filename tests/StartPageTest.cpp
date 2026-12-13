@@ -55,7 +55,7 @@ private slots:
 
     void responsiveAndInteractive()
     {
-        RecentHistory files(20);
+        RecentHistory files(12);
         RecentHistory folders(12);
         files.initialize({QStringLiteral("C:/missing/notes.md")}, {});
         folders.initialize({QStringLiteral("C:/missing/folder")}, {});
@@ -105,7 +105,7 @@ private slots:
     }
     void quickActionsTriggerExistingActions()
     {
-        RecentHistory files(20);
+        RecentHistory files(12);
         RecentHistory folders(12);
         QAction newFile(QStringLiteral("&New"));
         newFile.setShortcut(QKeySequence(Qt::CTRL | Qt::Key_N));
@@ -156,7 +156,7 @@ private slots:
         QCOMPARE(StartPageWidget::steppedZoom(50, -1), 50);
         QVERIFY(StartupSettings::preloads(QStringLiteral("startPage/zoom")));
 
-        RecentHistory files(20);
+        RecentHistory files(12);
         RecentHistory folders(12);
         QStringList paths;
         for (int i = 0; i < 15; ++i)
