@@ -1,6 +1,6 @@
 # FastMD Changelog
 
-## [Unreleased]
+## [3.8.1] - 2026-12-13
 
 ### Added
 - Added a Start Page with recent files, recent folders, pinned items, and a startup preference.
