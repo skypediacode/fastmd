@@ -771,13 +771,33 @@ add_dependencies(FastMD FastMDTerminalAssets)
 # its licence files. weavon.exe itself is not checked into source control - see
 # tools/weavon/NOTICE.txt. tools/pandoc is the directory of the converter it
 # replaced: remove it so an incrementally built tree cannot keep that binary.
+if(FASTMD_TARGET_ARCH STREQUAL "arm64")
+    set(FASTMD_WEAVON_EXE "${CMAKE_SOURCE_DIR}/tools/weavon-arm64/weavon.exe")
+    set(FASTMD_WEAVON_HASH "${CMAKE_SOURCE_DIR}/tools/weavon-arm64/SHA256.txt")
+    set(FASTMD_WEAVON_RUNTIME "${CMAKE_SOURCE_DIR}/tools/weavon-arm64/vcruntime140.dll")
+else()
+    set(FASTMD_WEAVON_EXE "${CMAKE_SOURCE_DIR}/tools/weavon/weavon.exe")
+    set(FASTMD_WEAVON_HASH "${CMAKE_SOURCE_DIR}/tools/weavon/SHA256.txt")
+endif()
 add_custom_command(TARGET FastMD POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E rm -rf "$<TARGET_FILE_DIR:FastMD>/tools/pandoc"
     COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${CMAKE_SOURCE_DIR}/tools/weavon"
             "$<TARGET_FILE_DIR:FastMD>/tools/weavon"
+    COMMAND ${CMAKE_COMMAND} -E rm -f "$<TARGET_FILE_DIR:FastMD>/tools/weavon/weavon.exe"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${FASTMD_WEAVON_EXE}"
+            "$<TARGET_FILE_DIR:FastMD>/tools/weavon/weavon.exe"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${FASTMD_WEAVON_HASH}"
+            "$<TARGET_FILE_DIR:FastMD>/tools/weavon/SHA256.txt"
     COMMENT "Bundling Weavon document converter"
 )
+if(FASTMD_TARGET_ARCH STREQUAL "arm64")
+add_custom_command(TARGET FastMD POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${FASTMD_WEAVON_RUNTIME}"
+            "$<TARGET_FILE_DIR:FastMD>/tools/weavon/vcruntime140.dll"
+    COMMENT "Bundling the ARM64 Weavon Visual C++ runtime"
+)
+endif()
 
 # Bundle the native AnyDoc wrapper used only by File > Import as Markdown. Like
 # Weavon, the executable is built by scripts/sync-bundled-tools.ps1 rather than

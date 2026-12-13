@@ -6,11 +6,10 @@ repo's `*.exe` rule excludes them); both are produced by
 
 | Tool       | What it powers            | Where it comes from                                  |
 | ---------- | ------------------------- | ---------------------------------------------------- |
-| **Weavon** | Export DOCX/EPUB/RTF/ODT/LaTeX/Plain Text | Prebuilt binary downloaded from the [GitHub release](https://github.com/weavon/weavon/releases), checked against a pinned SHA-256 |
+| **Weavon** | Export DOCX/EPUB/RTF/ODT/LaTeX/Plain Text | Official x64 release; ARM64 built from the pinned upstream source |
 | **AnyDoc** | File ▸ Import as Markdown | A crates.io **library**, compiled into our own wrapper (`tools/anydoc-wrapper/`) with `cargo` |
 
-That difference is the only thing you need to remember: Weavon is *downloaded*,
-AnyDoc is *rebuilt*. Updating either one is the same three steps.
+Weavon x64 is downloaded; Weavon ARM64 and AnyDoc are built locally.
 
 ### The document converter
 
@@ -75,10 +74,11 @@ Open **`scripts\sync-bundled-tools.ps1`** and edit the param block at the top:
 ```powershell
 [string]$WeavonVersion = "0.3.1",   # https://github.com/weavon/weavon/releases
 [string]$WeavonArchiveSha256 = "cb9502f9...", # SHA256SUMS.txt of that release
+[string]$WeavonCommit = "0ce19776ae9622901799575d434fa10d1dd47cd8",
 [string]$AnyDocVersion = "0.2.5",   # https://crates.io/crates/anydoc/versions
 ```
 
-A Weavon bump changes **two** values: the version and the SHA-256 of
+A Weavon bump changes the version, source commit, and SHA-256 of
 `weavon-v<version>-x86_64-pc-windows-msvc.zip`, copied from the release's
 `SHA256SUMS.txt`. The sync refuses an archive whose hash differs and leaves the
 installed copy alone.
@@ -110,6 +110,11 @@ What it does:
   licence and notice files to `tools\weavon\`, verifies that
   `weavon.exe --version` reports the version you asked for, and removes a
   legacy `tools\pandoc\` folder.
+  For `-Architecture arm64`, it additionally fetches the annotated tag, checks
+  that it resolves to the pinned commit, and builds its unmodified source with
+  the upstream `Cargo.lock` into `tools\weavon-arm64\`. The build cache is
+  `build-weavon-source/`; neither it nor the x64 executable ships in ARM64
+  packages. Each package contains one executable at `tools/weavon/weavon.exe`.
 - **AnyDoc** — rewrites the `anydoc = "=x.y.z"` pin in
   `tools\anydoc-wrapper\Cargo.toml`, then builds the requested explicit Rust
   target: x64 uses `x86_64-pc-windows-msvc`; Arm64 uses
@@ -159,8 +164,41 @@ the only edit you make.
 
 ## Requirements
 
-- **Weavon** needs nothing but a network connection. There is no Rust or Cargo
-  step: FastMD ships Weavon's official prebuilt x64 binary.
+- **Weavon x64** needs only a network connection. ARM64 additionally needs
+  Git, Rust stable 1.97.1 with the `aarch64-pc-windows-msvc` target, and the MSVC
+  ARM64 cross compiler and Windows SDK. No Rust tooling ships to users.
+
+  The ARM64 sync uses upstream v0.3.1 commit
+  `0ce19776ae9622901799575d434fa10d1dd47cd8`, default features, and the
+  `dist` profile. It sets `WEAVON_ZOPFLI=1` and `RUSTFLAGS` to
+  `-Cllvm-args=-homogeneous-prolog-epilog -Cllvm-args=-machine-outliner-reruns=1 -C link-arg=/OPT:REF -C link-arg=/OPT:ICF=5 -C link-arg=/INCREMENTAL:NO -C link-arg=/DEBUG:NONE`, then runs:
+
+  ```powershell
+  cargo +stable build --locked --profile dist --target aarch64-pc-windows-msvc -p weavon-cli --bin weavon
+  ```
+
+  Upstream's checked-in toolchain pin is 1.99.1; this cross-build uses the
+  installed 1.97.1 instead and rejects a different stable version. Reassess
+  that pin, the release workflow and supported targets when upgrading Weavon.
+  This build's ARM64 executable SHA-256 is
+  `49e524f4065c5bc5c3c7ca26ff7d7fcee20ed64ac5984a0b879302361a4e6f89`;
+  `Get-FileHash tools\weavon-arm64\weavon.exe -Algorithm SHA256` verifies it.
+  Packaging includes the matching Microsoft VC143 redistributable
+  `vcruntime140.dll` beside the converter and also retains the identical copy
+  beside FastMD.exe for the normal application runtime. Both copies are
+  verified by SHA-256 and PE architecture (ARM64 runtime SHA-256
+  `d8a8513921544569837e400d37cc71302819967aefa932266a7ecb41dbaf9`);
+  the converter resolves its copy from its own executable directory, and the
+  application resolves the root copy from its own directory. Its other imports
+  are Windows system/API-set and universal CRT components, not additional
+  third-party dependencies.
+
+  Packaging checks the executable hash and PE machine type. Re-run
+  `sync-bundled-tools.ps1 -Tool weavon -Architecture arm64` after changing
+  the tag, commit and x64 archive pin. When upstream ships an ARM64 release,
+  the architecture-specific artifact can instead be populated from its
+  verified archive. Cross-compilation does not verify ARM64 runtime behavior;
+  run `ConverterExportTest` on Windows ARM64 before release.
 - **AnyDoc** needs the Rust toolchain ([rustup.rs](https://rustup.rs `winget install Rustlang.Rustup`), 1.88+) and both targets on the toolchain selected for `tools\anydoc-wrapper`:
   `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`. The sync script checks
   that exact selected toolchain and prints the precise `rustup target add ... --toolchain ...`

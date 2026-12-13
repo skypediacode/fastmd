@@ -177,6 +177,10 @@ if (!(Test-Path $BuildScript)) {
     throw "build.ps1 not found at $BuildScript"
 }
 
+if (!$SkipToolSync) {
+    & (Join-Path $PSScriptRoot "sync-bundled-tools.ps1") -Architecture $Architecture
+}
+
 Write-Host "Building app..." -ForegroundColor Cyan
 Push-Location $Root
 try {
@@ -251,12 +255,14 @@ foreach ($fmtDir in @("docx", "odt", "epub", "latex", "rtf")) {
 # into git (see tools/weavon/NOTICE.txt). Versions for every bundled tool live
 # in scripts\sync-bundled-tools.ps1 - change them there, never here. The sync
 # is a no-op once the pinned versions are in place.
-if (!$SkipToolSync) {
-    & (Join-Path $PSScriptRoot "sync-bundled-tools.ps1") -Architecture $Architecture
+$WeavonDir = if ($Architecture -eq "arm64") { "tools\weavon-arm64" } else { "tools\weavon" }
+$WeavonExe = Join-Path $WeavonDir "weavon.exe"
+$WeavonHashFile = Join-Path $WeavonDir "SHA256.txt"
+if ($Architecture -eq "arm64") {
+    $version = (Get-Content "tools\weavon\VERSION.txt" -Raw).Trim()
+    $armStamp = (Get-Content (Join-Path $WeavonDir "VERSION.txt") -Raw).Trim()
+    if (!$armStamp.StartsWith("$version ")) { throw "ARM64 Weavon is not at pinned version $version; re-run the tool sync." }
 }
-
-$WeavonExe = "tools\weavon\weavon.exe"
-$WeavonHashFile = "tools\weavon\SHA256.txt"
 if (!(Test-Path $WeavonExe)) {
     throw "Missing $WeavonExe. Run scripts\sync-bundled-tools.ps1 (or drop the -SkipToolSync switch)."
 }
@@ -267,10 +273,39 @@ if ($ExpectedWeavonHash -notmatch '^[0-9a-f]{64}$') {
 if ((Get-FileHash $WeavonExe -Algorithm SHA256).Hash.ToLowerInvariant() -ne $ExpectedWeavonHash) {
     throw "$WeavonExe does not match $WeavonHashFile. Run scripts\sync-bundled-tools.ps1 -Tool weavon -Force."
 }
+$expectedMachine = if ($Architecture -eq "arm64") { 0xAA64 } else { 0x8664 }
+$actualMachine = Get-PEMachine -Path $WeavonExe
+if ($actualMachine -ne $expectedMachine) {
+    throw ("Weavon architecture mismatch: expected 0x{0:X4} for {1}, found 0x{2:X4} in {3}" -f $expectedMachine, $Architecture, $actualMachine, $WeavonExe)
+}
 
 Write-Host "Bundling Weavon document converter..."
 New-Item -ItemType Directory -Path "$DistDir\tools\weavon" -Force | Out-Null
 Copy-Item "tools\weavon\*" -Destination "$DistDir\tools\weavon" -Recurse
+Copy-Item $WeavonExe -Destination "$DistDir\tools\weavon\weavon.exe" -Force
+Copy-Item $WeavonHashFile -Destination "$DistDir\tools\weavon\SHA256.txt" -Force
+# Windows starts Weavon as a separate process, so its DLL search starts in this
+# directory rather than the FastMD executable's directory.
+$rootRuntime = Join-Path $DistDir "vcruntime140.dll"
+$weavonRuntime = if ($Architecture -eq "arm64") {
+    Join-Path "tools\weavon-arm64" "vcruntime140.dll"
+} else {
+    $rootRuntime
+}
+if (!(Test-Path $weavonRuntime)) {
+    throw "Missing matching Weavon $Architecture runtime: $weavonRuntime"
+}
+$rootRuntimeHash = (Get-FileHash $rootRuntime -Algorithm SHA256).Hash.ToLowerInvariant()
+$weavonRuntimeHash = (Get-FileHash $weavonRuntime -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($rootRuntimeHash -ne $weavonRuntimeHash) {
+    throw "Weavon runtime $weavonRuntime does not match the package vcruntime140.dll."
+}
+Copy-Item $weavonRuntime -Destination "$DistDir\tools\weavon\vcruntime140.dll" -Force
+$converters = @(Get-ChildItem "$DistDir\tools\weavon" -Recurse -File -Filter "*.exe")
+if ($converters.Count -ne 1 -or $converters[0].Name -ne "weavon.exe" -or
+    (Get-PEMachine -Path $converters[0].FullName) -ne $expectedMachine) {
+    throw "The staged Weavon directory must contain exactly one $Architecture weavon.exe."
+}
 
 # 4d. Bundle the FastMD-owned native AnyDoc wrapper. It is produced by the
 # companion Rust release pipeline and deliberately never falls back to Node.

@@ -18,8 +18,9 @@ Obtaining weavon.exe
 --------------------
 weavon.exe is not checked into source control (the repository ignores
 *.exe). scripts/sync-bundled-tools.ps1 downloads the pinned official release
-archive, refuses it unless its SHA-256 matches the pinned digest from the
-release's SHA256SUMS.txt, and installs weavon.exe and the licence files here.
+archive for x64, refuses it unless its SHA-256 matches the pinned digest from
+the release's SHA256SUMS.txt, and installs weavon.exe and the licence files
+here. ARM64 is built from the pinned upstream source into tools/weavon-arm64.
 Every packaging path calls that script.
 
 The pinned version and archive digest live in scripts/sync-bundled-tools.ps1
@@ -29,5 +30,11 @@ directory record what is installed. See dev-docs/BUNDLED_TOOLS.md.
 FastMD uses only this bundled copy. It never looks for a converter on PATH.
 
 The build (CMakeLists.txt) and packaging script
-(scripts/build-and-create-portable-app.ps1) copy this directory next to
-FastMD.exe as tools/weavon.
+(scripts/build-and-create-portable-app.ps1) stage the matching architecture
+and these shared notices next to FastMD.exe as tools/weavon.
+
+ARM64 packages also stage the matching Microsoft Visual C++ 143 redistributable
+runtime `vcruntime140.dll` beside both FastMD.exe and weavon.exe. The runtime
+is copied from the official Visual Studio Build Tools ARM64 redist directory;
+it is not a third-party payload or a second Weavon executable. Its package
+layout and SHA-256 are checked by the packaging validator.

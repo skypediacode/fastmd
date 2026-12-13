@@ -16,6 +16,7 @@ param(
     # Releases: https://github.com/weavon/weavon/releases
     [string]$WeavonVersion = "0.3.1",
     [string]$WeavonArchiveSha256 = "cb9502f9d928cff9c946f84203c508c08a7b5a6a25e6d35936691f5b72c73710",
+    [string]$WeavonCommit = "0ce19776ae9622901799575d434fa10d1dd47cd8",
 
     # AnyDoc is a crates.io *library*, so there is no binary to download: this
     # pins the crate that tools\anydoc-wrapper compiles against, and the
@@ -26,9 +27,7 @@ param(
     [ValidateSet("all", "weavon", "anydoc")]
     [string]$Tool = "all",
 
-    # AnyDoc is a native executable and must match the FastMD package it will
-    # be staged into. Weavon is x64-only (Arm64 runs it under emulation) and is
-    # intentionally unaffected.
+    # Both converters must match the architecture of the FastMD package.
     [ValidateSet("x64", "arm64")]
     [string]$Architecture = "x64",
 
@@ -134,6 +133,90 @@ function Sync-Weavon {
     }
     Write-Host "  Weavon $WeavonVersion installed." -ForegroundColor Green
     Set-Pin $dir $WeavonVersion $exe
+}
+
+function Sync-Arm64Weavon {
+    $dir = Join-Path $Root "tools\weavon-arm64"
+    $exe = Join-Path $dir "weavon.exe"
+    $hashFile = Join-Path $dir "SHA256.txt"
+    $stamp = Join-Path $dir "VERSION.txt"
+    $runtime = Join-Path $dir "vcruntime140.dll"
+    $runtimeHashFile = Join-Path $dir "VCRUNTIME140.SHA256.txt"
+    if (!$Force -and (Test-Path $exe) -and (Test-Path $runtime) -and (Test-Path $runtimeHashFile) -and
+        (Get-Stamp $stamp) -eq "$WeavonVersion $WeavonCommit" -and
+        (Get-Stamp $hashFile) -eq (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant() -and
+        (Get-Stamp $runtimeHashFile) -eq (Get-FileHash $runtime -Algorithm SHA256).Hash.ToLowerInvariant()) {
+        Write-Host "  Weavon $WeavonVersion arm64 already built." -ForegroundColor DarkGray
+        return
+    }
+    $redistRoot = "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Redist\MSVC"
+    $runtimeSource = Get-ChildItem $redistRoot -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' } |
+        Sort-Object { [version]$_.Name } -Descending |
+        ForEach-Object { Join-Path $_.FullName "arm64\Microsoft.VC143.CRT\vcruntime140.dll" } |
+        Where-Object { Test-Path $_ } |
+        Select-Object -First 1
+    if (-not $runtimeSource) {
+        throw "Official ARM64 Microsoft VC143 redist runtime vcruntime140.dll was not found."
+    }
+    if (!$Force -and (Test-Path $exe) -and
+        (Get-Stamp $stamp) -eq "$WeavonVersion $WeavonCommit" -and
+        (Get-Stamp $hashFile) -eq (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()) {
+        Copy-Item $runtimeSource $runtime -Force
+        Set-Content $runtimeHashFile (Get-FileHash $runtime -Algorithm SHA256).Hash.ToLowerInvariant() -NoNewline
+        Write-Host "  Installed the matching ARM64 VC redist runtime for Weavon." -ForegroundColor Green
+        return
+    }
+    $source = Join-Path $Root "build-weavon-source"
+    if (!(Test-Path (Join-Path $source ".git"))) {
+        & git clone --no-checkout https://github.com/weavon/weavon.git $source
+        if ($LASTEXITCODE -ne 0) { throw "Cannot clone Weavon source" }
+    }
+    & git -C $source fetch --force origin "refs/tags/v${WeavonVersion}:refs/tags/v${WeavonVersion}"
+    if ($LASTEXITCODE -ne 0) { throw "Cannot fetch Weavon tag" }
+    $resolved = (& git -C $source rev-parse "refs/tags/v${WeavonVersion}^{commit}").Trim()
+    if ($LASTEXITCODE -ne 0 -or $resolved -ne $WeavonCommit) { throw "Weavon tag does not match pinned commit $WeavonCommit" }
+    & git -C $source checkout --detach $WeavonCommit
+    if ($LASTEXITCODE -ne 0) { throw "Cannot check out Weavon commit" }
+    if (& git -C $source status --porcelain --untracked-files=all) { throw "Weavon source cache has local changes" }
+    $oldFlags = $env:RUSTFLAGS
+    $oldZopfli = $env:WEAVON_ZOPFLI
+    $rustVersion = & rustc +stable --version
+    if ($LASTEXITCODE -ne 0 -or $rustVersion -notmatch '^rustc 1\.97\.1\b') {
+        throw "The Weavon build requires Rust stable 1.97.1; found '$rustVersion'."
+    }
+    Push-Location $source
+    try {
+        $env:WEAVON_ZOPFLI = "1"
+        $env:RUSTFLAGS = "-Cllvm-args=-homogeneous-prolog-epilog -Cllvm-args=-machine-outliner-reruns=1 -C link-arg=/OPT:REF -C link-arg=/OPT:ICF=5 -C link-arg=/INCREMENTAL:NO -C link-arg=/DEBUG:NONE"
+        & cargo +stable build --locked --profile dist --target aarch64-pc-windows-msvc -p weavon-cli --bin weavon
+        if ($LASTEXITCODE -ne 0) { throw "Weavon ARM64 build failed" }
+    } finally {
+        Pop-Location
+        $env:RUSTFLAGS = $oldFlags
+        $env:WEAVON_ZOPFLI = $oldZopfli
+    }
+    $built = Join-Path $source "target\aarch64-pc-windows-msvc\dist\weavon.exe"
+    if (!(Test-Path $built)) { throw "Weavon build did not produce $built" }
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    Copy-Item $built $exe -Force
+    Set-Content $stamp "$WeavonVersion $WeavonCommit" -NoNewline
+    Set-Content $hashFile (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant() -NoNewline
+
+    $redistRoot = "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Redist\MSVC"
+    $runtimeSource = Get-ChildItem $redistRoot -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' } |
+        Sort-Object { [version]$_.Name } -Descending |
+        ForEach-Object { Join-Path $_.FullName "arm64\Microsoft.VC143.CRT\vcruntime140.dll" } |
+        Where-Object { Test-Path $_ } |
+        Select-Object -First 1
+    if (-not $runtimeSource) {
+        throw "Official ARM64 Microsoft VC143 redist runtime vcruntime140.dll was not found."
+    }
+    Copy-Item $runtimeSource (Join-Path $dir "vcruntime140.dll") -Force
+    Set-Content (Join-Path $dir "VCRUNTIME140.SHA256.txt") (
+        Get-FileHash (Join-Path $dir "vcruntime140.dll") -Algorithm SHA256
+    ).Hash.ToLowerInvariant() -NoNewline
 }
 
 function Sync-AnyDoc {
@@ -296,7 +379,10 @@ if ($Check) {
 }
 
 Write-Host "[tools] Syncing bundled tools..." -ForegroundColor Cyan
-if ($Tool -eq "all" -or $Tool -eq "weavon") { Sync-Weavon }
+if ($Tool -eq "all" -or $Tool -eq "weavon") {
+    Sync-Weavon
+    if ($Architecture -eq "arm64") { Sync-Arm64Weavon }
+}
 if ($Tool -eq "all" -or $Tool -eq "anydoc") { Sync-AnyDoc }
 Write-VersionHeader
 Write-Host "[tools] Done. Commit any changes to tools\weavon / VERSION.txt / SHA256.txt files / Cargo.toml / BundledToolVersions.h." -ForegroundColor Green
