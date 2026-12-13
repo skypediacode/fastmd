@@ -1,5 +1,6 @@
 #include "DocumentSummary.h"
 #include "MathRenderer.h"
+#include "TextScan.h"
 
 #include "md4c.h"
 
@@ -7,19 +8,7 @@ namespace DocumentSummaryAnalyzer {
 
 int countWords(QStringView text)
 {
-    int words = 0;
-    bool inWord = false;
-    for (QChar ch : text) {
-        if (ch.isSpace()) {
-            inWord = false;
-            continue;
-        }
-        if (!inWord) {
-            ++words;
-            inWord = true;
-        }
-    }
-    return words;
+    return int(TextScan::countWords(reinterpret_cast<const char16_t*>(text.utf16()), text.size()));
 }
 
 namespace {

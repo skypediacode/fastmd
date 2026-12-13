@@ -13,6 +13,7 @@
 #include "MarkdownExtensions.h"
 #include "MarkdownAlignment.h"
 #include "MarkdownPreviewRenderer.h"
+#include "TextScan.h"
 
 namespace {
 
@@ -132,6 +133,19 @@ static int lineCount(const QString& text)
     return text.count(QLatin1Char('\n')) + 1;
 }
 
+// Whether "task-list" occurs in any letter case. Both list regexes need it, and
+// running them costs far more than this on a body without task lists.
+static bool mentionsTaskList(const QString& html)
+{
+    for (qsizetype i = html.indexOf(QLatin1Char('-')); i >= 0;
+         i = html.indexOf(QLatin1Char('-'), i + 1)) {
+        if (i >= 4
+            && QStringView(html).sliced(i - 4).startsWith(u"task-list", Qt::CaseInsensitive))
+            return true;
+    }
+    return false;
+}
+
 // `rendererMarkedLists` is set on the preview path, where MarkdownPreviewRenderer
 // has already emitted data-fastmd-task-list / data-fastmd-loose-list from md4c's
 // own block details. The loose-list half below re-splits the entire Markdown
@@ -163,8 +177,10 @@ static QString normalizeTaskListHtml(QString html, const QString& markdown, bool
         html.replace(checkedInputRe, QStringLiteral("<span class=\"task-list-marker\">☑&nbsp;</span>"));
         html.replace(uncheckedInputRe, QStringLiteral("<span class=\"task-list-marker\">☐&nbsp;</span>"));
     }
-    html.replace(taskListUlRe, QStringLiteral("<\\1\\2class=\"\\3\" data-fastmd-task-list=\"1\"\\4>"));
-    html.replace(taskListLiRe, QStringLiteral("<li\\1class=\"\\2\" data-fastmd-task-item=\"1\"\\3>"));
+    if (mentionsTaskList(html)) {
+        html.replace(taskListUlRe, QStringLiteral("<\\1\\2class=\"\\3\" data-fastmd-task-list=\"1\"\\4>"));
+        html.replace(taskListLiRe, QStringLiteral("<li\\1class=\"\\2\" data-fastmd-task-item=\"1\"\\3>"));
+    }
 
     if (rendererMarkedLists)
         return html;
@@ -249,14 +265,13 @@ static QString normalizeTaskListHtml(QString html, const QString& markdown, bool
 
 static QString transformCallouts(QString html)
 {
-    if (!html.contains(QStringLiteral("<blockquote"), Qt::CaseInsensitive))
+    if (TextScan::indexOfTag(html, u"<blockquote") < 0)
         return html;
     std::function<QString(const QString&)> transform = [&transform](const QString& input) -> QString {
         QString out;
         int cursor = 0;
         while (cursor < input.size()) {
-            const int open = input.indexOf(QStringLiteral("<blockquote"), cursor,
-                                           Qt::CaseInsensitive);
+            const int open = int(TextScan::indexOfTag(input, u"<blockquote", cursor));
             if (open < 0) { out += input.mid(cursor); break; }
             out += input.mid(cursor, open - cursor);
             const int openEnd = input.indexOf(QLatin1Char('>'), open);
@@ -265,10 +280,8 @@ static QString transformCallouts(QString html)
             int scan = openEnd + 1;
             int close = -1;
             while (depth && scan < input.size()) {
-                const int nextOpen = input.indexOf(QStringLiteral("<blockquote"), scan,
-                                                    Qt::CaseInsensitive);
-                const int nextClose = input.indexOf(QStringLiteral("</blockquote>"), scan,
-                                                     Qt::CaseInsensitive);
+                const int nextOpen = int(TextScan::indexOfTag(input, u"<blockquote", scan));
+                const int nextClose = int(TextScan::indexOfTag(input, u"</blockquote>", scan));
                 if (nextClose < 0) break;
                 if (nextOpen >= 0 && nextOpen < nextClose) {
                     ++depth;
@@ -355,25 +368,41 @@ static QString formatNumericReferenceLinks(QString html, const QString& markdown
     if (labels.isEmpty())
         return html;
 
-    static const QRegularExpression anchor(
-        QStringLiteral(R"(<a\b([^>]*)>(.*?)</a>)"),
-        QRegularExpression::DotMatchesEverythingOption);
     static const QRegularExpression tags(QStringLiteral(R"(<[^>]+>)"));
     QString formatted;
     int last = 0;
-    QRegularExpressionMatchIterator anchors = anchor.globalMatch(html);
-    while (anchors.hasNext()) {
-        const QRegularExpressionMatch match = anchors.next();
-        const QString label = QString(match.captured(2)).remove(tags).trimmed();
-        if (!labels.contains(label))
+    // A linear scan for <a\b([^>]*)>(.*?)</a>; the lazy regex over the whole
+    // body was the slowest step here.
+    const QStringView view(html);
+    for (qsizetype open = html.indexOf(QLatin1Char('<')); open >= 0;
+         open = html.indexOf(QLatin1Char('<'), open + 1)) {
+        if (open + 2 >= html.size() || html.at(open + 1) != QLatin1Char('a'))
             continue;
-        if (formatted.isEmpty())
-            formatted.reserve(html.size() + 24 * labels.size());
-        formatted += QStringView(html).mid(last, match.capturedStart() - last);
-        formatted += QStringLiteral("<sup class=\"reference-link\"><a")
-            + match.captured(1) + QStringLiteral(">[") + match.captured(2)
-            + QStringLiteral("]</a></sup>");
-        last = match.capturedEnd();
+        const char16_t after = html.at(open + 2).unicode();
+        if (after == u'_' || (after < 128 && QChar(after).isLetterOrNumber()))
+            continue;
+        const qsizetype openEnd = html.indexOf(QLatin1Char('>'), open + 2);
+        if (openEnd < 0)
+            break;
+        const qsizetype close = html.indexOf(QLatin1String("</a>"), openEnd + 1);
+        if (close < 0)
+            break;
+        const qsizetype end = close + 4;
+        const QStringView inner = view.sliced(openEnd + 1, close - openEnd - 1);
+        const QString label = inner.contains(QLatin1Char('<'))
+            ? inner.toString().remove(tags).trimmed() : inner.trimmed().toString();
+        if (labels.contains(label)) {
+            if (formatted.isEmpty())
+                formatted.reserve(html.size() + 24 * labels.size());
+            formatted += view.mid(last, open - last);
+            formatted += QStringLiteral("<sup class=\"reference-link\"><a");
+            formatted += view.sliced(open + 2, openEnd - open - 2);
+            formatted += QStringLiteral(">[");
+            formatted += inner;
+            formatted += QStringLiteral("]</a></sup>");
+            last = end;
+        }
+        open = end - 1;
     }
     if (formatted.isEmpty())
         return html;

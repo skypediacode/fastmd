@@ -2,6 +2,9 @@
 
 #include <QVector>
 
+#include <charconv>
+#include <cstring>
+
 #include "md4c.h"
 
 // entity.h has no extern "C" guard of its own (md4c-html.c, which declares
@@ -68,15 +71,27 @@ void appendUtf8Codepoint(QByteArray& out, unsigned codepoint)
 
 void appendHtmlEscaped(QByteArray& out, const char* data, MD_SIZE size)
 {
+    MD_SIZE run = 0;
     for (MD_SIZE i = 0; i < size; ++i) {
+        if (!needHtmlEsc(data[i]))
+            continue;
+        out.append(data + run, i - run);
+        run = i + 1;
         switch (data[i]) {
         case '&': out += "&amp;"; break;
         case '<': out += "&lt;"; break;
         case '>': out += "&gt;"; break;
-        case '"': out += "&quot;"; break;
-        default:  out += data[i]; break;
+        default:  out += "&quot;"; break;
         }
     }
+    out.append(data + run, size - run);
+}
+
+void appendNumber(QByteArray& out, int value)
+{
+    char digits[12];
+    const auto end = std::to_chars(digits, digits + sizeof digits, value).ptr;
+    out.append(digits, end - digits);
 }
 
 void appendUrlEscaped(QByteArray& out, const char* data, MD_SIZE size)
@@ -200,15 +215,26 @@ struct Ctx {
         return lo == 0 ? preprocessedLine : preprocessedLine + shiftCumulative[lo - 1];
     }
 
+    // The last answer and its byte range: MD4C reports text in source order, so
+    // most lookups land on the same line again.
+    mutable qsizetype cachedBegin = 0;
+    mutable qsizetype cachedEnd = 0;
+    mutable int cachedLine = 0;
+
     int rawLineForOffset(qsizetype off) const
     {
+        if (off >= cachedBegin && off < cachedEnd)
+            return cachedLine;
         // binary search: greatest i with lineStarts[i] <= off
         int lo = 0, hi = lineStarts.size() - 1;
         while (lo < hi) {
             int mid = (lo + hi + 1) / 2;
             if (lineStarts[mid] <= off) lo = mid; else hi = mid - 1;
         }
-        return lo + 1; // 1-based, preprocessed-text line (shift not yet applied)
+        cachedBegin = lineStarts[lo];
+        cachedEnd = lo + 1 < lineStarts.size() ? lineStarts[lo + 1] : qsizetype(length) + 1;
+        cachedLine = lo + 1;
+        return cachedLine; // 1-based, preprocessed-text line (shift not yet applied)
     }
 
     int sourceLineForRawLine(int rawLine) const
@@ -322,13 +348,14 @@ void appendLineMappedText(Ctx& ctx, const char* text, MD_SIZE size, AppendFn fn)
 
     MD_SIZE begin = 0;
     while (begin < size) {
-        MD_SIZE end = begin;
-        while (end < size && text[end] != '\n') ++end;
-        if (end < size) ++end; // Keep the source newline with its preceding line.
+        const void* newline = std::memchr(text + begin, '\n', size - begin);
+        // Keep the source newline with its preceding line.
+        const MD_SIZE end = newline ? MD_SIZE(static_cast<const char*>(newline) - text) + 1 : size;
 
         ctx.touchLine(text + begin);
-        ctx.top() += QByteArray("<span data-src-line=\"")
-                   + QByteArray::number(ctx.sourceLineFor(text + begin)) + "\">";
+        ctx.top() += "<span data-src-line=\"";
+        appendNumber(ctx.top(), ctx.sourceLineFor(text + begin));
+        ctx.top() += "\">";
         fn(ctx.top(), text + begin, end - begin);
         ctx.top() += "</span>";
         begin = end;
@@ -694,10 +721,14 @@ int textCb(MD_TEXTTYPE type, const char* text, MD_SIZE size, void* userdata)
     switch (type) {
     case MD_TEXT_NULLCHAR: appendUtf8Codepoint(out, 0); break;
     case MD_TEXT_BR:
-        out += QByteArray("<br data-src-line=\"") + QByteArray::number(ctx.sourceLineFor(text)) + "\">\n";
+        out += "<br data-src-line=\"";
+        appendNumber(out, ctx.sourceLineFor(text));
+        out += "\">\n";
         break;
     case MD_TEXT_SOFTBR:
-        out += QByteArray("<span data-src-line=\"") + QByteArray::number(ctx.sourceLineFor(text)) + "\">\n</span>";
+        out += "<span data-src-line=\"";
+        appendNumber(out, ctx.sourceLineFor(text));
+        out += "\">\n</span>";
         break;
     case MD_TEXT_HTML:     out.append(text, size); break;
     case MD_TEXT_ENTITY:   appendLineMappedText(ctx, text, size, appendEntityEscaped); break;
@@ -716,10 +747,8 @@ QString MarkdownPreviewRenderer::render(const QByteArray& utf8, unsigned parserF
     ctx.base = utf8.constData();
     ctx.length = int(utf8.size());
     ctx.lineStarts.append(0);
-    for (qsizetype i = 0; i < utf8.size(); ++i) {
-        if (utf8[i] == '\n')
-            ctx.lineStarts.append(int(i + 1));
-    }
+    for (qsizetype i = utf8.indexOf('\n'); i >= 0; i = utf8.indexOf('\n', i + 1))
+        ctx.lineStarts.append(int(i + 1));
     ctx.bufStack.append(QByteArray());
     ctx.lineOrigins = lineOrigins;
 

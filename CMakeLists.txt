@@ -660,6 +660,29 @@ if(FASTMD_BUILD_TESTS)
         src/PreviewPatch.cpp)
     target_include_directories(PreviewPipelineBench PRIVATE src ${md4c_SOURCE_DIR}/src)
     target_link_libraries(PreviewPipelineBench PRIVATE Qt6::Core Qt6::Gui md4c md4c-html)
+
+    add_executable(TextPathTest tests/TextPathTest.cpp
+        src/ExportManager.cpp src/HeaderFooter.cpp
+        src/ExportManagerMarkdown.cpp src/MarkdownExtensions.cpp src/MarkdownToc.cpp
+        src/MarkdownPreviewRenderer.cpp src/MathRenderer.cpp src/DocumentSummary.cpp
+        src/MainWindowTextIO.cpp
+        src/SyntaxDefinitionResolver.cpp src/SyntaxHighlightingRepository.cpp)
+    target_include_directories(TextPathTest PRIVATE src ${md4c_SOURCE_DIR}/src)
+    target_link_libraries(TextPathTest PRIVATE Qt6::Core Qt6::Gui md4c md4c-html KF6SyntaxHighlighting)
+    target_compile_definitions(TextPathTest PRIVATE
+        FASTMD_KSYNTAXHIGHLIGHTING_DATA_DIR="${CMAKE_SOURCE_DIR}/resources/ksyntaxhighlighting")
+
+    # Median timings of the load, save, preview and word-count text paths.
+    add_executable(TextPathBench tests/TextPathBench.cpp
+        src/ExportManager.cpp src/HeaderFooter.cpp
+        src/ExportManagerMarkdown.cpp src/MarkdownExtensions.cpp src/MarkdownToc.cpp
+        src/MarkdownPreviewRenderer.cpp src/MathRenderer.cpp src/DocumentSummary.cpp
+        src/PreviewPatch.cpp src/MainWindowTextIO.cpp
+        src/SyntaxDefinitionResolver.cpp src/SyntaxHighlightingRepository.cpp)
+    target_include_directories(TextPathBench PRIVATE src ${md4c_SOURCE_DIR}/src)
+    target_link_libraries(TextPathBench PRIVATE Qt6::Core Qt6::Gui md4c md4c-html KF6SyntaxHighlighting)
+    target_compile_definitions(TextPathBench PRIVATE
+        FASTMD_KSYNTAXHIGHLIGHTING_DATA_DIR="${CMAKE_SOURCE_DIR}/resources/ksyntaxhighlighting")
 endif()
 
 target_include_directories(FastMD PRIVATE

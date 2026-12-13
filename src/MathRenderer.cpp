@@ -937,9 +937,22 @@ QString preprocess(const QString& markdown, MathRenderMode mode, QStringList* ma
             continue;
         }
 
-        out += ch;
-        if (ch == '\n') ++outLine;
-        ++i;
+        // Nothing before the next line break, backtick, dollar or backslash can
+        // open code or math, so that run is copied whole. A line break goes
+        // alone: the line-start checks above apply to what follows it.
+        qsizetype next = i + 1;
+        if (ch == '\n') {
+            ++outLine;
+        } else {
+            while (next < markdown.size()) {
+                const char16_t c = markdown.at(next).unicode();
+                if (c == u'\n' || c == u'`' || c == u'$' || c == u'\\')
+                    break;
+                ++next;
+            }
+        }
+        out += QStringView(markdown).sliced(i, next - i);
+        i = int(next);
     }
 
     return out;

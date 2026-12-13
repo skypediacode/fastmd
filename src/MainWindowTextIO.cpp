@@ -8,18 +8,46 @@
 #include <QStringDecoder>
 #include <QStringEncoder>
 #include <QStringList>
+#include <cstring>
 #include <utility>
+
+namespace {
+
+// UTF-8 bytes of `text` with every '\n' written as `lineEnding`. Expanding the
+// encoded bytes is cheaper than growing the UTF-16 document first.
+QByteArray utf8WithLineEnding(const QString& text, const QByteArray& lineEnding)
+{
+    const QByteArray utf8 = text.toUtf8();
+    const qsizetype breaks = utf8.count('\n');
+    QByteArray out(utf8.size() + breaks * (lineEnding.size() - 1), Qt::Uninitialized);
+    const char* from = utf8.constData();
+    const char* const end = from + utf8.size();
+    char* to = out.data();
+    while (from < end) {
+        const void* found = std::memchr(from, '\n', size_t(end - from));
+        const char* stop = found ? static_cast<const char*>(found) : end;
+        std::memcpy(to, from, size_t(stop - from));
+        to += stop - from;
+        if (!found)
+            break;
+        std::memcpy(to, lineEnding.constData(), size_t(lineEnding.size()));
+        to += lineEnding.size();
+        from = stop + 1;
+    }
+    return out;
+}
+
+} // namespace
 
 QString detectLineEnding(const QString& text)
 {
+    // Most documents hold no CR; finding that out is one vectorized scan,
+    // where the CRLF search below is not.
+    if (!text.contains(QLatin1Char('\r')))
+        return text.contains(QLatin1Char('\n')) ? unixLineEnding() : windowsLineEnding();
     if (text.contains(QStringLiteral("\r\n")))
         return windowsLineEnding();
-    if (text.contains(QLatin1Char('\r')))
-        return classicMacLineEnding();
-    if (text.contains(QLatin1Char('\n')))
-        return unixLineEnding();
-    // A single-line file states no preference; keep the platform default.
-    return windowsLineEnding();
+    return classicMacLineEnding();
 }
 
 // ---------------------------------------------------------------------------
@@ -45,8 +73,23 @@ TextEncoding detectEncoding(const QByteArray& data)
 // ---------------------------------------------------------------------------
 QString normalizeLoadedText(QString text)
 {
-    text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
-    text.replace(QLatin1Char('\r'), QLatin1Char('\n'));
+    // One compacting pass: CRLF and lone CR both become LF.
+    qsizetype read = text.indexOf(QLatin1Char('\r'));
+    if (read < 0)
+        return text;
+    const qsizetype size = text.size();
+    QChar* data = text.data();
+    qsizetype write = read;
+    while (read < size) {
+        data[write++] = QLatin1Char('\n');
+        read += read + 1 < size && data[read + 1] == QLatin1Char('\n') ? 2 : 1;
+        const qsizetype next = QStringView(data + read, size - read).indexOf(QLatin1Char('\r'));
+        const qsizetype run = next < 0 ? size - read : next;
+        std::memmove(data + write, data + read, size_t(run) * sizeof(QChar));
+        write += run;
+        read += run;
+    }
+    text.truncate(write);
     return text;
 }
 
@@ -83,13 +126,17 @@ QString decodeAutoText(const QByteArray& raw, TextEncoding* detected)
 // ---------------------------------------------------------------------------
 QByteArray encodeWithLineEnding(QString text, const QString& lineEnding, TextEncoding encoding)
 {
-    if (!lineEnding.isEmpty() && lineEnding != unixLineEnding()) {
+    const bool convert = !lineEnding.isEmpty() && lineEnding != unixLineEnding();
+    const bool utf16 = encoding == TextEncoding::Utf16Le || encoding == TextEncoding::Utf16Be;
+    if (convert && utf16)
         text.replace(QStringLiteral("\n"), lineEnding);
-    }
+    const auto utf8 = [&] {
+        return convert ? utf8WithLineEnding(text, lineEnding.toUtf8()) : text.toUtf8();
+    };
 
     switch (encoding) {
     case TextEncoding::Utf8Bom:
-        return QByteArray("\xEF\xBB\xBF", 3) + text.toUtf8();
+        return QByteArray("\xEF\xBB\xBF", 3) + utf8();
     case TextEncoding::Utf16Le: {
         const QByteArray bytes = QStringEncoder(QStringEncoder::Utf16LE).encode(text);
         return QByteArray("\xFF\xFE", 2) + bytes;
@@ -101,7 +148,7 @@ QByteArray encodeWithLineEnding(QString text, const QString& lineEnding, TextEnc
     case TextEncoding::Utf8:
         break;
     }
-    return text.toUtf8();
+    return utf8();
 }
 
 // ---------------------------------------------------------------------------

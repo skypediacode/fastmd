@@ -1,5 +1,10 @@
 # FastMD Changelog
 
+## [Unreleased]
+
+### Changed
+- Large documents open, save and refresh the Preview faster, and the word count updates with much less delay after typing.
+
 ## [3.8.0] - 2026-12-11
 
 ### Added

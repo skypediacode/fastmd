@@ -143,8 +143,23 @@ QString transformText(QString text, QStringList* snippets)
     return text.contains(QLatin1Char(':')) ? replaceEmoji(text) : text;
 }
 
+bool hasExtensionMarker(const QString& line)
+{
+    for (const QChar ch : line) {
+        const char16_t c = ch.unicode();
+        if (c == u'=' || c == u'^' || c == u'~' || c == u':')
+            return true;
+    }
+    return false;
+}
+
 QString transformLine(const QString& line, QStringList* snippets)
 {
+    // Code, math and link spans are copied verbatim, so a line without a
+    // marker comes out unchanged.
+    if (!hasExtensionMarker(line))
+        return line;
+
     QString result;
     int position = 0;
     while (position < line.size()) {
@@ -277,6 +292,8 @@ QString appendFootnoteBacklinks(QString bodyHtml, const QString& id, int referen
 
 bool isFootnoteDefinition(const QString& line, QString* id, QString* body)
 {
+    if (!line.contains(QLatin1String("[^")))
+        return false;
     static const QRegularExpression re(QStringLiteral(R"(^\s{0,3}\[\^([A-Za-z0-9][A-Za-z0-9_.-]*)\]:\s*(.*)$)"));
     const auto match = re.match(line);
     if (!match.hasMatch())
@@ -288,6 +305,8 @@ bool isFootnoteDefinition(const QString& line, QString* id, QString* body)
 
 bool isDefinitionLine(const QString& line, QString* body)
 {
+    if (!line.contains(QLatin1Char(':')))
+        return false;
     static const QRegularExpression re(QStringLiteral(R"(^\s{0,3}:\s+(.+)$)"));
     const auto match = re.match(line);
     if (!match.hasMatch())
@@ -567,7 +586,7 @@ QStringList lowerExtensions(const QString& markdown, QStringList* snippets,
 
 bool isFenceLine(const QString& line, QChar* character, int* length)
 {
-    const QString trimmed = line.trimmed();
+    const QStringView trimmed = QStringView(line).trimmed();
     if (trimmed.size() < 3 || (trimmed.front() != QLatin1Char('`') && trimmed.front() != QLatin1Char('~')))
         return false;
     const QChar c = trimmed.front();
@@ -677,7 +696,8 @@ QString restore(QString html, const QStringList& htmlSnippets)
 
 bool isPageBreakLine(const QString& line)
 {
-    if (!line.contains(QLatin1String("break-after"), Qt::CaseInsensitive))
+    if (!line.contains(QLatin1Char('<'))
+        || !line.contains(QLatin1String("break-after"), Qt::CaseInsensitive))
         return false;
     static const QRegularExpression pageBreakLine(
         QStringLiteral(R"(^ {0,3}<div\b(?=[^>]*\bstyle\s*=\s*["'][^"']*\bbreak-after\s*:\s*page\s*(?=;|["']))[^>]*>[ \t]*</div\s*>[ \t\r]*$)"),
