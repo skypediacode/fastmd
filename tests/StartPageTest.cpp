@@ -65,6 +65,11 @@ private slots:
         QTRY_COMPARE(fileList->mapTo(&page, QPoint()).y(), folderList->mapTo(&page, QPoint()).y());
         page.resize(620, 650);
         QTRY_VERIFY(fileList->mapTo(&page, QPoint()).y() < folderList->mapTo(&page, QPoint()).y());
+        // Short lists in a tall page must not push the checkbox down.
+        page.resize(620, 1400);
+        auto* startup = page.findChild<QCheckBox*>();
+        QTRY_VERIFY(startup->mapTo(&page, QPoint()).y()
+                    - (folderList->mapTo(&page, QPoint()).y() + folderList->height()) < 64);
 
         QSignalSpy openFile(&page, &StartPageWidget::fileRequested);
         fileList->setCurrentRow(0);

@@ -101,6 +101,27 @@ QTabBar QToolButton#ScrollLeftButton, QTabBar QToolButton#ScrollRightButton {
 /* The close glyph's hover square is the button itself (TabBar sizes and places it
    from kCloseTabButtonSize); the 38px rule above would stretch it past the tab. */
 QTabBar QToolButton#tabCloseButton { min-width: 20px; max-width: 20px; min-height: 20px; max-height: 20px; }
+
+/* ─── Start Page ────────────────────────────────────────────── */
+/* StartPageWidget paints its own Editor card; everything inside is transparent
+   so the card fill shows through. Rows are painted by its delegate. */
+QScrollArea#startPageScroll, QScrollArea#startPageScroll > QWidget#qt_scrollarea_viewport,
+QWidget#startPageCanvas { background: transparent; border: none; }
+QListWidget#startPageList {
+    background: transparent; border: none; outline: none;
+    font-family: "Segoe UI"; font-size: 13px;
+}
+QLabel#startPageHeading { background: transparent; color: @text@; font-family: "Segoe UI"; font-size: 15px; font-weight: 600; }
+QLabel#startPageEmpty { background: transparent; color: @textSecondary@; font-family: "Segoe UI"; font-size: 13px; }
+QToolButton#startPageClear {
+    background: transparent; border: 1px solid transparent; border-radius: 4px;
+    color: @textSecondary@; font-family: "Segoe UI"; font-size: 12px;
+    padding: 3px 8px; min-width: 0px; min-height: 0px;
+}
+QToolButton#startPageClear:hover { background: @rowHover@; color: @text@; }
+QToolButton#startPageClear:pressed { background: @active@; }
+QToolButton#startPageClear:focus { border-color: @accent@; }
+QToolButton#startPageClear:disabled { color: @disabled@; background: transparent; }
 )");
 }
 

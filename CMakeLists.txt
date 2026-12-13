@@ -338,7 +338,7 @@ option(FASTMD_BUILD_TESTS "Build FastMD focused regression tests" OFF)
 if(FASTMD_BUILD_TESTS)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     qt_add_executable(StartPageTest tests/StartPageTest.cpp
-        src/StartPage.cpp src/RecentHistory.cpp src/StartupSettings.cpp)
+        src/StartPage.cpp src/RecentHistory.cpp src/StartupSettings.cpp src/ApplicationTheme.cpp)
     target_include_directories(StartPageTest PRIVATE src)
     target_link_libraries(StartPageTest PRIVATE Qt6::Widgets Qt6::Test)
 
