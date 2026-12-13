@@ -229,7 +229,7 @@ QString MainWindow::exportInitialPath(const QString& extension) const
 namespace {
 
 // Export duration varies substantially by format and by the installed
-// browser/Pandoc runtime.  These are deliberately only estimates: the
+// browser or converter runtime.  These are deliberately only estimates: the
 // progress indicator is explanatory feedback, not a measurement of exporter
 // work.  Once the estimate is exhausted the bar stays at 95% until the real
 // task completes, so it never falsely reports completion.
@@ -318,7 +318,7 @@ void MainWindow::runExportTask(const QString& formatLabel, const QString& filePa
         } else {
             setExportStatus(tr("%1 export failed").arg(formatLabel), 6000);
             themedWarning(this, tr("Export Failed"),
-                          tr("%1 export failed. The destination may be locked, or a required browser, Pandoc, or image resource may be unavailable.")
+                          tr("%1 export failed. The destination may be locked, or a required browser, the bundled document converter, or an image resource may be unavailable. If this keeps happening, repair or reinstall FastMD.")
                               .arg(formatLabel));
         }
     });
@@ -414,8 +414,8 @@ void MainWindow::exportMindMapDocx(const QString& markdownSource)
     if (path.isEmpty()) return;
     m_lastExportFolder = QFileInfo(path).absolutePath();
 
-    // Rendered to PNG instead of handing Pandoc the preview's SVG, because
-    // Pandoc's SVG converter cannot render Markmap's foreignObject labels.
+    // Rendered to PNG instead of handing the converter the preview's SVG,
+    // because it cannot render Markmap's foreignObject labels.
     const bool dark = palette().color(QPalette::Window).lightness() < 128;
     TabPage* pg = m_tabs->currentPage();
     const QString sourcePath = pg ? pg->model->filePath() : QString();
@@ -522,10 +522,10 @@ void MainWindow::doExportDocx()
 }
 
 // ---------------------------------------------------------------------------
-void MainWindow::doExportViaPandoc(const QString& extension, const QString& filter,
-                                   const QString& dialogTitle, const QString& pandocFormat,
-                                   const QString& formatLabel, const QStringList& extraArgs,
-                                   const QString& successNote)
+void MainWindow::doExportViaConverter(const QString& extension, const QString& filter,
+                                      const QString& dialogTitle, const QString& writerFormat,
+                                      const QString& formatLabel, const QStringList& extraArgs,
+                                      const QString& successNote)
 {
     if (!m_activeEditor) return;
     const QString markdown = m_activeEditor->toPlainText();
@@ -538,67 +538,67 @@ void MainWindow::doExportViaPandoc(const QString& extension, const QString& filt
     TabPage* pg = m_tabs->currentPage();
     QString docPath = pg ? pg->model->filePath() : QString();
 
-    runExportTask(formatLabel, path, [markdown, path, docPath, pandocFormat, formatLabel, extraArgs]() {
-        return ExportManager::exportViaPandoc(markdown, path, docPath, pandocFormat, formatLabel, extraArgs);
+    runExportTask(formatLabel, path, [markdown, path, docPath, writerFormat, formatLabel, extraArgs]() {
+        return ExportManager::exportViaConverter(markdown, path, docPath, writerFormat, formatLabel, extraArgs);
     }, successNote);
 }
 
 // ---------------------------------------------------------------------------
 void MainWindow::doExportEpub()
 {
-    // Pandoc otherwise auto-generates a blank title page (no <title> metadata is
-    // set) as the first spine entry, which readers show as an empty leading page.
-    doExportViaPandoc(QStringLiteral(".epub"), tr("EPUB (*.epub);;All Files (*)"),
-                      tr("Export EPUB"), QString(), QStringLiteral("EPUB"),
-                      {QStringLiteral("--epub-title-page=false")});
+    // The EPUB writer otherwise puts a generated title page first in the spine,
+    // which readers show as a nearly empty leading page.
+    doExportViaConverter(QStringLiteral(".epub"), tr("EPUB (*.epub);;All Files (*)"),
+                         tr("Export EPUB"), QString(), QStringLiteral("EPUB"),
+                         {QStringLiteral("--epub-title-page=false")});
 }
 
 // ---------------------------------------------------------------------------
 void MainWindow::doExportPlainText()
 {
-    doExportViaPandoc(QStringLiteral(".txt"), tr("Plain Text (*.txt);;All Files (*)"),
-                      tr("Export Plain Text"), QStringLiteral("plain"), QStringLiteral("TXT"));
+    doExportViaConverter(QStringLiteral(".txt"), tr("Plain Text (*.txt);;All Files (*)"),
+                         tr("Export Plain Text"), QStringLiteral("plain"), QStringLiteral("TXT"));
 }
 
 // ---------------------------------------------------------------------------
 void MainWindow::doExportRtf()
 {
-    // Pandoc's "rtf" writer emits a body-only RTF fragment (no {\rtf1...} file
+    // The "rtf" writer emits a body-only RTF fragment (no {\rtf1...} file
     // header/font/color tables) unless --standalone is passed — without it the
     // output is not a valid, self-contained RTF document.
-    doExportViaPandoc(QStringLiteral(".rtf"), tr("Rich Text Format (*.rtf);;All Files (*)"),
-                      tr("Export Rich Text"), QString(), QStringLiteral("RTF"),
-                      {QStringLiteral("--standalone")});
+    doExportViaConverter(QStringLiteral(".rtf"), tr("Rich Text Format (*.rtf);;All Files (*)"),
+                         tr("Export Rich Text"), QString(), QStringLiteral("RTF"),
+                         {QStringLiteral("--standalone")});
 }
 
 // ---------------------------------------------------------------------------
 void MainWindow::doExportOdt()
 {
-    doExportViaPandoc(QStringLiteral(".odt"), tr("OpenDocument Text (*.odt);;All Files (*)"),
-                      tr("Export OpenDocument"), QString(), QStringLiteral("ODT"));
+    doExportViaConverter(QStringLiteral(".odt"), tr("OpenDocument Text (*.odt);;All Files (*)"),
+                         tr("Export OpenDocument"), QString(), QStringLiteral("ODT"));
 }
 
 // ---------------------------------------------------------------------------
 void MainWindow::doExportLatex()
 {
     // --standalone wraps the body in a full \documentclass{...}...\begin{document}
-    // preamble (amsmath/amssymb, hyperref, etc.) -- without it Pandoc emits only
+    // preamble (amsmath/amssymb, hyperref, etc.) -- without it the writer emits only
     // the body fragment, which cannot be compiled on its own. The mainfont
     // variable only takes effect when compiled with XeLaTeX/LuaLaTeX (the
-    // \ifPDFTeX branch in Pandoc's template ignores it under pdfLaTeX); it is
+    // \ifPDFTeX branch in the default template ignores it under pdfLaTeX); it is
     // required for Vietnamese and other non-ASCII text to render correctly,
     // since pdfLaTeX + Latin Modern cannot encode those glyphs at all.
-    doExportViaPandoc(QStringLiteral(".tex"), tr("LaTeX (*.tex);;All Files (*)"),
-                      tr("Export LaTeX"), QString(), QStringLiteral("LaTeX"),
-                      {QStringLiteral("--standalone"),
-                       QStringLiteral("-V"), QStringLiteral("mainfont=Segoe UI"),
-                       QStringLiteral("-V"), QStringLiteral("monofont=Consolas"),
-                       QStringLiteral("-V"), QStringLiteral("colorlinks=true"),
-                       QStringLiteral("-V"), QStringLiteral("linkcolor=FastMDLink"),
-                       QStringLiteral("-V"), QStringLiteral("urlcolor=FastMDLink"),
-                       QStringLiteral("-V"), QStringLiteral("toccolor=FastMDLink")},
-                      tr("Compile with XeLaTeX or LuaLaTeX (not pdfLaTeX) for the "
-                         "FastMD sans-serif fonts and correct Unicode/Vietnamese text."));
+    doExportViaConverter(QStringLiteral(".tex"), tr("LaTeX (*.tex);;All Files (*)"),
+                         tr("Export LaTeX"), QString(), QStringLiteral("LaTeX"),
+                         {QStringLiteral("--standalone"),
+                          QStringLiteral("-V"), QStringLiteral("mainfont=Segoe UI"),
+                          QStringLiteral("-V"), QStringLiteral("monofont=Consolas"),
+                          QStringLiteral("-V"), QStringLiteral("colorlinks=true"),
+                          QStringLiteral("-V"), QStringLiteral("linkcolor=FastMDLink"),
+                          QStringLiteral("-V"), QStringLiteral("urlcolor=FastMDLink"),
+                          QStringLiteral("-V"), QStringLiteral("toccolor=FastMDLink")},
+                         tr("Compile with XeLaTeX or LuaLaTeX (not pdfLaTeX) for the "
+                            "FastMD sans-serif fonts and correct Unicode/Vietnamese text."));
 }
 
 // ---------------------------------------------------------------------------

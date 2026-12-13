@@ -10,9 +10,12 @@
 # SHA-256, and the version strings in Help > Licenses - follows from that
 # number. See dev-docs/BUNDLED_TOOLS.md.
 param(
-    # Pandoc ships prebuilt Windows binaries, so this is a GitHub release tag.
-    # Releases: https://github.com/jgm/pandoc/releases
-    [string]$PandocVersion = "3.14",
+    # Weavon ships prebuilt Windows binaries, so this is a GitHub release tag
+    # (without its leading "v"). Change it together with the archive digest
+    # below, copied from that release's SHA256SUMS.txt.
+    # Releases: https://github.com/weavon/weavon/releases
+    [string]$WeavonVersion = "0.3.1",
+    [string]$WeavonArchiveSha256 = "cb9502f9d928cff9c946f84203c508c08a7b5a6a25e6d35936691f5b72c73710",
 
     # AnyDoc is a crates.io *library*, so there is no binary to download: this
     # pins the crate that tools\anydoc-wrapper compiles against, and the
@@ -20,11 +23,12 @@ param(
     # Versions: https://crates.io/crates/anydoc/versions
     [string]$AnyDocVersion = "0.2.5",
 
-    [ValidateSet("all", "pandoc", "anydoc")]
+    [ValidateSet("all", "weavon", "anydoc")]
     [string]$Tool = "all",
 
     # AnyDoc is a native executable and must match the FastMD package it will
-    # be staged into. Pandoc remains x64-only and is intentionally unaffected.
+    # be staged into. Weavon is x64-only (Arm64 runs it under emulation) and is
+    # intentionally unaffected.
     [ValidateSet("x64", "arm64")]
     [string]$Architecture = "x64",
 
@@ -38,7 +42,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 # Invoke-WebRequest is roughly an order of magnitude slower with the progress
-# bar enabled, which matters for Pandoc's ~230MB archive.
+# bar enabled.
 $ProgressPreference = "SilentlyContinue"
 
 $Root = Split-Path $PSScriptRoot -Parent
@@ -55,57 +59,81 @@ function Set-Pin([string]$dir, [string]$version, [string]$exe) {
     Write-Host ("  Pinned {0} -> {1}" -f $version, $hash.Substring(0, 16)) -ForegroundColor DarkGray
 }
 
-function Sync-Pandoc {
-    $dir   = Join-Path $Root "tools\pandoc"
-    $exe   = Join-Path $dir "pandoc.exe"
+function Sync-Weavon {
+    $dir   = Join-Path $Root "tools\weavon"
+    $exe   = Join-Path $dir "weavon.exe"
     $stamp = Join-Path $dir "VERSION.txt"
+    $hashFile = Join-Path $dir "SHA256.txt"
 
-    $installed = Get-Stamp $stamp
-    # Installs predating this script have a binary but no stamp. Ask the binary
-    # rather than re-downloading ~230MB just to learn what it already is.
-    if (!$installed -and (Test-Path $exe)) {
-        $probe = (& $exe --version 2>$null | Select-Object -First 1)
-        if ($probe -match 'pandoc\s+([\d.]+)') { $installed = $Matches[1] }
+    # tools\pandoc was this script's previous converter directory. Weavon
+    # replaced it; remove the stale ~230MB binary so no build can stage it.
+    $legacy = Join-Path $Root "tools\pandoc"
+    if (Test-Path $legacy) {
+        Remove-Item $legacy -Recurse -Force
+        Write-Host "  Removed obsolete tools\pandoc." -ForegroundColor DarkGray
     }
 
-    if (!$Force -and (Test-Path $exe) -and $installed -eq $PandocVersion) {
-        Write-Host "  Pandoc $PandocVersion already bundled." -ForegroundColor DarkGray
-        if (!(Test-Path $stamp) -or !(Test-Path (Join-Path $dir "SHA256.txt"))) {
-            Set-Pin $dir $PandocVersion $exe
-        }
+    $installed = Get-Stamp $stamp
+    $pinnedExeHash = (Get-Stamp $hashFile).ToLowerInvariant()
+    if (!$Force -and (Test-Path $exe) -and $installed -eq $WeavonVersion -and $pinnedExeHash -and
+        (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant() -eq $pinnedExeHash) {
+        Write-Host "  Weavon $WeavonVersion already bundled." -ForegroundColor DarkGray
         return
     }
 
-    $url     = "https://github.com/jgm/pandoc/releases/download/$PandocVersion/pandoc-$PandocVersion-windows-x86_64.zip"
-    $zip     = Join-Path $dir "pandoc-$PandocVersion.zip"
+    $asset   = "weavon-v$WeavonVersion-x86_64-pc-windows-msvc"
+    $url     = "https://github.com/weavon/weavon/releases/download/v$WeavonVersion/$asset.zip"
+    $zip     = Join-Path $dir "$asset.zip"
     $extract = Join-Path $dir "_extract"
 
-    Write-Host "  Downloading Pandoc $PandocVersion (~230MB)..." -ForegroundColor Cyan
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    Write-Host "  Downloading Weavon $WeavonVersion (~7MB)..." -ForegroundColor Cyan
     try {
         Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing
     } catch {
-        throw "Could not download $url`nCheck that Pandoc $PandocVersion exists at https://github.com/jgm/pandoc/releases"
+        throw "Could not download $url`nCheck that Weavon $WeavonVersion exists at https://github.com/weavon/weavon/releases"
     }
 
     try {
+        # The pin is the archive digest published in the release's SHA256SUMS.txt.
+        # A mismatch means a different or altered archive: never install it.
+        $archiveHash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($archiveHash -ne $WeavonArchiveSha256.ToLowerInvariant()) {
+            throw "SHA-256 mismatch for $asset.zip: expected $WeavonArchiveSha256, got $archiveHash"
+        }
+
         if (Test-Path $extract) { Remove-Item $extract -Recurse -Force }
         Expand-Archive -Path $zip -DestinationPath $extract -Force
-        # Located by search rather than by a hardcoded folder layout, which has
-        # changed across Pandoc releases before.
-        $found = Get-ChildItem $extract -Recurse -Filter "pandoc.exe" | Select-Object -First 1
-        if (-not $found) { throw "pandoc.exe not found inside $url" }
+        $found = Get-ChildItem $extract -Recurse -Filter "weavon.exe" | Select-Object -First 1
+        if (-not $found) { throw "weavon.exe not found inside $url" }
+        $releaseRoot = $found.DirectoryName
+
+        # The executable plus every licence and notice the release ships with
+        # it. The release README is documentation, not a notice, and stays out.
+        $licenceDir = Join-Path $dir "third_party"
+        if (Test-Path $licenceDir) { Remove-Item $licenceDir -Recurse -Force }
         Copy-Item $found.FullName -Destination $exe -Force
+        foreach ($name in @("LICENSE-MIT", "LICENSE-APACHE", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_LICENSES.html")) {
+            $source = Join-Path $releaseRoot $name
+            if (!(Test-Path $source)) { throw "$name not found inside $url" }
+            Copy-Item $source -Destination (Join-Path $dir $name) -Force
+        }
+        $licences = Join-Path $releaseRoot "third_party"
+        if (!(Test-Path $licences)) { throw "third_party not found inside $url" }
+        Copy-Item $licences -Destination $dir -Recurse -Force
     } finally {
         if (Test-Path $zip)     { Remove-Item $zip -Force }
         if (Test-Path $extract) { Remove-Item $extract -Recurse -Force }
     }
 
+    # Weavon also prints the Pandoc version it is compatible with; the first
+    # number on the line is Weavon's own.
     $probe = (& $exe --version 2>$null | Select-Object -First 1)
-    if ($probe -notmatch ('pandoc\s+' + [regex]::Escape($PandocVersion) + '\b')) {
-        Write-Warning "Downloaded Pandoc reports '$probe' but $PandocVersion was requested."
+    if ($probe -notmatch ('^weavon\s+' + [regex]::Escape($WeavonVersion) + '\b')) {
+        throw "Downloaded weavon.exe reports '$probe' but $WeavonVersion was requested."
     }
-    Write-Host "  Pandoc $PandocVersion installed." -ForegroundColor Green
-    Set-Pin $dir $PandocVersion $exe
+    Write-Host "  Weavon $WeavonVersion installed." -ForegroundColor Green
+    Set-Pin $dir $WeavonVersion $exe
 }
 
 function Sync-AnyDoc {
@@ -216,7 +244,7 @@ function Write-VersionHeader {
 // Generated by scripts/sync-bundled-tools.ps1 - do not edit by hand.
 // Change a version there and re-run it; see dev-docs/BUNDLED_TOOLS.md.
 
-#define FASTMD_PANDOC_VERSION "$PandocVersion"
+#define FASTMD_WEAVON_VERSION "$WeavonVersion"
 #define FASTMD_ANYDOC_VERSION "$AnyDocVersion"
 "@ -replace "`r`n", "`n"
 
@@ -243,7 +271,7 @@ function Test-Upstream {
     Write-Host "[tools] Checking upstream releases..." -ForegroundColor Cyan
     $behind = $false
     foreach ($t in @(
-        @{ Name = "Pandoc"; Repo = "jgm/pandoc";       Pinned = $PandocVersion },
+        @{ Name = "Weavon"; Repo = "weavon/weavon";    Pinned = $WeavonVersion },
         @{ Name = "AnyDoc"; Repo = "firecrawl/anydoc"; Pinned = $AnyDocVersion }
     )) {
         $latest = Get-LatestRelease $t.Repo
@@ -268,7 +296,7 @@ if ($Check) {
 }
 
 Write-Host "[tools] Syncing bundled tools..." -ForegroundColor Cyan
-if ($Tool -eq "all" -or $Tool -eq "pandoc") { Sync-Pandoc }
+if ($Tool -eq "all" -or $Tool -eq "weavon") { Sync-Weavon }
 if ($Tool -eq "all" -or $Tool -eq "anydoc") { Sync-AnyDoc }
 Write-VersionHeader
-Write-Host "[tools] Done. Commit any changes to VERSION.txt / architecture SHA256.txt files / Cargo.toml / BundledToolVersions.h." -ForegroundColor Green
+Write-Host "[tools] Done. Commit any changes to tools\weavon / VERSION.txt / SHA256.txt files / Cargo.toml / BundledToolVersions.h." -ForegroundColor Green

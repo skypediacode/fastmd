@@ -9,7 +9,7 @@
 class QProcess;
 
 // Thin, stateless wrapper around the `git` executable resolved from PATH.
-// git is never bundled (unlike Pandoc/AnyDoc); a machine without it simply
+// git is never bundled (unlike Weavon/AnyDoc); a machine without it simply
 // gets the Source Control panel's "git not found" empty state.
 namespace GitRunner {
 

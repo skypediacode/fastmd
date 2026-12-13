@@ -8,6 +8,13 @@
 ### Changed
 - Import as Markdown now uses Ctrl+Shift+I; Insert Markdown Image moves to Ctrl+Alt+I.
 - Large documents open, save and refresh the Preview faster, and the word count updates with much less delay after typing.
+- DOCX, EPUB, ODT, RTF, LaTeX and Plain Text exports now use the bundled Weavon converter in place of Pandoc. Exports are several times faster, and the installation is about 200 MB smaller.
+
+### Fixed
+- Word exports from the portable app and Microsoft Store package use FastMD's Word styles again; the template was missing from those packages.
+- EPUB exports of unsaved documents no longer put a temporary folder path in the book's title.
+- RTF exports now embed images referenced by web address.
+- ODT exports keep `==highlighted==` text highlighted, and center display math that sits inside a paragraph.
 
 ## [3.8.0] - 2026-12-11
 

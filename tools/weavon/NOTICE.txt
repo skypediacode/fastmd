@@ -1,0 +1,33 @@
+Weavon
+======
+
+FastMD bundles the Weavon command-line tool (weavon.exe) to power DOCX,
+EPUB, ODT, RTF, LaTeX and Plain Text export. Weavon is invoked as an
+external process with --compat=pandoc; it is not linked into FastMD.
+
+Homepage / source: https://github.com/weavon/weavon
+License: MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE in this directory).
+Copyright (C) 2026 The Weavon contributors.
+
+Weavon includes material from other projects under their own licences.
+THIRD_PARTY_NOTICES.md lists each one; the licence texts are in
+third_party/licences/ and THIRD_PARTY_LICENSES.html. All of these files are
+copied unchanged from the official release archive and ship with weavon.exe.
+
+Obtaining weavon.exe
+--------------------
+weavon.exe is not checked into source control (the repository ignores
+*.exe). scripts/sync-bundled-tools.ps1 downloads the pinned official release
+archive, refuses it unless its SHA-256 matches the pinned digest from the
+release's SHA256SUMS.txt, and installs weavon.exe and the licence files here.
+Every packaging path calls that script.
+
+The pinned version and archive digest live in scripts/sync-bundled-tools.ps1
+and nowhere else; VERSION.txt and SHA256.txt (of weavon.exe) in this
+directory record what is installed. See dev-docs/BUNDLED_TOOLS.md.
+
+FastMD uses only this bundled copy. It never looks for a converter on PATH.
+
+The build (CMakeLists.txt) and packaging script
+(scripts/build-and-create-portable-app.ps1) copy this directory next to
+FastMD.exe as tools/weavon.

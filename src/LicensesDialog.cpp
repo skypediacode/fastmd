@@ -50,9 +50,15 @@ LicensesDialog::LicensesDialog(QWidget* parent)
         { QStringLiteral("Qt"), QString::fromLatin1(qVersion()), QStringLiteral("GNU Lesser General Public License v3.0"),
           QStringLiteral("https://www.qt.io"),
           QStringLiteral(":/licenses/qt-LGPL-3.0.txt") },
-        { QStringLiteral("Pandoc"), QStringLiteral(FASTMD_PANDOC_VERSION), QStringLiteral("GNU General Public License v2.0 (or later)"),
+        { QStringLiteral("Weavon"), QStringLiteral(FASTMD_WEAVON_VERSION), QStringLiteral("MIT License or Apache License 2.0"),
+          QStringLiteral("https://github.com/weavon/weavon"),
+          QStringLiteral(":/licenses/weavon-MIT-OR-Apache-2.0.txt") },
+        // The DOCX/ODT reference documents and the RTF template are derived
+        // from Pandoc's data files, so their attribution stays after Pandoc
+        // itself was replaced.
+        { QStringLiteral("Pandoc reference documents"), tr("from Pandoc 3.14"), QStringLiteral("GNU General Public License v2.0 (or later)"),
           QStringLiteral("https://pandoc.org"),
-          QStringLiteral(":/licenses/pandoc-GPL-2.0.txt") },
+          QStringLiteral(":/licenses/pandoc-reference-documents-GPL-2.0.txt") },
         { QStringLiteral("md4c"), QStringLiteral("0.5.2"), QStringLiteral("MIT License"),
           QStringLiteral("https://github.com/mity/md4c"),
           QStringLiteral(":/licenses/md4c-MIT.txt") },

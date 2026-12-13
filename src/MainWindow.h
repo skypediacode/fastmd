@@ -174,11 +174,12 @@ private slots:
     void doExportRtf();
     void doExportOdt();
     void doExportLatex();
-    // Shared implementation for the "Export As" submenu formats (all Pandoc-based).
-    void doExportViaPandoc(const QString& extension, const QString& filter,
-                           const QString& dialogTitle, const QString& pandocFormat,
-                           const QString& formatLabel, const QStringList& extraArgs = {},
-                           const QString& successNote = QString());
+    // Shared implementation for the "Export As" submenu formats, all of which go
+    // through the bundled document converter.
+    void doExportViaConverter(const QString& extension, const QString& filter,
+                              const QString& dialogTitle, const QString& writerFormat,
+                              const QString& formatLabel, const QStringList& extraArgs = {},
+                              const QString& successNote = QString());
     // Suggested path for an export Save dialog. Uses the current document's
     // folder + base name when saved, otherwise the tab title in the default/last
     // export folder. `extension` includes the leading dot (e.g. ".pdf").

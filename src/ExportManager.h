@@ -136,9 +136,9 @@ public:
     // the Mind Map SVG. The caller owns the document's HTML and styling.
     static bool exportPdfHtml(const QString& html, const QString& filePath, QWidget* parent = nullptr);
     // Rasterize standalone HTML to PNG via the same headless browser. Needed
-    // wherever an SVG has to reach a Pandoc-written format: Pandoc delegates SVG
-    // to rsvg-convert, which FastMD does not bundle and which cannot render the
-    // <foreignObject> elements Markmap uses for every node label.
+    // wherever an SVG has to reach a converter-written format: the converter
+    // cannot render the <foreignObject> elements Markmap uses for every node
+    // label.
     // `transparentBackground` keeps transparent page pixels transparent in the
     // browser screenshot instead of flattening them to Chromium's canvas color.
     static bool renderHtmlToPng(const QString& html, const QString& pngPath,
@@ -152,14 +152,19 @@ public:
     // (a no-op failure if no browser is installed). See ExportManagerPdf.cpp.
     static void warmExportBrowser();
     static bool exportDocx(const QString& markdown, const QString& filePath, const QString& docPath, QWidget* parent = nullptr);
-    // Generic Pandoc-based export for additional formats (EPUB, plain text, RTF,
-    // ODT, LaTeX, ...). `pandocFormat` is passed as Pandoc's `-t` writer name
-    // when non-empty; otherwise Pandoc infers the writer from filePath's extension.
-    // `formatLabel` is used in error dialog titles (e.g. "EPUB").
-    static bool exportViaPandoc(const QString& markdown, const QString& filePath, const QString& docPath,
-                                const QString& pandocFormat, const QString& formatLabel,
-                                const QStringList& extraArgs = {}, QWidget* parent = nullptr);
-    static QString pandocExecutablePath();
+    // Export through the bundled document converter (Weavon, driven through its
+    // Pandoc-compatible interface) for DOCX, EPUB, plain text, RTF, ODT and
+    // LaTeX. `writerFormat` is passed as the `-t` writer name when non-empty;
+    // otherwise the writer is inferred from filePath's extension. `formatLabel`
+    // selects the format-specific styling and is used in messages (e.g. "EPUB").
+    static bool exportViaConverter(const QString& markdown, const QString& filePath, const QString& docPath,
+                                   const QString& writerFormat, const QString& formatLabel,
+                                   const QStringList& extraArgs = {}, QWidget* parent = nullptr);
+    // The bundled converter, or empty when it is missing. Never a PATH lookup.
+    static QString converterExecutablePath();
+    // YAML metadata giving an EPUB the literal `title`, for documents that set
+    // none (the document's own metadata still takes precedence).
+    static QString epubTitleMetadata(const QString& title);
     static QString katexAssetsDir();
     static QString odtReferenceDocPath();
     static QString docxReferenceDocPath();

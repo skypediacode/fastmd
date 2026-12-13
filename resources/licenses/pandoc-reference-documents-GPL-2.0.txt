@@ -1,3 +1,30 @@
+Pandoc reference documents and RTF template
+===========================================
+
+FastMD's export styling assets are derived from data files of Pandoc 3.14
+(https://pandoc.org, https://github.com/jgm/pandoc):
+
+  docx/reference-fastmd.docx  Pandoc's default reference.docx, with the
+                              "Table" style given a bordered grid and
+                              header shading.
+  odt/reference-fastmd.odt    Pandoc's default reference.odt, with an added
+                              "FastMDCenteredMath" paragraph style.
+  rtf/fastmd.rtf              Pandoc's default.rtf template, with FastMD's
+                              fonts and default size. Pandoc's templates are
+                              dual-licensed: GPL v2 or later, or (at your
+                              option) the BSD 3-Clause License.
+
+Copyright (C) 2006-2024 John MacFarlane and Pandoc contributors.
+Modifications copyright FastMD contributors.
+
+These files are distributed under the GNU General Public License, version 2
+or (at your option) any later version. The modified files are themselves the
+preferred form for editing them; they are also available in the FastMD
+source repository. Pandoc itself is not bundled: FastMD's document converter
+is Weavon (see its own entry).
+
+-------------------------------------------------------------------------------
+
                     GNU GENERAL PUBLIC LICENSE
                        Version 2, June 1991
 

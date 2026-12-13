@@ -6,13 +6,33 @@ repo's `*.exe` rule excludes them); both are produced by
 
 | Tool       | What it powers            | Where it comes from                                  |
 | ---------- | ------------------------- | ---------------------------------------------------- |
-| **Pandoc** | Export DOCX/EPUB/RTF/ODT/LaTeX | Prebuilt binary downloaded from the [GitHub release](https://github.com/jgm/pandoc/releases) |
+| **Weavon** | Export DOCX/EPUB/RTF/ODT/LaTeX/Plain Text | Prebuilt binary downloaded from the [GitHub release](https://github.com/weavon/weavon/releases), checked against a pinned SHA-256 |
 | **AnyDoc** | File ▸ Import as Markdown | A crates.io **library**, compiled into our own wrapper (`tools/anydoc-wrapper/`) with `cargo` |
 
-That difference is the only thing you need to remember: Pandoc is *downloaded*,
+That difference is the only thing you need to remember: Weavon is *downloaded*,
 AnyDoc is *rebuilt*. Updating either one is the same three steps.
 
-### Why AnyDoc is not downloaded like Pandoc
+### The document converter
+
+FastMD runs `tools\weavon\weavon.exe --compat=pandoc ...` from
+`ExportManager::exportViaConverter()` (`src/ExportManagerConverter.cpp`).
+`--compat=pandoc` selects Weavon's Pandoc-compatible command line and
+Pandoc-flavoured Markdown reader, which is the dialect FastMD writes. The
+executable is the only converter FastMD looks for: there is no Pandoc fallback,
+no `PATH` lookup and no preference, so a missing file is reported as a broken
+installation. Releases before the Weavon migration bundled Pandoc 3.14 at
+`tools\pandoc\`; `scripts\sync-bundled-tools.ps1` and the CMake post-build step
+delete that folder from old build trees.
+
+Weavon is MIT OR Apache-2.0. Its release archive carries `LICENSE-MIT`,
+`LICENSE-APACHE`, `THIRD_PARTY_NOTICES.md`, `THIRD_PARTY_LICENSES.html` and
+`third_party/`; the sync copies all of them into `tools\weavon\` and packaging
+ships them beside the executable. The reference documents in
+`resources/docx/`, `resources/odt/` and the RTF template are still derived from
+Pandoc's own data files, which is why Help ▸ Licenses keeps a separate
+"Pandoc reference documents" (GPL-2.0-or-later) entry.
+
+### Why AnyDoc is not downloaded like Weavon
 
 AnyDoc *does* have a GitHub releases page, and it looks like it should work the
 same way — it doesn't. Checked at v0.2.4, the release assets are:
@@ -44,8 +64,8 @@ Reads both upstream release feeds and reports what you have pinned against
 what's available. Changes nothing.
 
 ```
-  Pandoc  3.12.1 is current.
-  AnyDoc  0.2.4 is current.
+  Weavon  0.3.1 is current.
+  AnyDoc  0.2.5 is current.
 ```
 
 ### 1. Change one number
@@ -53,9 +73,15 @@ what's available. Changes nothing.
 Open **`scripts\sync-bundled-tools.ps1`** and edit the param block at the top:
 
 ```powershell
-[string]$PandocVersion = "3.14",    # https://github.com/jgm/pandoc/releases
+[string]$WeavonVersion = "0.3.1",   # https://github.com/weavon/weavon/releases
+[string]$WeavonArchiveSha256 = "cb9502f9...", # SHA256SUMS.txt of that release
 [string]$AnyDocVersion = "0.2.5",   # https://crates.io/crates/anydoc/versions
 ```
+
+A Weavon bump changes **two** values: the version and the SHA-256 of
+`weavon-v<version>-x86_64-pc-windows-msvc.zip`, copied from the release's
+`SHA256SUMS.txt`. The sync refuses an archive whose hash differs and leaves the
+installed copy alone.
 
 This is the only place these versions are written. Do not edit them in
 `build-and-create-portable-app.ps1`, in `Cargo.toml`, or in the Licenses
@@ -70,7 +96,7 @@ dialog — all three are updated for you.
 You can limit it to one tool or force a refetch:
 
 ```powershell
-.\scripts\sync-bundled-tools.ps1 -Tool pandoc
+.\scripts\sync-bundled-tools.ps1 -Tool weavon
 .\scripts\sync-bundled-tools.ps1 -Tool anydoc -Force
 ```
 
@@ -79,10 +105,11 @@ line and exits, so it costs nothing on a normal release build.
 
 What it does:
 
-- **Pandoc** — downloads `pandoc-<version>-windows-x86_64.zip`, finds
-  `pandoc.exe` inside it (by search, not by a hardcoded folder layout), installs
-  it to `tools\pandoc\`, and verifies the binary reports the version you asked
-  for.
+- **Weavon** — downloads `weavon-v<version>-x86_64-pc-windows-msvc.zip`,
+  verifies its SHA-256 against the pinned value, installs `weavon.exe` and its
+  licence and notice files to `tools\weavon\`, verifies that
+  `weavon.exe --version` reports the version you asked for, and removes a
+  legacy `tools\pandoc\` folder.
 - **AnyDoc** — rewrites the `anydoc = "=x.y.z"` pin in
   `tools\anydoc-wrapper\Cargo.toml`, then builds the requested explicit Rust
   target: x64 uses `x86_64-pc-windows-msvc`; Arm64 uses
@@ -102,8 +129,9 @@ What it does:
 .\scripts\build.ps1
 ```
 
-Then check the tool you touched — export a DOCX for Pandoc, import a `.docx`
-for AnyDoc — and commit the files the sync changed. Build both AnyDoc targets
+Then check the tool you touched — for Weavon, build and run
+`ConverterExportTest` (below); for AnyDoc, import a `.docx` — and commit the
+files the sync changed. Build both AnyDoc targets
 before a release:
 
 ```powershell
@@ -112,8 +140,10 @@ before a release:
 ```
 
 ```
-tools/pandoc/VERSION.txt          tools/anydoc/VERSION.txt
-tools/pandoc/SHA256.txt           tools/anydoc/x64/SHA256.txt
+tools/weavon/VERSION.txt          tools/anydoc/VERSION.txt
+tools/weavon/SHA256.txt           tools/anydoc/x64/SHA256.txt
+tools/weavon/THIRD_PARTY_*        tools/weavon/third_party/licences/*
+tools/weavon/LICENSE-*            tools/weavon/NOTICE.txt
                                   tools/anydoc/arm64/SHA256.txt
                                   tools/anydoc-wrapper/Cargo.toml
                                   tools/anydoc-wrapper/Cargo.lock
@@ -129,7 +159,8 @@ the only edit you make.
 
 ## Requirements
 
-- **Pandoc** needs nothing but a network connection.
+- **Weavon** needs nothing but a network connection. There is no Rust or Cargo
+  step: FastMD ships Weavon's official prebuilt x64 binary.
 - **AnyDoc** needs the Rust toolchain ([rustup.rs](https://rustup.rs `winget install Rustlang.Rustup`), 1.88+) and both targets on the toolchain selected for `tools\anydoc-wrapper`:
   `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`. The sync script checks
   that exact selected toolchain and prints the precise `rustup target add ... --toolchain ...`
@@ -145,18 +176,61 @@ the only edit you make.
 
 Most upgrades are boring. These are the ones that aren't.
 
-### Pandoc: the download 404s
+### Weavon: the download 404s or the hash is refused
 
-The release tag has no `windows-x86_64.zip` asset, or the version doesn't exist.
-Check the [releases page](https://github.com/jgm/pandoc/releases) — the tag is
-the bare version (`3.11`), with no `v` prefix.
+The release has no `x86_64-pc-windows-msvc.zip` asset, the version doesn't
+exist, or the pinned hash was not updated with the version. Check the
+[releases page](https://github.com/weavon/weavon/releases) — the tag carries a
+`v` prefix (`v0.3.1`) and `SHA256SUMS.txt` lists the archive hash.
 
-### Pandoc: a major version changes CLI behavior
+### Weavon: a new version changes output
 
-The sync only checks that the binary *is* the version you asked for; it cannot
-know that Pandoc changed a flag. After a major bump, export one file per format
-(DOCX, EPUB, RTF, ODT, LaTeX) before releasing. `ExportManager::exportViaPandoc()`
-is where the arguments live.
+The sync only checks that the binary *is* the version you asked for. Exports
+depend on the compatibility CLI, the Pandoc-Markdown reader, the reference
+documents, and the Lua filters in `resources/odt/`. After every bump run the
+regression test against the real pipeline:
+
+```powershell
+cmake -S . -B build-tests -G Ninja -DCMAKE_BUILD_TYPE=Release -DFASTMD_BUILD_TESTS=ON
+cmake --build build-tests --target ConverterExportTest
+build-tests\ConverterExportTest.exe
+```
+
+(from a shell with the MSVC environment and the Qt `bin` folder on `PATH`).
+It exports every format through `ExportManager::exportViaConverter()` with the
+arguments `MainWindow` passes and checks styling, math, images (local and
+remote), footnotes, EPUB titles and the absence of private temp paths. Set
+`FASTMD_EXPORT_PERF_DOCUMENT` to a Markdown file to time and keep its six
+exports, and `FASTMD_EXPORT_OUTPUT_DIR` to keep all outputs for inspection.
+
+Known differences from the Pandoc 3.14 output FastMD shipped before, all
+reviewed: ODT bookmark ids lose Pandoc's `id_` prefix for headings that start
+with a digit (links still resolve), a block-level HTML element starts a
+`Text body` paragraph rather than `First paragraph`, a list item that ends with
+a line break followed by display math keeps one paragraph, RTF keeps typed line
+breaks inside unrendered display math as `\line`, an SVG that RTF cannot embed
+is named by its extracted path (`[image: media/x.svg]`), and photos are
+re-encoded at a different JPEG size.
+
+The ODT filters run only when their respective source markers are present.
+Literal markers in code or prose can still trigger a pass. The cost depends on
+document structure. In a 1 MiB fixture with roughly 5,500 short paragraphs,
+highlighting added about 0.09 s and display-math splitting added about 4.2 s.
+Documents without these markers skip both Lua passes and the display-math
+preprocessor.
+
+Weavon v0.3.1 uses Windows' `curl.exe` to download images. Export runs on the
+export thread pool. On application shutdown or converter timeout, FastMD stops
+the converter and its downloaders and discards staged output. Failed downloads
+can still produce a document with missing images. Weavon's warnings are logged
+and the GUI currently reports success if the file was produced.
+
+### Rolling back to Pandoc
+
+Revert the migration commit and run `.\scripts\sync-bundled-tools.ps1 -Tool pandoc`
+from that checkout; it reinstalls Pandoc 3.14 at `tools\pandoc\`. Rebuild,
+and remove `tools\weavon\` from any build tree (`build\tools\weavon`), since
+the old post-build step does not know about it. Never ship both.
 
 ### AnyDoc: `cargo build` fails after the bump
 
@@ -204,10 +278,13 @@ must stay listed even though both are plain text.
 
 ### Either: the license text changes
 
-`resources/licenses/pandoc-GPL-2.0.txt` and `resources/licenses/anydoc-MIT.txt`
-are committed copies. On a major bump, confirm upstream's license and copyright
-year still match. `tools/pandoc/LICENSE.txt` and the two `NOTICE.txt` files are
-curated by hand and are deliberately not overwritten by the sync.
+`resources/licenses/weavon-MIT-OR-Apache-2.0.txt`,
+`resources/licenses/pandoc-reference-documents-GPL-2.0.txt` and
+`resources/licenses/anydoc-MIT.txt` are committed copies. On a bump, confirm
+upstream's licence and copyright year still match. Weavon's own licence and
+third-party notice files in `tools/weavon/` come from the release archive and
+are refreshed by the sync; the two `NOTICE.txt` files are curated by hand and
+are deliberately not overwritten.
 
 ---
 

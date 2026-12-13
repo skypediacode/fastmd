@@ -44,9 +44,9 @@ bool promoteCompletedPdf(const QString& stagedPath, const QString& finalPath)
 }
 
 // waitForFinished() timing out leaves the child still running, and ~QProcess
-// then kills it and waits with *no* timeout -- so a wedged headless browser or
-// Pandoc turns an already-bad bounded stall into an unbounded one, on the UI
-// thread, with the window not pumping messages. Always leave the scope with the
+// then kills it and waits with *no* timeout -- so a wedged headless browser
+// turns an already-bad bounded stall into an unbounded one, on the UI thread,
+// with the window not pumping messages. Always leave the scope with the
 // child actually reaped.
 bool waitForProcessBounded(QProcess& process, int startMs, int finishMs)
 {
@@ -760,9 +760,9 @@ bool ExportManager::exportPdfHtml(const QString& html, const QString& filePath, 
 
 // ---------------------------------------------------------------------------
 // Rasterize standalone HTML to a PNG with the same headless browser the PDF path
-// uses. Needed because Pandoc's DOCX/ODT writers hand SVG off to rsvg-convert,
-// which FastMD does not bundle and which drops <foreignObject> -- the element
-// Markmap renders every node label into.
+// uses. Needed because a converted DOCX cannot be relied on to render SVG
+// <foreignObject> -- the element Markmap renders every node label into -- so
+// the document converter is handed a PNG instead.
 bool ExportManager::renderHtmlToPng(const QString& html, const QString& pngPath,
                                     const QSize& viewport, int scaleFactor, QWidget* parent,
                                     bool transparentBackground)

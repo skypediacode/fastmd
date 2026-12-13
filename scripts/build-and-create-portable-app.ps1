@@ -237,36 +237,40 @@ Copy-Item "resources\terminal" -Destination $DistDir -Recurse
 Write-Host "Bundling KSyntaxHighlighting definitions and themes..."
 Copy-Item "$BuildDir\ksyntaxhighlighting" -Destination $DistDir -Recurse
 
-# 4b-iv. Bundle the ODT reference document (used via --reference-doc so
-# exported display math is centered even in viewers that flatten Pandoc's
-# math frame, e.g. Microsoft Word).
-Write-Host "Bundling ODT reference document..."
-Copy-Item "resources\odt" -Destination $DistDir -Recurse
-
-# 4b-v. Bundle the remaining export-styling assets so EPUB/LaTeX/RTF
-# exports carry the app's visual identity (see ExportManager::exportViaPandoc):
+# 4b-iv. Bundle the export-styling assets the document converter reads, so
+# exports carry the app's visual identity (see ExportManager::exportViaConverter):
+#   docx/ -> --reference-doc (bordered tables)   odt/ -> --reference-doc
 #   epub/ -> --css   latex/ -> header   rtf/ -> template
-Write-Host "Bundling EPUB/LaTeX/RTF export styling..."
-foreach ($fmtDir in @("epub", "latex", "rtf")) {
+Write-Host "Bundling DOCX/ODT/EPUB/LaTeX/RTF export styling..."
+foreach ($fmtDir in @("docx", "odt", "epub", "latex", "rtf")) {
     Copy-Item "resources\$fmtDir" -Destination $DistDir -Recurse
 }
 
-# 4c. Bundle Pandoc (external tool for Export DOCX; not linked as a library).
-# pandoc.exe is not checked into git (see tools/pandoc/NOTICE.txt). Versions for
-# every bundled tool live in scripts\sync-bundled-tools.ps1 - change them there,
-# never here. The sync is a no-op once the pinned versions are in place.
+# 4c. Bundle Weavon, the document converter (an external process, not linked),
+# with the licence files from its release archive. weavon.exe is not checked
+# into git (see tools/weavon/NOTICE.txt). Versions for every bundled tool live
+# in scripts\sync-bundled-tools.ps1 - change them there, never here. The sync
+# is a no-op once the pinned versions are in place.
 if (!$SkipToolSync) {
     & (Join-Path $PSScriptRoot "sync-bundled-tools.ps1") -Architecture $Architecture
 }
 
-$PandocExe = "tools\pandoc\pandoc.exe"
-if (!(Test-Path $PandocExe)) {
-    throw "Missing $PandocExe. Run scripts\sync-bundled-tools.ps1 (or drop the -SkipToolSync switch)."
+$WeavonExe = "tools\weavon\weavon.exe"
+$WeavonHashFile = "tools\weavon\SHA256.txt"
+if (!(Test-Path $WeavonExe)) {
+    throw "Missing $WeavonExe. Run scripts\sync-bundled-tools.ps1 (or drop the -SkipToolSync switch)."
+}
+$ExpectedWeavonHash = (Get-Content $WeavonHashFile -Raw).Trim().ToLowerInvariant()
+if ($ExpectedWeavonHash -notmatch '^[0-9a-f]{64}$') {
+    throw "Missing or invalid pinned SHA-256 in $WeavonHashFile"
+}
+if ((Get-FileHash $WeavonExe -Algorithm SHA256).Hash.ToLowerInvariant() -ne $ExpectedWeavonHash) {
+    throw "$WeavonExe does not match $WeavonHashFile. Run scripts\sync-bundled-tools.ps1 -Tool weavon -Force."
 }
 
-Write-Host "Bundling Pandoc..."
-New-Item -ItemType Directory -Path "$DistDir\tools\pandoc" -Force | Out-Null
-Copy-Item "tools\pandoc\*" -Destination "$DistDir\tools\pandoc" -Recurse
+Write-Host "Bundling Weavon document converter..."
+New-Item -ItemType Directory -Path "$DistDir\tools\weavon" -Force | Out-Null
+Copy-Item "tools\weavon\*" -Destination "$DistDir\tools\weavon" -Recurse
 
 # 4d. Bundle the FastMD-owned native AnyDoc wrapper. It is produced by the
 # companion Rust release pipeline and deliberately never falls back to Node.
@@ -303,6 +307,12 @@ if (!(Test-Path $AnyDocExe)) {
 # 5. Keep this build's symbols, and make sure none of them ship.
 Save-ReleaseSymbols
 Assert-NoDebugFiles -Directory $DistDir
+
+# Weavon replaced Pandoc as the only document converter; never ship both.
+$StrayPandoc = @(Get-ChildItem $DistDir -Recurse -File -Filter "pandoc*.exe")
+if ($StrayPandoc.Count -gt 0) {
+    throw "Obsolete Pandoc binaries must not ship:`n$(($StrayPandoc.FullName) -join "`n")"
+}
 
 # Store packaging needs the deployment and symbols, but no portable ZIP.
 if (!$SkipArchive) {

@@ -1,12 +1,12 @@
 % ── FastMD LaTeX styling ──────────────────────────────────────────────────
-% Injected via Pandoc --include-in-header. Engine-agnostic: compiles under
-% xelatex, lualatex and pdflatex. Body/heading FONTS are set through Pandoc's
+% Injected via the converter's --include-in-header. Engine-agnostic: compiles
+% under xelatex, lualatex and pdflatex. Body/heading FONTS are set through the
 % mainfont/monofont variables (only active under the Unicode engines, guarded by
-% Pandoc's own template), so this file handles color, spacing, headings, links,
+% the default LaTeX template), so this file handles color, spacing, headings, links,
 % code background, quotes and tables — the app's light "document" identity.
 
-% Tighter, symmetric page margins so text uses more of the width (Pandoc's
-% default article margins leave large left/right gutters).
+% Tighter, symmetric page margins so text uses more of the width (the default
+% article margins leave large left/right gutters).
 \usepackage[margin=2cm]{geometry}
 
 \usepackage{xcolor}
@@ -15,7 +15,7 @@
 \definecolor{FastMDMuted}{HTML}{57606A}
 \definecolor{FastMDLink}{HTML}{0969DA}
 \definecolor{FastMDRule}{HTML}{D0D7DE}
-\definecolor{shadecolor}{HTML}{EEF1F4}   % Pandoc's Shaded (code block) fill
+\definecolor{shadecolor}{HTML}{EEF1F4}   % the template's Shaded (code block) fill
 \definecolor{FastMDMark}{HTML}{FFF3B8}
 \sethlcolor{FastMDMark}
 
@@ -23,9 +23,9 @@
 \usepackage{setspace}
 \setstretch{1.15}
 
-% Links are colored GitHub-blue via Pandoc's own colorlinks/linkcolor/urlcolor
+% Links are colored GitHub-blue via the template's colorlinks/linkcolor/urlcolor
 % variables (set in MainWindow::doExportLatex). They reference FastMDLink, which
-% is defined just above — header-includes run before Pandoc loads hyperref, so
+% is defined just above — header-includes run before the template loads hyperref, so
 % the color is available by the time the template configures links.
 
 % Headings: tighter deliberate spacing, heavier weight, on-brand color.

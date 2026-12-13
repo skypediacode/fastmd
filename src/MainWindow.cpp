@@ -3102,9 +3102,6 @@ void MainWindow::followSystemColorScheme()
 
 
 
-// Shared implementation for the "Export As" submenu formats, all of which go
-// through Pandoc. `pandocFormat` is passed as Pandoc's `-t` writer when
-// non-empty; otherwise Pandoc infers the writer from the file extension.
 
 
 

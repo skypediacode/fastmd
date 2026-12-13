@@ -11,20 +11,94 @@
 #include <QDir>
 #include <QCoreApplication>
 #include <QProcess>
-#include <QStandardPaths>
+#include <QSaveFile>
 #include <QTemporaryFile>
+#include <QTemporaryDir>
+#include <QThread>
 #include <QMessageBox>
 #include <QHash>
+#include <QDebug>
+#include <optional>
+#include <vector>
+
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
 
 #include <QtCore/private/qzipreader_p.h>
 #include <QtCore/private/qzipwriter_p.h>
 
 namespace {
 // waitForFinished() timing out leaves the child still running, and ~QProcess
-// then kills it and waits with *no* timeout -- so a wedged headless browser or
-// Pandoc turns an already-bad bounded stall into an unbounded one, on the UI
-// thread, with the window not pumping messages. Always leave the scope with the
-// child actually reaped.
+// then kills it and waits with *no* timeout -- so a wedged converter turns an
+// already-bad bounded stall into an unbounded one. Always leave the scope with
+// the child actually reaped.
+#ifdef Q_OS_WIN
+// Weavon launches curl for remote images. Assign the job at process creation
+// so a timeout can stop the whole tree before temporary directories are removed.
+class ConverterJob
+{
+public:
+    ~ConverterJob()
+    {
+        if (m_startup.lpAttributeList)
+            DeleteProcThreadAttributeList(m_startup.lpAttributeList);
+        if (m_job)
+            CloseHandle(m_job);
+    }
+
+    bool configure(QProcess& process)
+    {
+        m_job = CreateJobObjectW(nullptr, nullptr);
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if (!m_job || !SetInformationJobObject(m_job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)))
+            return false;
+
+        SIZE_T size = 0;
+        InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+        if (!size)
+            return false;
+        m_attributes.resize(size);
+        auto* attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(m_attributes.data());
+        if (!InitializeProcThreadAttributeList(attributes, 1, 0, &size))
+            return false;
+        m_startup.lpAttributeList = attributes;
+        if (!UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST,
+                                       &m_job, sizeof(m_job), nullptr, nullptr))
+            return false;
+
+        process.setCreateProcessArgumentsModifier([this](QProcess::CreateProcessArguments* args) {
+            m_startup.StartupInfo = *args->startupInfo;
+            m_startup.StartupInfo.cb = sizeof(m_startup);
+            args->startupInfo = &m_startup.StartupInfo;
+            args->flags |= EXTENDED_STARTUPINFO_PRESENT;
+        });
+        return true;
+    }
+
+    void stop() const
+    {
+        TerminateJobObject(m_job, 1);
+        // Termination can still be in progress after the API returns. Wait for
+        // the downloader to release its current directory before removing it.
+        for (int attempt = 0; attempt < 100; ++attempt) {
+            JOBOBJECT_BASIC_ACCOUNTING_INFORMATION accounting{};
+            if (!QueryInformationJobObject(m_job, JobObjectBasicAccountingInformation,
+                                           &accounting, sizeof(accounting), nullptr)
+                || accounting.ActiveProcesses == 0)
+                return;
+            QThread::msleep(20);
+        }
+    }
+
+private:
+    HANDLE m_job = nullptr;
+    STARTUPINFOEXW m_startup{};
+    std::vector<unsigned char> m_attributes;
+};
+#endif
+
 bool waitForProcessBounded(QProcess& process, int startMs, int finishMs)
 {
     if (!process.waitForStarted(startMs)) {
@@ -49,8 +123,8 @@ bool waitForProcessBounded(QProcess& process, int startMs, int finishMs)
 
 namespace {
 
-// Wraps standalone $$...$$ / \[...\] display-math blocks in a Pandoc fenced
-// div with a "FastMDCenteredMath" custom-style attribute. Pandoc's ODT writer
+// Wraps standalone $$...$$ / \[...\] display-math blocks in a fenced div with
+// a "FastMDCenteredMath" custom-style attribute. The ODT writer
 // otherwise centers display math purely via frame positioning
 // (style:horizontal-pos="center"); LibreOffice honors that, but Word's ODT
 // import flattens the frame and left-aligns the resulting paragraph. The
@@ -116,10 +190,12 @@ static QString wrapOdtDisplayMath(const QString& markdown)
                 if (end > i && (end + 2 == n || markdown.at(end + 2) == QLatin1Char('\n'))) {
                     const QString block = markdown.mid(i, end + 2 - i);
                     // Fenced divs are a block-level construct and (unlike bare
-                    // $$ math, which Pandoc special-cases) are only recognized
-                    // when blank-line-separated from surrounding text -- without
-                    // it Pandoc leaves the ":::" markers as literal paragraph
-                    // text instead of parsing a Div.
+                    // $$ math, which the reader special-cases) are only
+                    // recognized when blank-line-separated from surrounding
+                    // text -- without it the ":::" markers stay literal
+                    // paragraph text instead of becoming a Div. The blank lines
+                    // also end a preceding paragraph, so math written directly
+                    // below a line of text becomes its own display block.
                     out += QStringLiteral("\n\n::: {custom-style=\"FastMDCenteredMath\"}\n")
                          + block + QStringLiteral("\n:::\n\n");
                     i = end + 2;
@@ -136,7 +212,7 @@ static QString wrapOdtDisplayMath(const QString& markdown)
 
 // Resolve a FastMD export-styling asset bundled next to the executable (copied
 // there at build/deploy time by CMake). Returns empty if it isn't present, so
-// every call site degrades to Pandoc's own defaults instead of failing.
+// every call site degrades to the converter's own defaults instead of failing.
 static QString bundledExportAsset(const QString& relPath)
 {
     const QString path = QCoreApplication::applicationDirPath()
@@ -144,7 +220,7 @@ static QString bundledExportAsset(const QString& relPath)
     return QFileInfo::exists(path) ? path : QString();
 }
 
-// Pandoc's RTF writer hardcodes table appearance directly into the generated
+// The RTF writer hardcodes table appearance directly into the generated
 // row/cell control words (no template lever exists, unlike DOCX/ODT), emitting
 // only a plain black rule under the header row and no grid at all. This patches
 // the already-written .rtf text to add a uniform light-gray grid on every cell,
@@ -155,9 +231,9 @@ static QString patchRtfTableStyling(const QString& rtf)
     static const QString colorTblOld = QStringLiteral("{\\colortbl;\\red255\\green0\\blue0;\\red9\\green105\\blue218;}");
     static const QString colorTblNew = QStringLiteral("{\\colortbl;\\red255\\green0\\blue0;\\red9\\green105\\blue218;\\red208\\green215\\blue222;\\red240\\green242\\blue244;}");
     if (!rtf.contains(colorTblOld))
-        return rtf; // Pandoc/template output changed shape -- leave untouched.
+        return rtf; // Converter/template output changed shape -- leave untouched.
 
-    // Pandoc emits CRLF line endings; normalize to bare \n for matching below
+    // The writer emits CRLF line endings; normalize to bare \n for matching below
     // and restore CRLF on the way out.
     QString patched = rtf;
     patched.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
@@ -236,7 +312,7 @@ static QString patchRtfTableStyling(const QString& rtf)
     return out;
 }
 
-// Pandoc's ODT writer hardcodes each table's per-cell border styles directly
+// The ODT writer hardcodes each table's per-cell border styles directly
 // into content.xml (fo:border="none"), ignoring --reference-doc entirely for
 // this -- unlike named paragraph/character styles (e.g. header bold comes from
 // the reference doc's "Table Heading" style and needs no patching). This
@@ -266,7 +342,7 @@ static void patchOdtTableBorders(const QString& odtPath)
         QStringLiteral(R"(<style:style style:name="TableRowCell" style:family="table-cell">\s*<style:table-cell-properties fo:border="none"\s*/>\s*</style:style>)"));
 
     if (!content.contains(headerCellStyleRe) || !content.contains(rowCellStyleRe))
-        return; // Pandoc's output shape changed -- leave the file untouched.
+        return; // Converter output changed shape -- leave the file untouched.
 
     content.replace(headerCellStyleRe, QStringLiteral(
         "<style:style style:name=\"TableHeaderRowCell\" style:family=\"table-cell\">"
@@ -303,12 +379,12 @@ static void patchOdtTableBorders(const QString& odtPath)
 }
 
 // The editor command deliberately writes literal HTML because that is the
-// portable source representation used by the live renderer. Pandoc recognizes
-// ==mark== as a native Span, however, whereas raw HTML is discarded by several
-// non-HTML writers. Convert only exact, balanced <mark> tags outside code.
+// portable source representation used by the live renderer. The converter's
+// Pandoc-Markdown reader recognizes ==mark== as a native Span, however, whereas
+// raw HTML is discarded by several non-HTML writers. Convert only exact, balanced <mark> tags outside code.
 // Attribute-bearing HTML is left alone: it was authored markup, not the
 // command's wire format, and rewriting it could lose semantics.
-static QString normalizeMarksForPandoc(const QString& markdown, bool rtf)
+static QString normalizeMarksForConverter(const QString& markdown, bool rtf)
 {
     const QString open = QStringLiteral("<mark>");
     const QString close = QStringLiteral("</mark>");
@@ -356,12 +432,12 @@ static QString normalizeMarksForPandoc(const QString& markdown, bool rtf)
             const int closeAt = markdown.indexOf(close, i + open.size(), Qt::CaseInsensitive);
             if (closeAt >= 0) {
                 const QString content = markdown.mid(i + open.size(), closeAt - i - open.size());
-                // Pandoc's == delimiter is unambiguous only when it is not
+                // The == delimiter is unambiguous only when it is not
                 // already part of the selected source. Keep exotic/manual HTML
                 // intact instead of risking a different parse.
                 if (!content.contains(QStringLiteral("=="))) {
                     if (rtf) {
-                        // Pandoc's RTF writer drops native mark Spans. Raw RTF
+                        // The RTF writer drops native mark Spans. Raw RTF
                         // controls survive; patchRtfMarkHighlight() resolves
                         // this sentinel to a real color-table index afterward.
                         out += QStringLiteral("`\\highlight9999 `{=rtf}") + content
@@ -380,7 +456,7 @@ static QString normalizeMarksForPandoc(const QString& markdown, bool rtf)
 }
 
 // Replace the RTF sentinel emitted above with a real highlight color. Appending
-// to an existing table avoids perturbing Pandoc's own text/link color indices;
+// to an existing table avoids perturbing the writer's own text/link color indices;
 // documents with no table receive the smallest valid one.
 static QString patchRtfMarkHighlight(QString rtf)
 {
@@ -407,7 +483,7 @@ static QString patchRtfMarkHighlight(QString rtf)
     return rtf;
 }
 
-static QString normalizeCalloutsForPandoc(const QString& markdown)
+static QString normalizeCalloutsForConverter(const QString& markdown)
 {
     QStringList lines = markdown.split(QLatin1Char('\n'), Qt::KeepEmptyParts);
     static const QRegularExpression marker(
@@ -442,7 +518,7 @@ static QString normalizeCalloutsForPandoc(const QString& markdown)
 QString ExportManager::odtReferenceDocPath()
 {
     // Bundled next to the executable (copied there at build/deploy time). This
-    // is Pandoc's own default reference.odt plus one extra paragraph style,
+    // is Pandoc's default reference.odt plus one extra paragraph style,
     // "FastMDCenteredMath" -- see resources/odt/reference-fastmd.odt.
     const QString path = QCoreApplication::applicationDirPath()
         + QStringLiteral("/odt/reference-fastmd.odt");
@@ -453,7 +529,7 @@ QString ExportManager::odtReferenceDocPath()
 QString ExportManager::docxReferenceDocPath()
 {
     // Bundled next to the executable (copied there at build/deploy time). This
-    // is Pandoc's own default reference.docx with the "Table" style given a
+    // is Pandoc's default reference.docx with the "Table" style given a
     // bordered grid + header shading matching the app's HTML/PDF table look --
     // see resources/docx/reference-fastmd.docx.
     const QString path = QCoreApplication::applicationDirPath()
@@ -462,43 +538,61 @@ QString ExportManager::docxReferenceDocPath()
 }
 
 // ---------------------------------------------------------------------------
-QString ExportManager::pandocExecutablePath()
+QString ExportManager::converterExecutablePath()
 {
-    // 1. Bundled copy next to the executable (shipped by the installer/portable build).
+    // Only the copy bundled next to the executable. A converter found on PATH
+    // would be an unpinned, unverified program of unknown version.
     const QString bundled = QCoreApplication::applicationDirPath()
-        + QStringLiteral("/tools/pandoc/pandoc.exe");
-    if (QFileInfo::exists(bundled))
-        return bundled;
-
-    // 2. Fall back to a system-installed "pandoc" on PATH.
-    return QStandardPaths::findExecutable(QStringLiteral("pandoc"));
+        + QStringLiteral("/tools/weavon/weavon.exe");
+    return QFileInfo::exists(bundled) ? bundled : QString();
 }
 
 // ---------------------------------------------------------------------------
 bool ExportManager::exportDocx(const QString& markdown, const QString& filePath, const QString& docPath, QWidget* parent)
 {
-    return exportViaPandoc(markdown, filePath, docPath, QString(), QStringLiteral("DOCX"), {}, parent);
+    return exportViaConverter(markdown, filePath, docPath, QString(), QStringLiteral("DOCX"), {}, parent);
 }
 
 // ---------------------------------------------------------------------------
-bool ExportManager::exportViaPandoc(const QString& markdown, const QString& filePath, const QString& docPath,
-                                    const QString& pandocFormat, const QString& formatLabel,
-                                    const QStringList& extraArgs, QWidget* parent)
+QString ExportManager::epubTitleMetadata(const QString& title)
 {
-    const QString pandoc = pandocExecutablePath();
-    if (pandoc.isEmpty()) {
+    // The value is read as Markdown with FastMD's extensions, where a
+    // backslash escape is not enough: "\[" opens TeX display math. A numeric
+    // character reference is always literal text, so every ASCII punctuation
+    // character is written as one (which also keeps quotes and backslashes out
+    // of the YAML scalar).
+    QString escaped;
+    escaped.reserve(title.size() * 2);
+    for (const QChar ch : title) {
+        if (ch.unicode() < 0x20 || ch.unicode() == 0x7F)
+            continue;
+        if (ch.unicode() < 0x80 && (ch.isPunct() || ch.isSymbol()))
+            escaped += QStringLiteral("&#%1;").arg(int(ch.unicode()));
+        else
+            escaped += ch;
+    }
+    return QStringLiteral("---\ntitle: \"") + escaped + QStringLiteral("\"\n---\n");
+}
+
+// ---------------------------------------------------------------------------
+bool ExportManager::exportViaConverter(const QString& markdown, const QString& filePath, const QString& docPath,
+                                       const QString& writerFormat, const QString& formatLabel,
+                                       const QStringList& extraArgs, QWidget* parent)
+{
+    const QString converter = converterExecutablePath();
+    if (converter.isEmpty()) {
+        qWarning("%s export: bundled converter tools/weavon/weavon.exe is missing", qPrintable(formatLabel));
         if (parent) {
             themedWarning(parent, QObject::tr("Export Failed"),
-                QObject::tr("Pandoc could not be found.\n\n"
-                            "FastMD looks for a bundled copy at tools/pandoc/pandoc.exe "
-                            "next to the application, or a system installation of pandoc "
-                            "on PATH."));
+                QObject::tr("The document converter could not be found.\n\n"
+                            "FastMD needs its bundled copy at tools\\weavon\\weavon.exe "
+                            "next to the application. Repair or reinstall FastMD to restore it."));
         }
         return false;
     }
 
     // Write the raw Markdown to a temp .md file next to the source document (if
-    // any) so relative image paths resolve, then let Pandoc convert it.
+    // any) so relative image paths resolve, then let the converter convert it.
     const QString tempDir = docPath.isEmpty()
         ? QDir::tempPath()
         : QFileInfo(docPath).absolutePath();
@@ -506,16 +600,16 @@ bool ExportManager::exportViaPandoc(const QString& markdown, const QString& file
     tempMd.setAutoRemove(true);
 
     // FastMD's page-break command inserts a raw-HTML div that only the WebView2
-    // preview/HTML/PDF paths understand. Pandoc's LaTeX and RTF writers drop
+    // preview/HTML/PDF paths understand. The LaTeX and RTF writers drop
     // unrecognized raw HTML silently, so translate it into a writer-specific
     // raw block (consumed via the raw_attribute reader extension below) that
     // actually forces a page break in the generated document.
     // Keep the inline [TOC] placeholder non-destructive in the editor while
-    // giving Pandoc the same generated list used by the MD4C HTML paths.
+    // giving the converter the same generated list used by the MD4C HTML paths.
     QString effectiveMarkdown = MarkdownToc::analyze(markdown).expandedMarkdown;
-    effectiveMarkdown = normalizeCalloutsForPandoc(effectiveMarkdown);
-    effectiveMarkdown = normalizeMarksForPandoc(effectiveMarkdown,
-                                                 formatLabel == QStringLiteral("RTF"));
+    effectiveMarkdown = normalizeCalloutsForConverter(effectiveMarkdown);
+    effectiveMarkdown = normalizeMarksForConverter(effectiveMarkdown,
+                                                   formatLabel == QStringLiteral("RTF"));
     static const QRegularExpression pageBreakDivRe(
         QStringLiteral(R"(<div\s+style\s*=\s*"break-after:\s*page;?"\s*>\s*</div>)"),
         QRegularExpression::CaseInsensitiveOption);
@@ -526,8 +620,8 @@ bool ExportManager::exportViaPandoc(const QString& markdown, const QString& file
 
     // Inject the bundled FastMD styling asset for each format so exported
     // documents share the app's visual identity (sans typography, blue links,
-    // light code blocks, clean tables) instead of Pandoc's generic defaults.
-    // Each is optional: if the asset is missing we fall back to Pandoc defaults.
+    // light code blocks, clean tables) instead of the converter's generic
+    // defaults. Each is optional: a missing asset falls back to those defaults.
     QStringList effectiveExtraArgs = extraArgs;
     if (formatLabel == QStringLiteral("DOCX")) {
         const QString refDoc = docxReferenceDocPath();
@@ -535,12 +629,25 @@ bool ExportManager::exportViaPandoc(const QString& markdown, const QString& file
             effectiveExtraArgs << QStringLiteral("--reference-doc=") + QDir::toNativeSeparators(refDoc);
     } else if (formatLabel == QStringLiteral("ODT")) {
         // Force display math to stay centered even in viewers (Word) that flatten
-        // Pandoc's centered math frame back to a plain paragraph -- see
+        // the centered math frame back to a plain paragraph -- see
         // wrapOdtDisplayMath() above. The reference doc also carries FastMD styles.
-        effectiveMarkdown = wrapOdtDisplayMath(effectiveMarkdown);
+        const bool mayHaveDisplayMath = effectiveMarkdown.contains(QStringLiteral("$$"))
+            || effectiveMarkdown.contains(QStringLiteral("\\["));
+        if (mayHaveDisplayMath)
+            effectiveMarkdown = wrapOdtDisplayMath(effectiveMarkdown);
         const QString refDoc = odtReferenceDocPath();
         if (!refDoc.isEmpty())
             effectiveExtraArgs << QStringLiteral("--reference-doc=") + QDir::toNativeSeparators(refDoc);
+        // Lua filters restore ==mark== highlighting and give display math
+        // written inside a paragraph its own centered paragraph. Each is passed
+        // only when the text can contain what it fixes: the math filter visits
+        // every paragraph, so the cost depends on paragraph density.
+        const QString mathFilter = bundledExportAsset(QStringLiteral("odt/fastmd-odt-math.lua"));
+        if (!mathFilter.isEmpty() && mayHaveDisplayMath)
+            effectiveExtraArgs << QStringLiteral("--lua-filter=") + QDir::toNativeSeparators(mathFilter);
+        const QString highlightFilter = bundledExportAsset(QStringLiteral("odt/fastmd-odt-highlight.lua"));
+        if (!highlightFilter.isEmpty() && effectiveMarkdown.contains(QStringLiteral("==")))
+            effectiveExtraArgs << QStringLiteral("--lua-filter=") + QDir::toNativeSeparators(highlightFilter);
     } else if (formatLabel == QStringLiteral("EPUB")) {
         const QString css = bundledExportAsset(QStringLiteral("epub/fastmd-epub.css"));
         if (!css.isEmpty())
@@ -550,12 +657,33 @@ bool ExportManager::exportViaPandoc(const QString& markdown, const QString& file
         if (!header.isEmpty())
             effectiveExtraArgs << QStringLiteral("--include-in-header=") + QDir::toNativeSeparators(header);
     } else if (formatLabel == QStringLiteral("RTF")) {
-        // Pandoc's RTF writer hardcodes heading sizes/weights, so the only real
+        // The RTF writer hardcodes heading sizes/weights, so the only real
         // lever is the standalone template's font table + default size — swap
         // Helvetica/Courier for the app's Segoe UI / Consolas at 11pt.
         const QString tmpl = bundledExportAsset(QStringLiteral("rtf/fastmd.rtf"));
         if (!tmpl.isEmpty())
             effectiveExtraArgs << QStringLiteral("--template=") + QDir::toNativeSeparators(tmpl);
+    }
+
+    // Without a title the EPUB writer names the navigation document after its
+    // input file -- the full path of the temporary copy, which would publish
+    // the user's profile folder inside the book. A metadata file supplies one
+    // without overriding a title the document sets itself.
+    QTemporaryFile titleMetadata(QDir(QDir::tempPath()).filePath(QStringLiteral("fastmd_meta_XXXXXX.yaml")));
+    if (formatLabel == QStringLiteral("EPUB")) {
+        const QString title = QFileInfo(docPath.isEmpty() ? filePath : docPath).completeBaseName();
+        if (!titleMetadata.open()) {
+            qWarning("EPUB export: could not create the title metadata file");
+            return false;
+        }
+        const QByteArray metadata = epubTitleMetadata(
+            title.isEmpty() ? QStringLiteral("Untitled") : title).toUtf8();
+        if (titleMetadata.write(metadata) != metadata.size() || !titleMetadata.flush()) {
+            qWarning("EPUB export: could not write the title metadata file");
+            return false;
+        }
+        titleMetadata.close();
+        effectiveExtraArgs << QStringLiteral("--metadata-file=") + QDir::toNativeSeparators(titleMetadata.fileName());
     }
 
     if (!tempMd.open()) {
@@ -566,49 +694,113 @@ bool ExportManager::exportViaPandoc(const QString& markdown, const QString& file
     }
     QTextStream out(&tempMd);
     out.setEncoding(QStringConverter::Utf8);
-    // Pandoc must receive the editor's original Markdown so it can parse
+    // The converter must receive the editor's original Markdown so it can parse
     // TeX math and emit native equations in formats that support them.
     out << effectiveMarkdown;
+    out.flush();
+    if (out.status() != QTextStream::Ok || !tempMd.flush()) {
+        qWarning("%s export: could not write temporary Markdown", qPrintable(formatLabel));
+        return false;
+    }
     tempMd.close();
 
-    QFile::remove(filePath);
+    // Keep an existing export intact until conversion and postprocessing finish.
+    const QFileInfo destination(filePath);
+    QTemporaryDir outputDir(destination.absolutePath() + QStringLiteral("/.fastmd-export-XXXXXX"));
+    if (!outputDir.isValid()) {
+        qWarning("%s export: could not create a staging directory", qPrintable(formatLabel));
+        return false;
+    }
+    const QString stagedPath = outputDir.filePath(destination.fileName());
 
+    // The converter resolves relative resource paths (images, includes) against
+    // its *working directory*, not the input file, so writing tempMd beside the
+    // source document only pays off if the process runs from there too. Without
+    // this every relative image is dropped with "Could not fetch resource" --
+    // reported as a warning while still exiting 0.
+    QString workingDir = tempDir;
+    // The RTF writer does not download remote images itself; --extract-media
+    // makes the converter fetch them (as it already does for DOCX, ODT and
+    // EPUB) into a private folder before writing. That folder's relative name
+    // is resolved from a private working directory, with the document's
+    // folder as the resource path instead, because the RTF writer prints the
+    // rewritten path of an image it cannot embed (SVG): an absolute one would
+    // publish the user's temp folder in the document.
+    std::optional<QTemporaryDir> rtfMediaDir;
+    if (formatLabel == QStringLiteral("RTF")) {
+        rtfMediaDir.emplace(QDir(tempDir).filePath(QStringLiteral(".fastmd_rtf_XXXXXX")));
+        if (!rtfMediaDir->isValid()) {
+            qWarning("RTF export: could not create a temporary media folder");
+            return false;
+        }
+        workingDir = rtfMediaDir->path();
+        effectiveExtraArgs << QStringLiteral("--resource-path=..")
+                           << QStringLiteral("--extract-media=media");
+    }
+
+#ifdef Q_OS_WIN
+    ConverterJob job;
+#endif
     QProcess proc;
+#ifdef Q_OS_WIN
+    if (!job.configure(proc)) {
+        qWarning("%s export: could not prepare the converter process job", qPrintable(formatLabel));
+        return false;
+    }
+#endif
     QStringList args;
-    args << QDir::toNativeSeparators(tempMd.fileName())
+    // Weavon's Pandoc-compatible interface: the arguments below are Pandoc's.
+    args << QStringLiteral("--compat=pandoc")
+         << QDir::toNativeSeparators(tempMd.fileName())
          << QStringLiteral("-f")
          << QStringLiteral("markdown+autolink_bare_uris+definition_lists+emoji+fenced_divs+footnotes+gfm_auto_identifiers+mark+pipe_tables+raw_attribute+raw_html+strikeout+subscript+superscript+task_lists+tex_math_dollars+tex_math_single_backslash")
                 + (renderSingleLineBreaksEnabled() ? QStringLiteral("+hard_line_breaks") : QString());
-    if (!pandocFormat.isEmpty())
-        args << QStringLiteral("-t") << pandocFormat;
+    if (!writerFormat.isEmpty())
+        args << QStringLiteral("-t") << writerFormat;
     args << effectiveExtraArgs;
-    args << QStringLiteral("-o") << QDir::toNativeSeparators(filePath);
+    args << QStringLiteral("-o") << QDir::toNativeSeparators(stagedPath);
 
-    // Pandoc resolves relative resource paths (images, includes) against its
-    // *working directory*, not the input file, so writing tempMd beside the
-    // source document only pays off if the process runs from there too. Without
-    // this every relative image is dropped with "Could not fetch resource" --
-    // which Pandoc reports as a warning while still exiting 0.
-    proc.setWorkingDirectory(tempDir);
-    proc.start(pandoc, args);
+    if (AppShutdown::started())
+        return false;
+    proc.setWorkingDirectory(workingDir);
+    proc.start(converter, args);
     bool ok = waitForProcessBounded(proc, 10000, 60000);
-    // waitForFinished() reports only that the process ended. A Pandoc that exits
-    // non-zero after writing a partial file would otherwise pass as a success.
+#ifdef Q_OS_WIN
+    if (!ok) {
+        job.stop();
+        // Windows may still hold the working directory briefly after the job
+        // is empty. Retry removal before the temporary directory goes away.
+        if (rtfMediaDir) {
+            QDir media(rtfMediaDir->path());
+            for (int attempt = 0; attempt < 50; ++attempt) {
+                if (media.removeRecursively())
+                    break;
+                QThread::msleep(20);
+            }
+        }
+    }
+#endif
+    // waitForFinished() reports only that the process ended. A converter that
+    // exits non-zero after writing a partial file would otherwise pass.
     if (ok)
         ok = proc.exitStatus() == QProcess::NormalExit && proc.exitCode() == 0;
 
-    const QString stderrText = QString::fromLocal8Bit(proc.readAllStandardError()).trimmed();
-    const bool produced = QFileInfo::exists(filePath) && QFileInfo(filePath).size() > 0;
+    const QString stderrText = QString::fromUtf8(proc.readAllStandardError()).trimmed();
+    const bool produced = QFileInfo(stagedPath).size() > 0;
 
     if (!ok || !produced) {
+        qWarning("%s export: converter failed (exit %d): %s", qPrintable(formatLabel),
+                 proc.exitCode(), qPrintable(stderrText));
         if (parent)
             themedWarning(parent, QObject::tr("Export Failed"),
-                                 QObject::tr("Pandoc failed to generate the %1 file.\n\n%2")
+                                 QObject::tr("The document converter failed to generate the %1 file.\n\n%2")
                                      .arg(formatLabel, stderrText));
         return false;
     }
+    if (!stderrText.isEmpty())
+        qWarning("%s export: %s", qPrintable(formatLabel), qPrintable(stderrText));
 
-    // Pandoc warns rather than fails when an image does not make it in -- the
+    // The converter warns rather than fails when an image does not make it in -- the
     // file could not be resolved, or it could not be rasterized (what an SVG
     // hits without rsvg-convert). Both leave a document that is structurally
     // fine and visually empty, so say so instead of reporting a plain success.
@@ -620,23 +812,33 @@ bool ExportManager::exportViaPandoc(const QString& markdown, const QString& file
                                  .arg(formatLabel, stderrText));
     }
 
-    // Pandoc bakes borderless table styling directly into RTF/ODT output
+    // The writers bake borderless table styling directly into RTF/ODT output
     // regardless of --reference-doc/--template, so patch the written file
     // afterward to add FastMD's table grid. Best-effort: leaves the file
-    // untouched if Pandoc's output shape doesn't match what we expect.
+    // untouched if the output shape doesn't match what we expect.
     if (formatLabel == QStringLiteral("RTF")) {
-        QFile rtfFile(filePath);
+        QFile rtfFile(stagedPath);
         if (rtfFile.open(QIODevice::ReadOnly)) {
             const QString original = QString::fromLatin1(rtfFile.readAll());
             rtfFile.close();
             const QString patched = patchRtfMarkHighlight(patchRtfTableStyling(original));
-            QFile out(filePath);
-            if (out.open(QIODevice::WriteOnly | QIODevice::Truncate))
-                out.write(patched.toLatin1());
+            QSaveFile patchedFile(stagedPath);
+            const QByteArray bytes = patched.toLatin1();
+            if (patchedFile.open(QIODevice::WriteOnly) && patchedFile.write(bytes) == bytes.size())
+                patchedFile.commit();
         }
     } else if (formatLabel == QStringLiteral("ODT")) {
-        patchOdtTableBorders(filePath);
+        patchOdtTableBorders(stagedPath);
     }
 
-    return true;
+    QFile staged(stagedPath);
+    QSaveFile output(filePath);
+    if (AppShutdown::started() || !staged.open(QIODevice::ReadOnly) || !output.open(QIODevice::WriteOnly))
+        return false;
+    while (!staged.atEnd()) {
+        const QByteArray chunk = staged.read(1024 * 1024);
+        if (AppShutdown::started() || chunk.isEmpty() || output.write(chunk) != chunk.size())
+            return false;
+    }
+    return output.commit();
 }

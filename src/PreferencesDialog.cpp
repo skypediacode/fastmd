@@ -964,7 +964,7 @@ void PreferencesDialog::setupFontsTab(QWidget* tab)
 
     auto* spacingNote = new QLabel(tr(
         "Applies to Preview, Browser Preview, HTML export, Markdown Print and PDF. "
-        "The Editor, Plain Text printing and Pandoc exports are unaffected."), tab);
+        "The Editor, Plain Text printing and DOCX, EPUB, ODT, RTF and LaTeX exports are unaffected."), tab);
     spacingNote->setWordWrap(true);
     layout->addWidget(spacingNote);
 

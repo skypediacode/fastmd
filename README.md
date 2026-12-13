@@ -139,10 +139,10 @@ No Git? Download the source ZIP from the repository page and extract it to a sho
 .\scripts\build.ps1 -Architecture arm64  # build-arm64\FastMD.exe. Requires the Qt MSVC 2022 ARM64 kit, the
                                          # ARM64 MSVC build tools, and a completed x64 build first.
 .\scripts\build.ps1 -Clean               # delete the build folder first
-.\scripts\sync-bundled-tools.ps1         # optional: Pandoc and AnyDoc (see below)
+.\scripts\sync-bundled-tools.ps1         # optional: Weavon and AnyDoc (see below)
 ```
 
-**Pandoc and AnyDoc (optional).** The DOCX, EPUB, ODT, RTF and LaTeX exports, and *Import as Markdown*, use two bundled tools that are not stored in the repository. Without them the build still succeeds, but those features need the tools to be present. `scripts\sync-bundled-tools.ps1` downloads Pandoc, compiles AnyDoc with Rust (`cargo`), and records the SHA-256 hash of each. It does not compare the hashes with the ones committed to the repository, and a different Rust toolchain produces a different AnyDoc hash, so `git status` will show the updated hash files afterwards. For an Arm64 build, run it with `-Architecture arm64`. See [dev-docs/BUNDLED_TOOLS.md](dev-docs/BUNDLED_TOOLS.md).
+**Weavon and AnyDoc (optional).** The DOCX, EPUB, ODT, RTF, LaTeX and Plain Text exports, and *Import as Markdown*, use two bundled tools that are not stored in the repository. Without them the build still succeeds, but those features need the tools to be present. `scripts\sync-bundled-tools.ps1` downloads the official Weavon release (refusing it unless its SHA-256 matches the pinned value), compiles AnyDoc with Rust (`cargo`), and records the SHA-256 hash of each. It does not compare the AnyDoc hash with the one committed to the repository, and a different Rust toolchain produces a different AnyDoc hash, so `git status` will show the updated hash files afterwards. For an Arm64 build, run it with `-Architecture arm64`. See [dev-docs/BUNDLED_TOOLS.md](dev-docs/BUNDLED_TOOLS.md).
 
 **Advanced: CMake directly.** `build.ps1` only loads the MSVC environment and calls CMake. From a *Developer PowerShell for VS 2022*, you can run the same CMake configuration yourself; read `scripts\build.ps1` for the exact arguments.
 
@@ -177,7 +177,8 @@ FastMD builds on these open-source components:
 | [Markmap](https://markmap.js.org) | Mind maps | MIT |
 | [D3](https://d3js.org) | Mind-map layout (with Markmap) | ISC |
 | [xterm.js](https://xtermjs.org) | Terminal | MIT |
-| [Pandoc](https://pandoc.org) | Document conversion (bundled tool) | GPL v2 or later |
+| [Weavon](https://github.com/weavon/weavon) | Document conversion (bundled tool) | MIT or Apache 2.0 |
+| [Pandoc](https://pandoc.org) reference documents | Default DOCX/ODT/RTF styles that FastMD's export templates derive from | GPL v2 or later |
 | [AnyDoc](https://github.com/firecrawl/anydoc) | Document import (bundled tool) | MIT |
 | [Material Icons](https://fonts.google.com/icons) | UI icons | Apache 2.0 |
 | [Codicons](https://github.com/microsoft/vscode-codicons) | Title-bar icons | CC BY 4.0 |

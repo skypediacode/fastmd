@@ -263,7 +263,7 @@ set(SOURCES
     src/ExportManagerMarkdown.cpp
     src/ExportManagerPdf.cpp
     src/PdfExportHost.cpp
-    src/ExportManagerPandoc.cpp
+    src/ExportManagerConverter.cpp
     src/MarkdownPreviewRenderer.cpp
     src/MathRenderer.cpp
     src/LicensesDialog.cpp
@@ -766,21 +766,21 @@ add_custom_target(FastMDTerminalAssets ALL
 )
 add_dependencies(FastMD FastMDTerminalAssets)
 
-# Bundle Pandoc (external tool, invoked via QProcess for "Export DOCX"; never
-# linked as a library) next to the executable. tools/pandoc/pandoc.exe itself
-# is not checked into source control - see tools/pandoc/NOTICE.txt.
-# Plain copy_directory, deliberately: copy_directory_if_different was measured
-# at 0.76s vs 0.35s here, because hashing ~230MB of Pandoc costs more than the
-# filesystem's block copy. Do not "optimize" this to the _if_different form.
+# Bundle Weavon, the document converter behind DOCX/EPUB/ODT/RTF/LaTeX/Plain
+# Text export (an external process, never linked), next to the executable with
+# its licence files. weavon.exe itself is not checked into source control - see
+# tools/weavon/NOTICE.txt. tools/pandoc is the directory of the converter it
+# replaced: remove it so an incrementally built tree cannot keep that binary.
 add_custom_command(TARGET FastMD POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E rm -rf "$<TARGET_FILE_DIR:FastMD>/tools/pandoc"
     COMMAND ${CMAKE_COMMAND} -E copy_directory
-            "${CMAKE_SOURCE_DIR}/tools/pandoc"
-            "$<TARGET_FILE_DIR:FastMD>/tools/pandoc"
-    COMMENT "Bundling Pandoc"
+            "${CMAKE_SOURCE_DIR}/tools/weavon"
+            "$<TARGET_FILE_DIR:FastMD>/tools/weavon"
+    COMMENT "Bundling Weavon document converter"
 )
 
 # Bundle the native AnyDoc wrapper used only by File > Import as Markdown. Like
-# Pandoc, the executable is built by scripts/sync-bundled-tools.ps1 rather than
+# Weavon, the executable is built by scripts/sync-bundled-tools.ps1 rather than
 # checked in, so this copies nothing until that has run.
 add_custom_command(TARGET FastMD POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
@@ -792,7 +792,7 @@ add_custom_command(TARGET FastMD POST_BUILD
 # Bundle the ODT reference document (Pandoc's default reference.odt plus a
 # FastMDCenteredMath paragraph style) used for --reference-doc on ODT export,
 # so display math renders centered even in viewers (e.g. Microsoft Word) that
-# flatten Pandoc's centered math frame back to a plain left-aligned paragraph.
+# flatten the centered math frame back to a plain left-aligned paragraph.
 add_custom_command(TARGET FastMD POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${CMAKE_SOURCE_DIR}/resources/odt"
@@ -803,7 +803,7 @@ add_custom_command(TARGET FastMD POST_BUILD
 # Bundle the DOCX reference document (Pandoc's default reference.docx with the
 # "Table" style given a bordered grid + header shading) used for
 # --reference-doc on DOCX export, so exported tables match the app's HTML/PDF
-# table styling instead of Pandoc's borderless default.
+# table styling instead of a borderless default.
 add_custom_command(TARGET FastMD POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${CMAKE_SOURCE_DIR}/resources/docx"
@@ -812,11 +812,11 @@ add_custom_command(TARGET FastMD POST_BUILD
 )
 
 # Bundle the FastMD export-styling assets next to the executable. Each gives the
-# corresponding Pandoc format the app's visual identity (see ExportManager):
+# corresponding converter format the app's visual identity (see ExportManager):
 #   epub/  -> --css stylesheet         latex/ -> --include-in-header
 #   rtf/   -> --template
 # (odt/ and docx/ are bundled just above.) All are optional at runtime:
-# ExportManager falls back to Pandoc's defaults if an asset is missing.
+# ExportManager falls back to the converter's defaults if an asset is missing.
 foreach(_fmtdir epub latex rtf)
     add_custom_command(TARGET FastMD POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory
@@ -893,6 +893,22 @@ if(FASTMD_BUILD_TESTS)
         $<TARGET_PROPERTY:FastMD,COMPILE_OPTIONS>)
     target_link_libraries(WorkspaceOutlinePersistenceTest PRIVATE
         $<TARGET_PROPERTY:FastMD,LINK_LIBRARIES> Qt6::Test)
+
+    # DOCX/EPUB/ODT/RTF/LaTeX/Plain Text export through the real ExportManager
+    # pipeline and the bundled converter. It runs from the build directory, so
+    # it uses the tools/weavon and export assets FastMD's POST_BUILD stages.
+    qt_add_executable(ConverterExportTest
+        tests/ConverterExportTest.cpp
+        ${_workspace_test_sources})
+    target_include_directories(ConverterExportTest PRIVATE
+        $<TARGET_PROPERTY:FastMD,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(ConverterExportTest PRIVATE
+        $<TARGET_PROPERTY:FastMD,COMPILE_DEFINITIONS>)
+    target_compile_options(ConverterExportTest PRIVATE
+        $<TARGET_PROPERTY:FastMD,COMPILE_OPTIONS>)
+    target_link_libraries(ConverterExportTest PRIVATE
+        $<TARGET_PROPERTY:FastMD,LINK_LIBRARIES> Qt6::Test)
+    add_dependencies(ConverterExportTest FastMD)
 
     qt_add_executable(MarkdownEditorHighlightingTest
         tests/MarkdownEditorHighlightingTest.cpp

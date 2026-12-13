@@ -2,9 +2,9 @@
 
 #include <QThreadPool>
 
-// A dedicated pool for export tasks (PDF/HTML/DOCX/Pandoc), separate from
+// A dedicated pool for export tasks (PDF/HTML/DOCX/converter), separate from
 // QThreadPool::globalInstance(). Export tasks block their worker for as long
-// as a headless Chrome/Edge or Pandoc subprocess takes to finish -- up to
+// as a headless Chrome/Edge or document-converter subprocess takes to finish -- up to
 // tens of seconds (see waitForProcessBounded's 60s bound in
 // ExportManagerPdf.cpp) -- not CPU work. The global pool is also used by
 // MainWindow::updateCurrentHtmlAsync() for large-document preview conversion
