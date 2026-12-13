@@ -231,6 +231,7 @@ PreferencesDialog::PreferencesDialog(QWidget* parent)
     mainLayout->addWidget(buttonBox);
 
     QSettings s;
+    m_showStartPageCheckbox->setChecked(s.value(QStringLiteral("showStartPageOnStartup"), true).toBool());
     m_restoreSessionCheckbox->setChecked(s.value(QStringLiteral("restoreSessionOnStartup"), false).toBool());
     m_closeAppOnLastTabCloseCheckbox->setChecked(s.value(QStringLiteral("closeAppOnLastTabClose"), true).toBool());
     m_confirmCloseAllTerminalsCheckbox->setChecked(
@@ -265,6 +266,7 @@ PreferencesDialog::PreferencesDialog(QWidget* parent)
             return;
         }
         QSettings s;
+        s.setValue(QStringLiteral("showStartPageOnStartup"), showStartPageOnStartup());
         s.setValue(QStringLiteral("restoreSessionOnStartup"), m_restoreSessionCheckbox->isChecked());
         s.setValue(QStringLiteral("closeAppOnLastTabClose"), m_closeAppOnLastTabCloseCheckbox->isChecked());
         TerminalCloseAllPreferences::setConfirmationEnabled(
@@ -290,6 +292,16 @@ PreferencesDialog::PreferencesDialog(QWidget* parent)
 bool PreferencesDialog::restoreSessionOnStartup() const
 {
     return m_restoreSessionCheckbox->isChecked();
+}
+
+bool PreferencesDialog::showStartPageOnStartup() const
+{
+    return m_showStartPageCheckbox->isChecked();
+}
+
+void PreferencesDialog::setShowStartPageOnStartup(bool enabled)
+{
+    m_showStartPageCheckbox->setChecked(enabled);
 }
 
 void PreferencesDialog::setRestoreSessionOnStartup(bool enable)
@@ -486,6 +498,8 @@ void PreferencesDialog::setupGeneralTab(QWidget* tab)
     startupGroup->addWidget(startupTitle);
     m_restoreSessionCheckbox = new QCheckBox(tr("Restore previous session on startup"), tab);
     startupGroup->addWidget(m_restoreSessionCheckbox);
+    m_showStartPageCheckbox = new QCheckBox(tr("Show Start Page on startup"), tab);
+    startupGroup->addWidget(m_showStartPageCheckbox);
     layout->addLayout(startupGroup);
 
     // Tabs section

@@ -12,29 +12,32 @@
 #include <string>
 #endif
 
-static const int MAX_RECENT = 20;
+#include <QCoreApplication>
+#include <QSettings>
 
 RecentFilesManager::RecentFilesManager(AlignedMenu* menu, QObject* parent)
     : QObject(parent), m_menu(menu)
 {
-    rebuildMenu();
-}
-
-void RecentFilesManager::setFiles(const QStringList& files)
-{
-    m_files = files;
+    static auto* history = [] {
+        auto* sharedHistory = new RecentHistory(20, QCoreApplication::instance());
+        connect(sharedHistory, &RecentHistory::changed, sharedHistory, [sharedHistory] {
+            QSettings settings;
+            settings.setValue(QStringLiteral("recentFiles"), sharedHistory->paths());
+            settings.setValue(QStringLiteral("recentFilesMetadata"), sharedHistory->metadata());
+        });
+        return sharedHistory;
+    }();
+    m_history = history;
+    connect(m_history, &RecentHistory::changed, this, [this] {
+        rebuildMenu();
+        emit changed();
+    });
     rebuildMenu();
 }
 
 void RecentFilesManager::add(const QString& path)
 {
-    m_files.removeAll(path);
-    m_files.prepend(path);
-    while (m_files.size() > MAX_RECENT)
-        m_files.removeLast();
-    rebuildMenu();
-    emit changed();
-
+    m_history->add(path);
 #ifdef Q_OS_WIN
     // The taskbar Jump List (and the icon it renders) is keyed by the process'
     // AppUserModelID. It must match what main() decided:
@@ -67,33 +70,17 @@ void RecentFilesManager::add(const QString& path)
 #endif
 }
 
-void RecentFilesManager::rename(const QString& oldPath, const QString& newPath)
-{
-    const int idx = m_files.indexOf(oldPath);
-    if (idx >= 0) {
-        m_files[idx] = newPath;
-        rebuildMenu();
-        emit changed();
-    }
-}
-
-void RecentFilesManager::clear()
-{
-    m_files.clear();
-    rebuildMenu();
-    emit changed();
-}
-
 void RecentFilesManager::rebuildMenu()
 {
     m_menu->clear();
-    for (const QString& p : m_files) {
-        QAction* a = m_menu->addAction(p, this, [this, p]() { emit fileOpenRequested(p); });
-        a->setData(p);
+    const QStringList paths = m_history->paths();
+    for (const QString& path : paths) {
+        QAction* action = m_menu->addAction(path, this, [this, path] { emit fileOpenRequested(path); });
+        action->setData(path);
     }
-    if (m_files.isEmpty()) {
+    if (paths.isEmpty())
         m_menu->addAction(tr("(empty)"))->setEnabled(false);
-    } else {
+    if (m_history->hasUnpinned()) {
         m_menu->addSeparator();
         m_menu->addAction(tr("Clear Recent Files"), this, &RecentFilesManager::clear);
     }

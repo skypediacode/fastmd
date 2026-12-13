@@ -1,4 +1,5 @@
 #include "WorkspacePanelController.h"
+#include "ThemedMessageBox.h"
 #include "ShellWarmUp.h"
 #include "ThemePalette.h"
 #include "IconHelper.h"
@@ -13,7 +14,6 @@
 #include "SourceControlPanel.h"
 #include "WorkspaceSearchPanel.h"
 #include "AlignedMenu.h"
-#include "ThemedMessageBox.h"
 #include "StartupProfiler.h"
 #include "ThemedSplitter.h"
 #include "OutlineModel.h"
@@ -385,8 +385,8 @@ WorkspacePanelController::WorkspacePanelController(QWidget *panelParent,
     auto* recentMenu = new AlignedMenu(tr("Recent Folders"), m_workspacePanel);
     recentMenu->setObjectName(QStringLiteral("workspaceContextMenu"));
     m_recentFoldersMgr = new RecentFoldersManager(recentMenu, this);
-    connect(m_recentFoldersMgr, &RecentFoldersManager::folderOpenRequested, this,
-            [this](const QString& path) { setRoot(path); });
+    connect(m_recentFoldersMgr, &RecentFoldersManager::folderOpenRequested,
+            this, &WorkspacePanelController::openRecentFolder);
 }
 
 WorkspacePanelController::~WorkspacePanelController()
@@ -1436,16 +1436,25 @@ void WorkspacePanelController::ensureModel()
             m_treeRefreshTimer->start(); });
 }
 
-void WorkspacePanelController::setRoot(const QString &root, bool persist,
+void WorkspacePanelController::openRecentFolder(const QString& path)
+{
+    if (!setRoot(path))
+        themedWarning(m_workspacePanel, tr("Open Failed"), tr("Cannot open folder:\n%1").arg(path));
+}
+
+bool WorkspacePanelController::setRoot(const QString &root, bool persist,
                                        std::optional<bool> showAllFallback)
 {
     const QFileInfo rootInfo(root);
     if (root.isEmpty() || !rootInfo.isDir() || !rootInfo.isReadable())
-        return;
+        return false;
 
     const QString cleanRoot = normalizedWorkspaceRoot(root, m_normalizedRootCache);
-    if (!m_showingDriveList && cleanRoot.compare(m_workspaceRootPath, Qt::CaseInsensitive) == 0)
-        return;
+    if (!m_showingDriveList && cleanRoot.compare(m_workspaceRootPath, Qt::CaseInsensitive) == 0) {
+        if (persist)
+            m_recentFoldersMgr->add(cleanRoot);
+        return true;
+    }
 
     if (!m_workspaceRootPath.isEmpty())
         m_workspaceExpandedPaths.clear();
@@ -1466,9 +1475,13 @@ void WorkspacePanelController::setRoot(const QString &root, bool persist,
         clearSearch();
     }
 
-    if (persist)
-        emit rootChanged(cleanRoot);
+    if (persist) {
+        m_recentFoldersMgr->add(cleanRoot);
+        emit workspaceOpened();
+    }
+    emit rootChanged(cleanRoot);
     updateRoot();
+    return true;
 }
 
 void WorkspacePanelController::navigateToParent()

@@ -105,14 +105,10 @@ public:
     void setSearchSeedProvider(std::function<QString()> provider) { m_searchSeedProvider = std::move(provider); }
 
     QString rootPath() const { return m_workspaceRootPath; }
-    // Switches the workspace root. No-op if `root` isn't a valid, readable
-    // directory. With persist=true (the default -- every caller except the
-    // initial restore-from-settings load), emits rootChanged() so MainWindow
-    // can add it to Recent Folders and persist settings; MainWindow passes
-    // persist=false when seeding the root from QSettings at startup, the
-    // same convention setVisible() already uses, so that load doesn't
-    // trigger a premature settings write before readSettings() finishes.
-    void setRoot(const QString& root, bool persist = true,
+    void openRecentFolder(const QString& path);
+    // Returns false for an unreadable folder. Report root changes to workspace
+    // views even during restore. Only explicit opens record recent history.
+    bool setRoot(const QString& root, bool persist = true,
                  std::optional<bool> showAllFallback = std::nullopt);
     void navigateToParent();
 
@@ -185,6 +181,7 @@ signals:
     // Emitted whenever the workspace root changes, so MainWindow can
     // persist it and update the window/header title.
     void rootChanged(const QString& newRoot);
+    void workspaceOpened();
     void panelModeChanged(PanelMode mode);
     // Forwarded from the Source Control panel so MainWindow does not need to
     // know when that panel comes into existence.

@@ -865,7 +865,7 @@ int TabWidget::addNewTab(const QString& filePath, bool activate,
     int idx = addTab(page->splitter, page->model->displayName());
     FASTMD_MARK("    tab: inserted into tab widget");
     tabBar()->setTabData(idx, QVariant::fromValue<qulonglong>(reinterpret_cast<qulonglong>(page)));
-    tabBar()->setTabButton(idx, QTabBar::RightSide, makeCloseButton(page));
+    tabBar()->setTabButton(idx, QTabBar::RightSide, makeCloseButton(page->splitter));
     if (activate) {
         setCurrentIndex(idx);
         // A hidden QPlainTextEdit cannot hold native focus, so handing it over
@@ -878,13 +878,22 @@ int TabWidget::addNewTab(const QString& filePath, bool activate,
     return idx;
 }
 
-QWidget* TabWidget::makeCloseButton(TabPage* page)
+int TabWidget::addSpecialTab(QWidget* widget, const QString& title)
+{
+    m_pages.append(nullptr);
+    const int index = addTab(widget, title);
+    tabBar()->setTabButton(index, QTabBar::RightSide, makeCloseButton(widget));
+    setCurrentIndex(index);
+    return index;
+}
+
+QWidget* TabWidget::makeCloseButton(QWidget* widget)
 {
     auto* button = new CloseTabButton(tabBar());
     button->setDarkMode(m_darkMode);
 
-    connect(button, &QToolButton::clicked, this, [this, page]() {
-        int idx = m_pages.indexOf(page);
+    connect(button, &QToolButton::clicked, this, [this, widget]() {
+        int idx = QTabWidget::indexOf(widget);
         if (idx >= 0)
             onCloseRequested(idx);
     });
@@ -897,9 +906,14 @@ void TabWidget::closeTabAt(int index)
 {
     if (index < 0 || index >= m_pages.size()) return;
 
+    QWidget* content = widget(index);
     TabPage* page = m_pages.takeAt(index);
     removeTab(index);
 
+    if (!page) {
+        content->deleteLater();
+        return;
+    }
     delete page->model;
     // splitter owns editor and preview as children
     delete page->splitter;
@@ -908,7 +922,7 @@ void TabWidget::closeTabAt(int index)
 
 TabPage* TabWidget::takeTabPage(int index)
 {
-    if (index < 0 || index >= m_pages.size())
+    if (!pageAt(index))
         return nullptr;
     if (QWidget* button = tabBar()->tabButton(index, QTabBar::RightSide)) {
         tabBar()->setTabButton(index, QTabBar::RightSide, nullptr);
@@ -940,7 +954,7 @@ int TabWidget::insertTabPage(TabPage* page, int index, bool activate)
     if (!page->diffView)
         page->preview->ensureInitialized();
     tabBar()->setTabData(inserted, QVariant::fromValue<qulonglong>(reinterpret_cast<qulonglong>(page)));
-    tabBar()->setTabButton(inserted, QTabBar::RightSide, makeCloseButton(page));
+    tabBar()->setTabButton(inserted, QTabBar::RightSide, makeCloseButton(page->splitter));
     if (activate) {
         setCurrentIndex(inserted);
         // A hidden QPlainTextEdit cannot hold native focus; handing it over
@@ -1019,6 +1033,8 @@ void TabWidget::setDarkMode(bool dark)
 {
     m_darkMode = dark;
     for (auto* p : m_pages) {
+        if (!p)
+            continue;
         p->editor->setDarkMode(dark);
         p->preview->setDarkMode(dark);
         if (p->imageViewer)
@@ -1041,13 +1057,15 @@ void TabWidget::setCurrentLineHighlightEnabled(bool enabled)
 {
     m_currentLineHighlightEnabled = enabled;
     for (auto* p : m_pages)
-        p->editor->setCurrentLineHighlightEnabled(enabled);
+        if (p) p->editor->setCurrentLineHighlightEnabled(enabled);
 }
 
 void TabWidget::setSmoothScrollingEnabled(bool enabled)
 {
     m_smoothScrollingEnabled = enabled;
     for (auto* p : m_pages) {
+        if (!p)
+            continue;
         p->editor->setSmoothScrollingEnabled(enabled);
         p->preview->setSmoothScrolling(enabled);
     }
@@ -1057,21 +1075,21 @@ void TabWidget::setPreviewFontFamily(const QString& family)
 {
     m_previewFontFamily = family;
     for (auto* p : m_pages)
-        p->preview->setBodyFontFamily(family);
+        if (p) p->preview->setBodyFontFamily(family);
 }
 
 void TabWidget::setDocumentSpacing(const DocumentSpacing::Settings& spacing)
 {
     m_documentSpacing = DocumentSpacing::normalized(spacing);
     for (auto* p : m_pages)
-        p->preview->setDocumentSpacing(m_documentSpacing);
+        if (p) p->preview->setDocumentSpacing(m_documentSpacing);
 }
 
 void TabWidget::setSpellCheckActive(bool active)
 {
     m_spellCheckActive = active;
     for (auto* p : m_pages)
-        p->editor->setSpellCheckActive(active && spellCheckEligible(*p->model));
+        if (p) p->editor->setSpellCheckActive(active && spellCheckEligible(*p->model));
 }
 
 // ---------------------------------------------------------------------------

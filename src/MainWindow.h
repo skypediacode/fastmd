@@ -63,6 +63,7 @@ class QVBoxLayout;
 class OutlinePopup;
 class AlignedMenu;
 class RecentFilesManager;
+class StartPageWidget;
 class WorkspacePanelController;
 class TabDragController;
 class MathToolbar;
@@ -85,7 +86,7 @@ public:
     enum class StartupMode { Normal, NewEmptyWindow, TransferTarget };
     explicit MainWindow(QWidget* parent = nullptr, StartupMode mode = StartupMode::Normal,
                         StartupSettings startupSettings = StartupSettings::load(),
-                        bool forceNotepadMode = false);
+                        bool forceNotepadMode = false, bool expectStartupPaths = false);
     ~MainWindow() override;
     static void openUrl(const QString& urlStr);
     static MainWindow* createAuxiliaryWindow(StartupMode mode, const QRect& geometry = {});
@@ -156,8 +157,8 @@ private slots:
     // Insert > Content from File: text files go in verbatim, converter formats
     // through the same AnyDoc pipeline as Import, but into the caret.
     void insertContentFromFile();
-    void openFilePath(const QString& path, bool openUnsupportedAsSource = false);
-    void openFileAsText(const QString& path);
+    bool openFilePath(const QString& path, bool openUnsupportedAsSource = false);
+    bool openFileAsText(const QString& path);
     // Help > User Guide: opens the bundled guide as an ordinary Markdown tab.
     void openUserGuide();
     // Help > Release Notes: opens the complete bundled CHANGELOG.md, unfiltered.
@@ -559,6 +560,9 @@ private:
     // exactly once on the first-ever launch, an editable tab pre-seeded with the
     // bundled Welcome.md sample.
     void openInitialTab();
+    void showStartPage();
+    void closeStartPageAfterFileOpen();
+    void setShowStartPageOnStartup(bool enabled);
     // Shared plumbing behind the User Guide, Release Notes, and What's New
     // tabs: bundled, read-only, Qt-resource-backed content shown in the
     // reading layout without touching the window's own Reading Mode/Preview/
@@ -869,6 +873,11 @@ private:
     // the user created themselves. Nulls itself if that tab is ever closed.
     // See consumeStartupPlaceholderIfPristine().
     QPointer<QWidget>   m_startupPlaceholderTab;
+    StartPageWidget* m_startPage = nullptr;
+    QList<QAction*> m_documentActions;
+    QList<QAction*> m_temporarilyDisabledDocumentActions;
+    bool m_showStartPageOnStartup = true;
+    bool m_autoStartPage = false;
     bool                m_restoreSessionOnStartup = false;
     bool                m_closeAppOnLastTabClose = true;
     bool                m_autoSaveEnabled = true;
@@ -976,7 +985,6 @@ private:
         QDateTime lastModified;
     };
     QList<RestoredWatchPath> m_pendingRestoredWatchPaths;
-    QPointer<QWidget>       m_startupActiveTabWidget;
     QHash<QString, RestoredTabSettings> m_restoredTabSettings;
     int                    m_sessionActiveTab = -1;
 

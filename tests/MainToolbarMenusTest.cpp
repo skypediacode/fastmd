@@ -2,6 +2,7 @@
 #include "CommandShortcutRegistry.h"
 #include "MainWindow.h"
 #include "MarkdownEditor.h"
+#include "TabWidget.h"
 
 #include "PopupPlacement.h"
 
@@ -555,6 +556,36 @@ void run()
                               "insert.find-and-replace", "file.reveal-in-explorer",
                               "file.open-folder-in-terminal" })
         CHECK(commandCount(registry, QString::fromLatin1(gone)) == 0);
+
+    auto* viewMenu = topLevelMenu(bar, QStringLiteral("View"));
+    auto* fileMenu = topLevelMenu(bar, QStringLiteral("File"));
+    CHECK(viewMenu && fileMenu);
+    if (viewMenu && fileMenu) {
+        auto* startAction = findIn(viewMenu, QStringLiteral("Start Page"));
+        auto* saveAction = findIn(fileMenu, QStringLiteral("Save"));
+        auto* closeAction = findIn(fileMenu, QStringLiteral("Close Tab"));
+        CHECK(startAction && saveAction && closeAction);
+        CHECK(commandCount(registry, QStringLiteral("view.show-start-page")) == 1);
+        const auto matches = registry->search(QStringLiteral("Show Start Page"));
+        CHECK(!matches.isEmpty());
+        if (!matches.isEmpty() && startAction && saveAction && closeAction) {
+            const auto* command = matches.first().command;
+            CHECK(command->title == QStringLiteral("Show Start Page"));
+            const int documentCount = window.tabWidget()->count();
+            auto* previousEditor = window.tabWidget()->currentEditor();
+            command->run();
+            CHECK(window.tabWidget()->count() == documentCount + 1);
+            CHECK(window.tabWidget()->currentModel() == nullptr);
+            CHECK(window.tabWidget()->currentEditor() == nullptr);
+            CHECK(!saveAction->isEnabled());
+            startAction->trigger();
+            CHECK(window.tabWidget()->count() == documentCount + 1);
+            closeAction->trigger();
+            CHECK(window.tabWidget()->count() == documentCount);
+            CHECK(window.tabWidget()->currentEditor() == previousEditor);
+            CHECK(saveAction->isEnabled());
+        }
+    }
 
     editor->document()->setModified(false);
 }

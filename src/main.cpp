@@ -377,7 +377,7 @@ int main(int argc, char* argv[])
 
     int exitCode = 0;
     {
-    MainWindow window(nullptr, MainWindow::StartupMode::Normal, startupSettings, notepadMode);
+    MainWindow window(nullptr, MainWindow::StartupMode::Normal, startupSettings, notepadMode, !pathsToOpen.isEmpty());
     window.setWindowIcon(appIcon);
     FASTMD_MARK("MainWindow constructed");
 

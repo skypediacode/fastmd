@@ -340,7 +340,7 @@ void MainWindow::openUrl(const QString& urlStr)
 
 // ---------------------------------------------------------------------------
 MainWindow::MainWindow(QWidget* parent, StartupMode mode, StartupSettings startupSettings,
-                       bool forceNotepadMode)
+                       bool forceNotepadMode, bool expectStartupPaths)
     : QMainWindow(parent), m_startupMode(mode), m_startupSettings(std::move(startupSettings))
 {
     setWindowTitle(QStringLiteral("FastMD"));
@@ -463,9 +463,13 @@ MainWindow::MainWindow(QWidget* parent, StartupMode mode, StartupSettings startu
         // before restorePreviousSession's synchronous file I/O lets the two
         // overlap instead of the preview's cold start only beginning once
         // restore -- and whichever tab restore decides is active -- is done.
-        connect(this, &MainWindow::firstPainted, this, [this]() {
-            enqueueStartupTask([] { PreviewWidget::warmEnvironment(); }, 0);
-        });
+        const bool mayShowStartPage = m_startupMode == StartupMode::Normal
+            && m_showStartPageOnStartup && m_welcomeShown && !expectStartupPaths;
+        if (!mayShowStartPage) {
+            connect(this, &MainWindow::firstPainted, this, [this]() {
+                enqueueStartupTask([] { PreviewWidget::warmEnvironment(); }, 0);
+            });
+        }
         // Pays the headless export browser's first-launch cost (profile init,
         // disk/shader/code cache against the persistent export profile) in the
         // background at startup, so a user's first PDF/PNG export doesn't pay
@@ -481,7 +485,9 @@ MainWindow::MainWindow(QWidget* parent, StartupMode mode, StartupSettings startu
         // another same-instant startup task does not. Dispatched onto
         // exportThreadPool() (not this timer's UI thread) because it blocks on
         // a subprocess for up to 60s.
-        QTimer::singleShot(5000, this, [] {
+        QTimer::singleShot(5000, this, [this] {
+            if (!m_tabs->currentPage())
+                return;
             exportThreadPool().start([] { ExportManager::warmExportBrowser(); });
         });
     }
@@ -492,7 +498,7 @@ MainWindow::MainWindow(QWidget* parent, StartupMode mode, StartupSettings startu
                 syncWorkspaceHeaderHeight();
             }, 0);
         });
-    } else if (m_startupMode != StartupMode::TransferTarget) {
+    } else if (m_startupMode != StartupMode::TransferTarget && !expectStartupPaths) {
         openInitialTab();
         FASTMD_MARK("  ctor: first tab created");
         m_workspacePanelCtrl->updateRoot();
@@ -560,7 +566,10 @@ MainWindow::MainWindow(QWidget* parent, StartupMode mode, StartupSettings startu
         });
     }
     if (m_startupMode != StartupMode::TransferTarget) {
-        enqueueStartupTask([] { (void)syntaxRepository(); }, 4);
+        enqueueStartupTask([this] {
+            if (m_tabs->currentPage())
+                (void)syntaxRepository();
+        }, 4);
     }
 }
 
@@ -751,12 +760,11 @@ void MainWindow::createWorkspacePanel()
         m_activeEditor->centerCursor();
         m_activeEditor->setFocus();
     });
-    connect(m_workspacePanelCtrl, &WorkspacePanelController::rootChanged, this, [this](const QString& newRoot) {
-        m_workspacePanelCtrl->recentFoldersManager()->add(newRoot);
+    connect(m_workspacePanelCtrl, &WorkspacePanelController::rootChanged, this, [this] {
         syncCurrentTabUi();
         updateWindowTitle();
     });
-    connect(m_workspacePanelCtrl->recentFoldersManager(), &RecentFoldersManager::changed, this, &MainWindow::scheduleWriteSettings);
+    connect(m_workspacePanelCtrl, &WorkspacePanelController::workspaceOpened, this, &MainWindow::scheduleWriteSettings);
     connect(m_workspacePanelCtrl, &WorkspacePanelController::sourceControlPanelCreated,
             this, &MainWindow::connectSourceControlPanel);
     connect(m_workspacePanelCtrl, &WorkspacePanelController::searchPanelCreated,
@@ -1375,8 +1383,7 @@ void MainWindow::createMenus()
     file->addMenu(m_recentMenu);
     m_recentFilesMgr = new RecentFilesManager(m_recentMenu, this);
     connect(m_recentFilesMgr, &RecentFilesManager::fileOpenRequested, this,
-            [this](const QString& path) { openFilePath(path); });
-    connect(m_recentFilesMgr, &RecentFilesManager::changed, this, &MainWindow::scheduleWriteSettings);
+            [this](const QString& path) { openFilePath(path, true); });
     // mkAct(file, tr("Clear Recent Files"), {}, this, &MainWindow::clearRecentFiles);
     mkAct(file, tr("Open &Folder..."), CommandShortcutRegistry::defaultShortcut(CommandId::FileOpenFolder), this, [this]() {
         const QString dir = QFileDialog::getExistingDirectory(
@@ -1451,7 +1458,7 @@ void MainWindow::createMenus()
     m_actBack->setEnabled(false);
     m_actForward->setEnabled(false);
     edit->addSeparator();
-    mkAct(edit, tr("&Find…"),    CommandShortcutRegistry::defaultShortcut(CommandId::EditFind),    this, [this] {
+    auto* actFind = mkAct(edit, tr("&Find…"),    CommandShortcutRegistry::defaultShortcut(CommandId::EditFind),    this, [this] {
         QWidget *focus = QApplication::focusWidget();
         QWidget *workspace = m_workspacePanelCtrl ? m_workspacePanelCtrl->panelWidget() : nullptr;
         if (workspace && focus && (focus == workspace || workspace->isAncestorOf(focus))) {
@@ -1470,9 +1477,9 @@ void MainWindow::createMenus()
     mkAct(edit, tr("Find Previous"), CommandShortcutRegistry::defaultShortcut(CommandId::EditFindPrevious), this, &MainWindow::findPrevious);
     mkAct(edit, tr("&Go To Line…"), CommandShortcutRegistry::defaultShortcut(CommandId::EditGoToLine), this, &MainWindow::openGoToLine);
     edit->addSeparator();
-    mkAct(edit, tr("Find in Files…"), CommandShortcutRegistry::defaultShortcut(CommandId::EditFindInFiles), this,
+    auto* actFindInFiles = mkAct(edit, tr("Find in Files…"), CommandShortcutRegistry::defaultShortcut(CommandId::EditFindInFiles), this,
           [this] { openWorkspaceSearch(false); });
-    mkAct(edit, tr("Replace in Files…"), CommandShortcutRegistry::defaultShortcut(CommandId::EditReplaceInFiles), this,
+    auto* actReplaceInFiles = mkAct(edit, tr("Replace in Files…"), CommandShortcutRegistry::defaultShortcut(CommandId::EditReplaceInFiles), this,
           [this] { openWorkspaceSearch(true); });
 
     edit->addSeparator();
@@ -1910,6 +1917,8 @@ void MainWindow::createMenus()
     // ---- View ----
     auto* view = new AlignedMenu(tr("&View"), this);
     m_menuBar->addMenu(view);
+    view->addAction(tr("Start Page"), this, &MainWindow::showStartPage)
+        ->setProperty("commandPaletteTitle", tr("Show Start Page"));
 
     m_actWordWrap = view->addAction(tr("&Word Wrap"), this, &MainWindow::setWordWrap);
     m_actWordWrap->setCheckable(true);
@@ -2117,6 +2126,25 @@ void MainWindow::createMenus()
     addTheme(tr("Light"),  QStringLiteral("light"));
     addTheme(tr("Dark"),   QStringLiteral("dark"));
     addTheme(tr("System"), QStringLiteral("system"));
+
+    m_documentActions = {actSave, actSaveAs, m_actPrint, m_actPreviewBrowser, m_actExportHtml,
+                         m_actExportPdf, m_actExportDocx, m_actWordWrap, m_actGoToPreview,
+                         m_actTogglePreview, m_actMindMap, m_actReadingMode, m_actSwitchEditorMode,
+                         m_actDocumentSummary, actZoomIn, actZoomOut, actResetZoom};
+    auto collectDocumentActions = [&](auto&& collect, QMenu* menu) -> void {
+        for (QAction* action : menu->actions()) {
+            if (action->isSeparator() || action == actFind || action == actFindInFiles
+                || action == actReplaceInFiles || action == m_actBack || action == m_actForward
+                || action == m_actSpellSettings)
+                continue;
+            m_documentActions.append(action);
+            if (QMenu* submenu = action->menu())
+                collect(collect, submenu);
+        }
+    };
+    for (QMenu* menu : {edit, insertMenu, formatMenu, exportAsMenu})
+        collectDocumentActions(collectDocumentActions, menu);
+    m_documentActions.append(exportAsMenu->menuAction());
 
     // ---- Help ----
     auto* help = new AlignedMenu(tr("&Help"), this);
@@ -2338,13 +2366,13 @@ void MainWindow::createToolbar()
             m_openButton->setPopupMode(QToolButton::MenuButtonPopup);
         }
     }
-    addMat(QChar(0xE161), tr("Save"),      CommandShortcutRegistry::defaultShortcut(CommandId::FileSave), this, &MainWindow::saveFile, false);
-    addMat(QChar(0xE8AD), tr("Print"),     CommandShortcutRegistry::defaultShortcut(CommandId::FilePrint), this, &MainWindow::printDocument, false);
-    addMat(QChar(0xE415), tr("Export PDF"),  CommandShortcutRegistry::defaultShortcut(CommandId::FileExportPdf), this, &MainWindow::doExportPdf, false);
-    addMat(QChar(0xE873), tr("Export DOCX"), CommandShortcutRegistry::defaultShortcut(CommandId::FileExportDocx), this, &MainWindow::doExportDocx, false);
-    addMat(QChar(0xF1C5), tr("Preview in Browser"),
+    m_documentActions.append(addMat(QChar(0xE161), tr("Save"),      CommandShortcutRegistry::defaultShortcut(CommandId::FileSave), this, &MainWindow::saveFile, false));
+    m_documentActions.append(addMat(QChar(0xE8AD), tr("Print"),     CommandShortcutRegistry::defaultShortcut(CommandId::FilePrint), this, &MainWindow::printDocument, false));
+    m_documentActions.append(addMat(QChar(0xE415), tr("Export PDF"),  CommandShortcutRegistry::defaultShortcut(CommandId::FileExportPdf), this, &MainWindow::doExportPdf, false));
+    m_documentActions.append(addMat(QChar(0xE873), tr("Export DOCX"), CommandShortcutRegistry::defaultShortcut(CommandId::FileExportDocx), this, &MainWindow::doExportDocx, false));
+    m_documentActions.append(addMat(QChar(0xF1C5), tr("Preview in Browser"),
            CommandShortcutRegistry::defaultShortcut(CommandId::FilePreviewBrowser), this,
-           &MainWindow::doPreviewBrowser, false);
+           &MainWindow::doPreviewBrowser, false));
     m_toolbar->addSeparator();
     m_actToolbarCopyPath = addMat(QChar(0xE14D), tr("Copy Path"), QKeySequence(), this,
                                  &MainWindow::copyCurrentFilePath, false);
@@ -2417,6 +2445,7 @@ void MainWindow::createToolbar()
         // toolbar symbols. Render it one step smaller for a matching ink height.
         alignmentAction->setProperty("toolbarIconSize", 22);
         m_toolbar->addAction(alignmentAction);
+        m_documentActions.append(alignmentAction);
         m_tbIcons.append({alignmentAction, false, QChar(0xE236), {}});
 
         auto* alignmentMenu = new ToolbarDropdownMenu(this);
@@ -2518,6 +2547,7 @@ void MainWindow::createToolbar()
         mathAction->setToolTip(tr("Insert Math"));
         mathAction->setProperty("commandPaletteHidden", true);
         m_toolbar->addAction(mathAction);
+        m_documentActions.append(mathAction);
         m_tbIcons.append({mathAction, false, QChar(0xEA5F), {}});
 
         auto* mathMenu = new ToolbarDropdownMenu(this);
@@ -2634,7 +2664,8 @@ void MainWindow::createToolbar()
     // ── Find / Preview ────────────────────────────────────────
     // search=0xE8B6. Replace has no button: Edit > Replace (Ctrl+H) and the
     // Find overlay's expand control reach it.
-    addMat(QChar(0xE8B6), tr("Find"), CommandShortcutRegistry::defaultShortcut(CommandId::EditFind), this, &MainWindow::openFind, false);
+    m_documentActions.append(addMat(QChar(0xE8B6), tr("Find"),
+        CommandShortcutRegistry::defaultShortcut(CommandId::EditFind), this, &MainWindow::openFind, false));
 
     m_toolbar->addSeparator();
 
@@ -3358,6 +3389,17 @@ void MainWindow::onEditorActivated(MarkdownEditor* editor, PreviewWidget* previe
     disconnectEditor();
     m_activeEditor  = editor;
     m_activePreview = preview;
+    if (editor) {
+        for (QAction* action : std::exchange(m_temporarilyDisabledDocumentActions, {}))
+            action->setEnabled(true);
+    } else if (m_tabs->currentWidget()) {
+        for (QAction* action : m_documentActions) {
+            if (action->isEnabled()) {
+                m_temporarilyDisabledDocumentActions.append(action);
+                action->setEnabled(false);
+            }
+        }
+    }
     if (editor && editor->spellCheckActive())
         editor->invalidateSpellCheck();
     ++m_htmlGeneration;

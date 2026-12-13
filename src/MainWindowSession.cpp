@@ -311,6 +311,7 @@ void MainWindow::restoreLoadedSessionTab(int stateIndex, bool active, EditableTe
     if (stateIndex < 0 || stateIndex >= m_sessionTabs.size())
         return;
     const SessionTabState& state = m_sessionTabs.at(stateIndex);
+    const QPointer<QWidget> previous = m_tabs->currentWidget();
     int index = -1;
     if (result == EditableTextFileLoadResult::Success) {
         const QString suffix = QFileInfo(state.path).suffix();
@@ -326,14 +327,16 @@ void MainWindow::restoreLoadedSessionTab(int stateIndex, bool active, EditableTe
     }
     if (active) {
         if (index >= 0) {
-            m_startupActiveTabWidget = m_tabs->widget(index);
             if (TabPage* pg = m_tabs->currentPage()) {
                 const QFileInfo fileInfo(pg->model->filePath());
                 if (fileInfo.isFile())
-                    m_workspacePanelCtrl->setRoot(fileInfo.absolutePath());
+                    m_workspacePanelCtrl->setRoot(fileInfo.absolutePath(), false);
             }
+        } else if (!m_pendingSessionTabIndices.isEmpty()) {
+            loadSessionTab(m_pendingSessionTabIndices.takeFirst(), true);
+            return;
         } else if (m_tabs->count() == 0) {
-            m_tabs->addNewTab();
+            openInitialTab();
         }
         m_workspacePanelCtrl->updateRoot();
         completeStartup();
@@ -350,15 +353,8 @@ void MainWindow::restoreLoadedSessionTab(int stateIndex, bool active, EditableTe
     if (index >= 0) {
         const int targetIndex = qMin(stateIndex, m_tabs->count() - 1);
         m_tabs->moveTabPage(index, targetIndex);
-        if (m_startupActiveTabWidget) {
-            for (int i = 0; i < m_tabs->count(); ++i) {
-                TabPage* page = m_tabs->pageAt(i);
-                if (page && page->splitter == m_startupActiveTabWidget) {
-                    m_tabs->setCurrentIndex(i);
-                    break;
-                }
-            }
-        }
+        if (previous)
+            m_tabs->setCurrentWidget(previous);
     }
     if (!m_pendingSessionTabIndices.isEmpty())
         enqueueStartupTask([this]() { restoreNextSessionTab(); }, 3);
@@ -497,7 +493,9 @@ void MainWindow::readSettings()
 {
     const StartupSettings& s = m_startupSettings;
     restoreGeometry(s.value(QStringLiteral("geometry")).toByteArray());
-    m_recentFilesMgr->setFiles(s.value(QStringLiteral("recentFiles")).toStringList());
+    m_recentFilesMgr->setFiles(s.value(QStringLiteral("recentFiles")).toStringList(),
+                               s.value(QStringLiteral("recentFilesMetadata")).toMap());
+    m_showStartPageOnStartup = s.value(QStringLiteral("showStartPageOnStartup"), true).toBool();
     m_theme = s.value(QStringLiteral("theme"), QStringLiteral("system")).toString();
     m_markdownPreviewVisible = s.value(QStringLiteral("previewVisible"), true).toBool();
     m_wordWrapEnabled = s.value(QStringLiteral("wordWrapEnabled"), true).toBool();
@@ -573,7 +571,8 @@ void MainWindow::readSettings()
     m_lastExportFolder  = s.value(QStringLiteral("lastExportFolder")).toString();
 
     m_workspacePanelCtrl->recentFoldersManager()->setFolders(
-        s.value(QStringLiteral("workspace/recentFolders")).toStringList());
+        s.value(QStringLiteral("workspace/recentFolders")).toStringList(),
+        s.value(QStringLiteral("workspace/recentFoldersMetadata")).toMap());
     m_workspacePanelCtrl->setExpandedPaths(s.value(QStringLiteral("workspace/expandedPaths")).toStringList());
     m_workspacePanelCtrl->setShowAll(s.value(QStringLiteral("workspace/showAll"), false).toBool(), false);
     m_workspacePanelCtrl->setOptionalColumnsVisible(
@@ -721,7 +720,6 @@ void MainWindow::writeSettings()
 
     QSettings s;
     s.setValue(QStringLiteral("geometry"), saveGeometry());
-    s.setValue(QStringLiteral("recentFiles"), m_recentFilesMgr->files());
     s.setValue(QStringLiteral("theme"), m_theme);
     s.setValue(QStringLiteral("previewVisible"), m_markdownPreviewVisible);
     s.setValue(QStringLiteral("wordWrapEnabled"), m_wordWrapEnabled);
@@ -777,7 +775,6 @@ void MainWindow::writeSettings()
     s.setValue(QStringLiteral("lastOpenFolder"),    m_lastOpenFolder);
     s.setValue(QStringLiteral("lastExportFolder"),  m_lastExportFolder);
     s.setValue(QStringLiteral("workspace/rootPath"), m_workspacePanelCtrl->rootPath());
-    s.setValue(QStringLiteral("workspace/recentFolders"), m_workspacePanelCtrl->recentFoldersManager()->folders());
     s.setValue(QStringLiteral("workspace/expandedPaths"), m_workspacePanelCtrl->expandedPaths());
     s.setValue(QStringLiteral("workspace/dateModifiedColumnVisible"),
                m_workspacePanelCtrl->dateModifiedColumnVisible());

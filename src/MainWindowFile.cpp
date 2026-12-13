@@ -1,4 +1,6 @@
 #include "MainWindow.h"
+#include "StartPage.h"
+#include "RecentFoldersManager.h"
 #include "StartupProfiler.h"
 
 #include "TabWidget.h"
@@ -147,9 +149,13 @@ void MainWindow::openFilePaths(const QStringList& paths)
     }
 
     for (const QString& path : paths) {
-        if (QFileInfo(path).isFile())
-            openFilePath(path, true);
+        if (!QFileInfo(path).isFile() || !openFilePath(path, true))
+            continue;
+        if (m_autoStartPage)
+            closeStartPageAfterFileOpen();
     }
+    if (m_tabs->count() == 0)
+        openInitialTab();
 
     raise();
     activateWindow();
@@ -450,13 +456,13 @@ void MainWindow::insertContentAtCursor(MarkdownEditor* editor, QString content, 
 }
 
 // ---------------------------------------------------------------------------
-void MainWindow::openFilePath(const QString& path, bool openUnsupportedAsSource)
+bool MainWindow::openFilePath(const QString& path, bool openUnsupportedAsSource)
 {
     FASTMD_MARK("    file open: begin");
     const QFileInfo fileInfo(path);
     if (!fileInfo.exists() || !fileInfo.isFile()) {
         themedWarning(this, tr("Open Failed"), tr("Cannot find file:\n%1").arg(path));
-        return;
+        return false;
     }
     const QString suffix = fileInfo.suffix();
     const bool pdf = suffix.compare(QStringLiteral("pdf"), Qt::CaseInsensitive) == 0;
@@ -470,8 +476,9 @@ void MainWindow::openFilePath(const QString& path, bool openUnsupportedAsSource)
     // (it falls back to opening externally on its own) - checking here too
     // would read the whole file twice for every successful open.
     if ((pdf && m_openPdfExternally) || (html && m_openHtmlExternally) || (image && m_openImagesExternally)) {
-        QDesktopServices::openUrl(QUrl::fromLocalFile(fileInfo.absoluteFilePath()));
-        return;
+        if (QDesktopServices::openUrl(QUrl::fromLocalFile(fileInfo.absoluteFilePath())))
+            m_recentFilesMgr->add(path);
+        return false;
     }
     if (const OpenDocumentRef existing = findOpenDocument(path); existing.page) {
         activateOpenDocument(existing);
@@ -482,7 +489,8 @@ void MainWindow::openFilePath(const QString& path, bool openUnsupportedAsSource)
         } else if (existing.page->model->editorMode() == EditorMode::Image && existing.page->imageViewer) {
             existing.page->imageViewer->load(fileInfo.absoluteFilePath());
         }
-        return;
+        m_recentFilesMgr->add(path);
+        return true;
     }
 
     // Callers that represent the user explicitly pointing FastMD at this file
@@ -492,12 +500,11 @@ void MainWindow::openFilePath(const QString& path, bool openUnsupportedAsSource)
     // rather than silently handing it to another program.
     if (openUnsupportedAsSource && !pdf && !html && !image && !svg
         && !SyntaxDefinitionResolver::isEditableTextFile(path)) {
-        openFileAsText(path);
-        return;
+        return openFileAsText(path);
     }
 
     if (addTabFromFile(path, true, true, true, nullptr) < 0)
-        return;
+        return false;
 
     // Opening a file is never a workspace-management action: the Workspace
     // root changes only through explicit Open Folder / Open Workspace (or
@@ -514,6 +521,7 @@ void MainWindow::openFilePath(const QString& path, bool openUnsupportedAsSource)
         focusReadingModePreview();
     m_workspacePanelCtrl->updateRoot();
     FASTMD_MARK("    file open: complete");
+    return true;
 }
 
 namespace {
@@ -725,9 +733,53 @@ void MainWindow::maybeShowWhatsNew()
     // active tab. Otherwise (an explicitly opened file, a restored
     // document, or a placeholder the user already started typing in) leave
     // it exactly where it is and open What's New in the background.
-    const bool activate = consumeStartupPlaceholderIfPristine();
-
+    const bool replaceStart = m_autoStartPage && m_tabs->currentWidget() == m_startPage;
+    const bool activate = consumeStartupPlaceholderIfPristine() || replaceStart;
     openBundledReadOnlyDocument(QLatin1String(kWhatsNewBundleKind), tr("What's New"), markdown, activate);
+    if (replaceStart && m_tabs->currentPage())
+        closeStartPageAfterFileOpen();
+}
+
+void MainWindow::showStartPage()
+{
+    if (m_startPage) {
+        m_tabs->setCurrentWidget(m_startPage);
+        return;
+    }
+
+    m_startPage = new StartPageWidget(m_recentFilesMgr->history(),
+                                m_workspacePanelCtrl->recentFoldersManager()->history());
+    m_startPage->setShowOnStartup(m_showStartPageOnStartup);
+    connect(m_startPage, &StartPageWidget::showOnStartupChanged, this, &MainWindow::setShowStartPageOnStartup);
+    connect(m_startPage, &StartPageWidget::fileRequested, this, [this](const QString& path) {
+        if (openFilePath(path, true))
+            closeStartPageAfterFileOpen();
+    });
+    connect(m_startPage, &StartPageWidget::folderRequested, m_workspacePanelCtrl,
+            &WorkspacePanelController::openRecentFolder);
+    m_tabs->addSpecialTab(m_startPage, tr("Start Page"));
+}
+
+void MainWindow::closeStartPageAfterFileOpen()
+{
+    if (m_startPage && m_tabs->count() > 1) {
+        const int index = m_tabs->QTabWidget::indexOf(m_startPage);
+        if (index >= 0)
+            onTabCloseRequested(index);
+    }
+}
+
+void MainWindow::setShowStartPageOnStartup(bool enabled)
+{
+    if (m_showStartPageOnStartup != enabled)
+        QSettings().setValue(QStringLiteral("showStartPageOnStartup"), enabled);
+    for (QWidget* widget : QApplication::topLevelWidgets()) {
+        if (auto* window = qobject_cast<MainWindow*>(widget)) {
+            window->m_showStartPageOnStartup = enabled;
+            if (window->m_startPage)
+                window->m_startPage->setShowOnStartup(enabled);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -738,6 +790,11 @@ void MainWindow::maybeShowWhatsNew()
 // new document. It is shown at most once per install.
 void MainWindow::openInitialTab()
 {
+    if (m_welcomeShown && m_showStartPageOnStartup && m_startupMode == StartupMode::Normal) {
+        showStartPage();
+        m_autoStartPage = true;
+        return;
+    }
     if (m_welcomeShown) {
         const int index = m_tabs->addNewTab();
         // Tracked by widget identity (nulls itself if the tab is ever closed
@@ -784,12 +841,12 @@ void MainWindow::openInitialTab()
 }
 
 // ---------------------------------------------------------------------------
-void MainWindow::openFileAsText(const QString& path)
+bool MainWindow::openFileAsText(const QString& path)
 {
     const QFileInfo fileInfo(path);
     if (!fileInfo.isFile()) {
         themedWarning(this, tr("Open Failed"), tr("Cannot find file:\n%1").arg(path));
-        return;
+        return false;
     }
 
     QString content;
@@ -797,7 +854,7 @@ void MainWindow::openFileAsText(const QString& path)
     TextEncoding encoding = TextEncoding::Utf8;
     if (!loadFileText(path, &content, &lineEnding, &encoding)) {
         themedWarning(this, tr("Open Failed"), tr("Cannot read file:\n%1").arg(path));
-        return;
+        return false;
     }
 
     OpenDocumentRef document = findOpenDocument(path);
@@ -811,7 +868,7 @@ void MainWindow::openFileAsText(const QString& path)
         owner = this;
     }
     if (!page)
-        return;
+        return false;
 
     // addNewTab() derives a brand-new tab's mode from the file extension
     // (DocumentModel::modeForPath), and an already-open tab may already be a
@@ -850,6 +907,8 @@ void MainWindow::openFileAsText(const QString& path)
     activateOpenDocument({ owner, page, index });
     owner->syncCurrentTabUi();
     owner->watchFile(path);
+    m_recentFilesMgr->add(path);
+    return true;
 }
 
 // ---------------------------------------------------------------------------

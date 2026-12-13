@@ -30,6 +30,8 @@ public:
 
     bool    restoreSessionOnStartup() const;
     void    setRestoreSessionOnStartup(bool enable);
+    bool    showStartPageOnStartup() const;
+    void    setShowStartPageOnStartup(bool enabled);
 
     bool    closeAppOnLastTabClose() const;
     void    setCloseAppOnLastTabClose(bool enable);
@@ -103,6 +105,7 @@ private slots:
 private:
     QTabWidget*  m_tabWidget = nullptr;
     QCheckBox*   m_restoreSessionCheckbox = nullptr;
+    QCheckBox*   m_showStartPageCheckbox = nullptr;
     QCheckBox*   m_closeAppOnLastTabCloseCheckbox = nullptr;
     QCheckBox*   m_confirmCloseAllTerminalsCheckbox = nullptr;
     QLineEdit*   m_defaultSaveFolderEdit = nullptr;

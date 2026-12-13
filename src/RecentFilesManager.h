@@ -1,7 +1,7 @@
 #pragma once
 
 #include <QObject>
-#include <QStringList>
+#include "RecentHistory.h"
 
 class AlignedMenu;
 
@@ -14,19 +14,15 @@ class RecentFilesManager : public QObject {
 public:
     explicit RecentFilesManager(AlignedMenu* menu, QObject* parent = nullptr);
 
-    QStringList files() const { return m_files; }
-    void setFiles(const QStringList& files);
-
-    // Moves (or inserts) path to the front of the list, trims to the max
-    // size, rebuilds the menu, and registers the path with the Windows
-    // Jump List.
+    QStringList files() const { return m_history->paths(); }
+    void setFiles(const QStringList& paths, const QVariantMap& metadata = {}) {
+        m_history->initialize(paths, metadata);
+        rebuildMenu();
+    }
+    RecentHistory* history() const { return m_history; }
     void add(const QString& path);
-
-    // Renames an existing entry in place (no reordering), used when a tab is
-    // renamed/saved-as before add() is also called with the new path.
-    void rename(const QString& oldPath, const QString& newPath);
-
-    void clear();
+    void clear() { m_history->clear(); }
+    void rename(const QString& oldPath, const QString& newPath) { m_history->rename(oldPath, newPath); }
 
     AlignedMenu* menu() const { return m_menu; }
 
@@ -40,5 +36,5 @@ private:
     void rebuildMenu();
 
     AlignedMenu* m_menu;
-    QStringList  m_files;
+    RecentHistory* m_history;
 };

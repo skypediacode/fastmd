@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include "StartPage.h"
 #include "FontPreferences.h"
 #include "TerminalVisibilityPreferences.h"
 #include "SourceControlPanel.h"
@@ -252,6 +253,7 @@ void MainWindow::showPreferences(std::optional<PreferencesTargets::Id> target)
     PreferencesDialog dlg(this);
     connect(&dlg, &PreferencesDialog::applicationReset, this, &MainWindow::onApplicationReset);
     dlg.setRestoreSessionOnStartup(m_restoreSessionOnStartup);
+    dlg.setShowStartPageOnStartup(m_showStartPageOnStartup);
     dlg.setCloseAppOnLastTabClose(m_closeAppOnLastTabClose);
     dlg.setDefaultSaveFolder(m_defaultSaveFolder);
     dlg.setOpenPdfExternally(m_openPdfExternally);
@@ -283,6 +285,7 @@ void MainWindow::showPreferences(std::optional<PreferencesTargets::Id> target)
         dlg.revealTarget(*target);
     if (dlg.exec() == QDialog::Accepted) {
         m_restoreSessionOnStartup = dlg.restoreSessionOnStartup();
+        setShowStartPageOnStartup(dlg.showStartPageOnStartup());
         m_closeAppOnLastTabClose = dlg.closeAppOnLastTabClose();
         m_defaultSaveFolder = dlg.defaultSaveFolder();
         m_openPdfExternally = dlg.openPdfExternally();
@@ -2136,7 +2139,26 @@ void MainWindow::setEditorMode(bool markdown)
 void MainWindow::syncCurrentTabUi()
 {
     TabPage* pg = m_tabs->currentPage();
+    for (QWidget* indicator : QList<QWidget*>{m_lblPosition, m_lblWords, m_lblMode,
+                                               m_lblLineEnding, m_lblEncoding, m_lblSpell}) {
+        if (indicator)
+            indicator->setVisible(pg != nullptr);
+    }
     if (!pg) {
+        for (QAction* action : m_formatActions) {
+            if (action)
+                action->setEnabled(false);
+        }
+        if (m_lblSelection)
+            m_lblSelection->hide();
+        if (m_actModeToggle) {
+            m_actModeToggle->setText(tr("Start Page"));
+            m_actModeToggle->setEnabled(false);
+        }
+        if (m_tableButton)
+            m_tableButton->setEnabled(false);
+        if (m_titleBar)
+            m_titleBar->syncLayoutToggles();
         if (m_actToolbarReveal)
             m_actToolbarReveal->setEnabled(false);
         if (m_actToolbarCopyPath)
@@ -2499,14 +2521,14 @@ bool MainWindow::isPreviewVisible() const
 void MainWindow::updateWindowTitle()
 {
     TabPage* pg = m_tabs->currentPage();
-    if (!pg) {
+    if (!pg && !m_startPage) {
         setWindowTitle(QStringLiteral("FastMD"));
         if (m_titleBar)
             m_titleBar->setTitleText({});
         return;
     }
-    QString name = pg->model->displayName();
-    if (pg->model->isDirty()) name.prepend(QStringLiteral("* "));
+    QString name = pg ? pg->model->displayName() : tr("Start Page");
+    if (pg && pg->model->isDirty()) name.prepend(QStringLiteral("* "));
 
     QString title = name;
     const QString workspaceRoot = m_workspacePanelCtrl ? m_workspacePanelCtrl->rootPath() : QString();
@@ -2654,6 +2676,10 @@ void MainWindow::onTabCloseRequested(int index)
         cleanupRecoveryFor(pg->model);
     }
 
+    if (m_tabs->widget(index) == m_startPage) {
+        m_startPage = nullptr;
+        m_autoStartPage = false;
+    }
     m_tabs->closeTabAt(index);
     if (m_tabs->count() == 0) {
         if (m_closeAppOnLastTabClose) {
@@ -2858,7 +2884,8 @@ void MainWindow::onWorkspacePathsDeleted(const QStringList& paths)
 void MainWindow::showTabContextMenu(int index, QPoint globalPos)
 {
     TabPage* pg = m_tabs->pageAt(index);
-    if (!pg) return;
+    if (!m_tabs->widget(index))
+        return;
 
     AlignedMenu menu(this);
     menu.setObjectName(QStringLiteral("tabContextMenu"));
@@ -2877,10 +2904,10 @@ void MainWindow::showTabContextMenu(int index, QPoint globalPos)
     connect(actCloseOthers, &QAction::triggered, this, [this, index]() {
         // Capture the target by pointer so the identity check stays correct even
         // as left-side closures shift the target's numeric index downward.
-        TabPage* keepPage = m_tabs->pageAt(index);
+        QWidget* keepPage = m_tabs->widget(index);
         if (!keepPage) return;
         for (int i = m_tabs->count() - 1; i >= 0; --i) {
-            if (m_tabs->pageAt(i) != keepPage)
+            if (m_tabs->widget(i) != keepPage)
                 onTabCloseRequested(i);
         }
     });
@@ -2904,6 +2931,11 @@ void MainWindow::showTabContextMenu(int index, QPoint globalPos)
             onTabCloseRequested(i);
     });
     
+    if (!pg) {
+        menu.exec(globalPos);
+        return;
+    }
+
     menu.addSeparator();
     // ── Rename ──────────────────────────────────────────────────
     QAction* actRename = menu.addAction(tr("Rename..."));

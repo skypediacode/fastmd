@@ -161,6 +161,8 @@ set(SOURCES
     src/DocumentModel.cpp
     src/AppIdentity.cpp
     src/RecoveryManager.cpp
+    src/RecentHistory.cpp
+    src/StartPage.cpp
     src/RecentFilesManager.cpp
     src/RecentFoldersManager.cpp
     src/ShellWarmUp.cpp
@@ -335,6 +337,11 @@ endif()
 option(FASTMD_BUILD_TESTS "Build FastMD focused regression tests" OFF)
 if(FASTMD_BUILD_TESTS)
     find_package(Qt6 REQUIRED COMPONENTS Test)
+    qt_add_executable(StartPageTest tests/StartPageTest.cpp
+        src/StartPage.cpp src/RecentHistory.cpp src/StartupSettings.cpp)
+    target_include_directories(StartPageTest PRIVATE src)
+    target_link_libraries(StartPageTest PRIVATE Qt6::Widgets Qt6::Test)
+
     add_executable(NavigationHistoryTest tests/NavigationHistoryTest.cpp src/NavigationHistory.cpp)
     target_include_directories(NavigationHistoryTest PRIVATE src)
     target_link_libraries(NavigationHistoryTest PRIVATE Qt6::Core)

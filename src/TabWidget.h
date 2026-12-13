@@ -165,6 +165,7 @@ public:
     int  addNewTab(const QString& filePath = {}, bool activate = true,
                    const RestoredTabSettings* restoredSettings = nullptr,
                    const GitDiffSpec* diffSpec = nullptr);
+    int addSpecialTab(QWidget* widget, const QString& title);
     void closeTabAt(int index);
     TabPage* takeTabPage(int index);
     int insertTabPage(TabPage* page, int index, bool activate = true);
@@ -232,7 +233,7 @@ private slots:
 
 private:
     class CloseTabButton;
-    QWidget* makeCloseButton(TabPage* page);
+    QWidget* makeCloseButton(QWidget* widget);
     QTimer*  ensureSplitterPersistTimer();
     void     persistCachedSplitterState();
 

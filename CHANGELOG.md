@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- Added a Start Page with recent files, recent folders, pinned items, and a startup preference.
+
 ### Changed
 - Large documents open, save and refresh the Preview faster, and the word count updates with much less delay after typing.
 

@@ -673,6 +673,13 @@ fastmd "C:\My Notes\read me.md" --output "C:\Exports\read me.pdf" --force
 
 File ▸ **Preferences…** (`Ctrl+,`)
 
+After the one-time Welcome, FastMD opens the **Start Page** when there is no
+session or file to open. Use **View ▸ Start Page** to return to it any time.
+Open a recent file to resume editing, or open a recent folder to switch
+workspaces. Right-click an entry to pin or remove it. Each **Clear** button
+keeps pinned entries in its list. Change **Show Start Page on startup** on
+the page or in **Preferences ▸ General ▸ Startup**.
+
 - Theme (Light / Dark / System) — also View ▸ Theme.
 - Default editor font size, and whether the current line is highlighted.
 - Whether a single line break renders as a line break.

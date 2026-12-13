@@ -536,11 +536,11 @@ void MainWindow::registerCommands()
     addCustom(tr("File"), tr("Close Other Tabs"), [this]() {
         if (!m_tabs)
             return;
-        TabPage* keepPage = m_tabs->currentPage();
+        QWidget* keepPage = m_tabs->currentWidget();
         if (!keepPage)
             return;
         for (int i = m_tabs->count() - 1; i >= 0; --i) {
-            if (m_tabs->pageAt(i) != keepPage)
+            if (m_tabs->widget(i) != keepPage)
                 onTabCloseRequested(i);
         }
     }, [this]() { return m_tabs && m_tabs->count() > 1; });
@@ -570,7 +570,7 @@ void MainWindow::registerCommands()
         if (m_recentFilesMgr)
             m_recentFilesMgr->clear();
     }, [this]() {
-        return m_recentFilesMgr && !m_recentFilesMgr->files().isEmpty();
+        return m_recentFilesMgr && m_recentFilesMgr->history()->hasUnpinned();
     });
 
     addCustom(tr("File"), tr("Clear Recent Folders"), [this]() {
@@ -578,7 +578,7 @@ void MainWindow::registerCommands()
             m_workspacePanelCtrl->recentFoldersManager()->clear();
     }, [this]() {
         return m_workspacePanelCtrl
-            && !m_workspacePanelCtrl->recentFoldersManager()->folders().isEmpty();
+            && m_workspacePanelCtrl->recentFoldersManager()->history()->hasUnpinned();
     });
 
     addCustom(tr("Insert"), tr("Mermaid Diagram"), [this]() {
