@@ -6,9 +6,11 @@
 class QAction;
 class QBoxLayout;
 class QCheckBox;
+class QGridLayout;
 class QHBoxLayout;
 class QLabel;
 class QScrollArea;
+class QToolButton;
 class QVBoxLayout;
 class RecentHistory;
 
@@ -23,6 +25,7 @@ struct StartPageActions {
     QAction* newFile = nullptr;
     QAction* openFile = nullptr;
     QAction* openFolder = nullptr;
+    QAction* importMarkdown = nullptr;
 };
 
 // The Start Page is a document-area surface: it paints the same bordered
@@ -60,6 +63,8 @@ private:
     struct Section {
         QVBoxLayout* column;
         QHBoxLayout* heading;
+        QLabel* title;
+        QToolButton* clear;
         QLabel* empty;
         StartPageDetail::RecentList* list;
     };
@@ -67,18 +72,22 @@ private:
     int px(int value) const;
     void applyZoom();
     void updateLayout();
+    void layoutActions(int width);
+    void wrapStartupText(int width);
+    void wrapHeadings(int width);
 
     QScrollArea* m_scroll;
     QVBoxLayout* m_outer;
     QWidget* m_content;
     QVBoxLayout* m_contentLayout;
     QWidget* m_actions;
-    QBoxLayout* m_actionsLayout;
+    QGridLayout* m_actionsLayout;
     QBoxLayout* m_sections;
     QHBoxLayout* m_startupRow;
     QCheckBox* m_startup;
     QList<StartPageDetail::QuickActionButton*> m_buttons;
     QList<Section> m_sectionParts;
+    int m_actionColumns = 0;
     int m_zoom = DefaultZoom;
     double m_scale = 1.0;
     int m_wheelRemainder = 0;

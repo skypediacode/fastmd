@@ -206,13 +206,15 @@ pill already define rows; ruled rows read as a legacy data table.
   change geometry. Text buttons inside content (the Start Page's Clear) are
   12px `TextSecondary` with a `RowHover` fill on hover.
 - **Quick actions in a content page** (the Start Page's New File / Open File /
-  Open Folder) are painted buttons that only trigger the existing `QAction`s and
-  mirror their enabled state and primary shortcut. 36px tall, `ButtonRadius`,
-  1px `Border` outline, outlined Material glyph, 13px label, the shortcut
-  right-aligned in 12px `TextSecondary`, equal widths. At most one gets the
-  accent treatment (soft `Accent` tint, accent glyph). Their icon and label sit
-  on the same columns as the row icons and names below them. They take focus
-  from Tab only, so the `Accent` focus border never lingers after a click.
+  Open Folder / Import as Markdown) are painted buttons that only trigger the
+  existing `QAction`s and mirror their enabled state and primary shortcut. They
+  have equal size and together span the content width, edge to edge with the row
+  highlights below. Each is two centred lines: an outlined Material glyph with a
+  13px semibold label, then the shortcut in 12px `TextSecondary`. An action
+  without a shortcut keeps the empty line so labels stay aligned across a row.
+  About 64px tall, `ButtonRadius`, 1px `Border` outline; at most one gets the
+  accent treatment (soft `Accent` tint, accent glyph). They take focus from Tab
+  only, so the `Accent` focus border never lingers after a click.
 - **Lists and trees.** Hover is `RowHover`. Selection is a soft `RowSelected`
   accent tint, and the text keeps its normal colour. An unfocused selection uses
   `RowSelectedInactive`. Never use white-on-blue rows.
@@ -274,7 +276,14 @@ revisits them; do not copy the inverted style into lists.
 - Prefer one breakpoint and a fluid layout on either side of it. The Start Page
   uses two columns from 760px of viewport, stacked below that, with side
   margins that shrink before rows do.
-- Elide rather than wrap. Names are elided at the end and paths in the middle,
+- An action grid uses as many columns as its widest item's measured width
+  allows, dropping from four to two to one so no item is ever orphaned. Measuring
+  the content covers zoom without more breakpoints.
+- Fixed captions (action labels, headings, checkbox text) wrap rather than clip
+  when a zoomed page is very narrow. Inside a fixed-height scrolled page, insert
+  the line breaks yourself: a word-wrapping `QLabel` makes the layout misjudge
+  the page height.
+- Elide data rather than wrap it. Names are elided at the end and paths in the middle,
   and the full text goes in a tooltip.
 - A content page that grows taller than its card scrolls; give its content a
   fixed vertical size policy so layouts never squeeze one column's rows and

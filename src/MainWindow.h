@@ -818,6 +818,7 @@ private:
     QAction*      m_actNewTab = nullptr;
     QAction*      m_actOpenFile = nullptr;
     QAction*      m_actOpenFolder = nullptr;
+    QAction*      m_actImportMarkdown = nullptr;
     QAction*      m_actZoomIn = nullptr;
     QAction*      m_actZoomOut = nullptr;
     QAction*      m_actResetZoom = nullptr;

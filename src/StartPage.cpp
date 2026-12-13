@@ -11,6 +11,7 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
+#include <QGridLayout>
 #include <QHelpEvent>
 #include <QKeyEvent>
 #include <QLabel>
@@ -46,7 +47,11 @@ constexpr int kTimeMinRowWidth = 380;
 constexpr int kTwoColumnWidth = 760;
 constexpr int kMaxContentWidth = 1050;
 constexpr int kRowHeight = 48;
-constexpr int kActionHeight = 36;
+constexpr int kActionHeight = 64;
+constexpr int kActionPadX = 16;
+constexpr int kActionPadY = 11;
+constexpr int kActionIconGap = 8;
+constexpr int kActionLineGap = 4;
 
 // Every Start Page dimension above is a 100% value; zoom multiplies them all,
 // so text, icons, rows and spacing keep their proportions at any level.
@@ -106,6 +111,23 @@ QFont secondaryFont(const QFont& base)
     else
         font.setPointSizeF(qMax(5.0, base.pointSizeF() * 12.0 / 13.0));
     return font;
+}
+
+// Greedy word wrap; a single word wider than the line is left whole.
+QString wrapWords(const QString& text, const QFontMetrics& metrics, int width)
+{
+    QString result;
+    QString line;
+    for (const QString& word : text.split(QLatin1Char(' '))) {
+        const QString longer = line.isEmpty() ? word : line + QLatin1Char(' ') + word;
+        if (!line.isEmpty() && metrics.horizontalAdvance(longer) > width) {
+            result += line + QLatin1Char('\n');
+            line = word;
+        } else {
+            line = longer;
+        }
+    }
+    return result + line;
 }
 
 QRect pinRect(const QRect& row, double scale)
@@ -390,10 +412,10 @@ private:
     RecentRow* m_row;
 };
 
-// A Start Page quick action: icon, label and the action's shortcut in one
-// painted button. Painted rather than styled because the shortcut needs its own
-// colour and right alignment, and because the global QToolButton QSS would
-// impose toolbar metrics. The button only triggers an existing QAction.
+// A Start Page quick action: icon and label centred together, the action's
+// shortcut under them. Painted rather than styled because the two lines need
+// their own colours and the global QToolButton QSS would impose toolbar
+// metrics. The button only triggers an existing QAction.
 class QuickActionButton final : public QAbstractButton {
 public:
     QuickActionButton(QAction* action, const QString& label, QChar glyph, bool accent, QWidget* parent)
@@ -407,7 +429,8 @@ public:
         // appears for keyboard navigation.
         setFocusPolicy(Qt::TabFocus);
         setAccessibleName(label);
-        setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        // The grid shares the width equally, whatever each label measures.
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         connect(this, &QAbstractButton::clicked, action, &QAction::trigger);
         connect(action, &QAction::changed, this, &QuickActionButton::syncAction);
         syncAction();
@@ -416,21 +439,29 @@ public:
     void setScale(double scale)
     {
         m_scale = scale;
-        updateGeometry();
         update();
     }
 
+    // Width that keeps the icon, label and shortcut each on one line.
     int naturalWidth() const
     {
-        // Fractional advances, rounded up, so the label never elides at the
+        // Fractional advances, rounded up, so the label never wraps at the
         // width the button asked for.
-        qreal width = textLeft() + QFontMetricsF(labelFont()).horizontalAdvance(text()) + px(14);
-        if (!m_shortcut.isEmpty())
-            width += px(24) + QFontMetricsF(shortcutFont()).horizontalAdvance(m_shortcut);
-        return qMax(qCeil(width), px(150));
+        const qreal label = px(kIconSize) + px(kActionIconGap)
+            + QFontMetricsF(labelFont()).horizontalAdvance(text());
+        const qreal shortcut = QFontMetricsF(shortcutFont()).horizontalAdvance(m_shortcut);
+        return qCeil(qMax(label, shortcut)) + 2 * px(kActionPadX);
     }
 
-    QSize sizeHint() const override { return {naturalWidth(), px(kActionHeight)}; }
+    // Height needed at the given width, counting a wrapped label.
+    int heightFor(int width) const
+    {
+        const int content = labelSize(width).height() + px(kActionLineGap)
+            + QFontMetrics(shortcutFont()).height();
+        return qMax(px(kActionHeight), content + 2 * px(kActionPadY));
+    }
+
+    QSize sizeHint() const override { return {naturalWidth(), heightFor(naturalWidth())}; }
     QSize minimumSizeHint() const override { return {px(kActionHeight), px(kActionHeight)}; }
 
 protected:
@@ -440,7 +471,6 @@ protected:
         const bool enabled = isEnabled();
         const bool hovered = enabled && underMouse();
         const bool pressed = enabled && isDown();
-        const bool focused = hasFocus();
         QColor accent = ThemePalette::color(ThemePalette::Accent, dark);
 
         QColor fill = Qt::transparent;
@@ -455,7 +485,7 @@ protected:
         } else if (hovered) {
             fill = ThemePalette::color(ThemePalette::RowHover, dark);
         }
-        if (focused)
+        if (hasFocus())
             border = accent;
 
         QPainter painter(this);
@@ -464,29 +494,29 @@ protected:
         const QColor textColor = ThemePalette::color(enabled ? ThemePalette::Text : ThemePalette::Disabled, dark);
         const QColor secondary = ThemePalette::color(enabled ? ThemePalette::TextSecondary
                                                              : ThemePalette::Disabled, dark);
+        const QSize label = labelSize(width());
+        const QFont shortcutFace = shortcutFont();
+        const int shortcutHeight = QFontMetrics(shortcutFace).height();
         const int iconSize = px(kIconSize);
-        const QRect iconBox(px(kIconLeft) - ThemeCard::RowInset, (height() - iconSize) / 2, iconSize, iconSize);
-        // Outlined glyphs keep the three actions one family and visually lighter
-        // than the filled document and folder icons of the rows below.
+        const int gap = px(kActionIconGap);
+        // The shortcut line is reserved even without a shortcut, so icons and
+        // labels line up across the whole row.
+        const int top = (height() - label.height() - px(kActionLineGap) - shortcutHeight + 1) / 2;
+        const int left = qMax(0, (width() - iconSize - gap - label.width()) / 2);
+        const QRect iconBox(left, top + (label.height() - iconSize) / 2, iconSize, iconSize);
         IconHelper::materialIconOutlined(m_glyph, !enabled ? secondary : m_accent ? accent : secondary)
             .paint(&painter, iconBox);
 
-        const QFont labelFace = labelFont();
-        const QFontMetrics labelMetrics(labelFace);
-        QRect labelBox(textLeft(), 0, width() - textLeft() - px(14), height());
-        if (!m_shortcut.isEmpty() && naturalWidth() <= width()) {
-            const QFont shortcutFace = shortcutFont();
-            const int shortcutWidth = QFontMetrics(shortcutFace).horizontalAdvance(m_shortcut);
+        painter.setFont(labelFont());
+        painter.setPen(textColor);
+        painter.drawText(QRect(left + iconSize + gap, top, label.width(), label.height()),
+                         Qt::AlignCenter | Qt::TextWordWrap, text());
+        if (!m_shortcut.isEmpty()) {
             painter.setFont(shortcutFace);
             painter.setPen(secondary);
-            painter.drawText(QRect(labelBox.right() - shortcutWidth + 1, 0, shortcutWidth, height()),
-                             Qt::AlignRight | Qt::AlignVCenter, m_shortcut);
-            labelBox.setRight(labelBox.right() - shortcutWidth - px(24));
+            painter.drawText(QRect(0, top + label.height() + px(kActionLineGap), width(), shortcutHeight),
+                             Qt::AlignCenter, m_shortcut);
         }
-        painter.setFont(labelFace);
-        painter.setPen(textColor);
-        painter.drawText(labelBox, Qt::AlignLeft | Qt::AlignVCenter,
-                         labelMetrics.elidedText(text(), Qt::ElideRight, labelBox.width()));
     }
 
     void keyPressEvent(QKeyEvent* event) override
@@ -507,15 +537,25 @@ protected:
 
 private:
     int px(int value) const { return scaled(value, m_scale); }
-    // The icon and label sit where the row icons and names below them do.
-    int textLeft() const { return px(kTextLeft) - ThemeCard::RowInset; }
+
+    // The label's box at the given button width: one line when it fits,
+    // otherwise wrapped at word boundaries.
+    QSize labelSize(int width) const
+    {
+        const QFontMetricsF metrics(labelFont());
+        const int room = qMax(1, width - 2 * px(8) - px(kIconSize) - px(kActionIconGap));
+        const int natural = qCeil(metrics.horizontalAdvance(text()));
+        if (natural <= room)
+            return {natural, qCeil(metrics.height())};
+        return metrics.boundingRect(QRectF(0, 0, room, 10000), Qt::TextWordWrap, text()).size().toSize();
+    }
 
     QFont labelFont() const
     {
         QFont face = font();
         face.setFamily(QStringLiteral("Segoe UI"));
         face.setPixelSize(px(13));
-        face.setWeight(QFont::Normal);
+        face.setWeight(QFont::DemiBold);
         return face;
     }
 
@@ -523,6 +563,7 @@ private:
     {
         QFont face = labelFont();
         face.setPixelSize(px(12));
+        face.setWeight(QFont::Normal);
         return face;
     }
 
@@ -587,21 +628,20 @@ StartPageWidget::StartPageWidget(RecentHistory* files, RecentHistory* folders,
     // Quick actions come first in reading and Tab order. Their boxes start at
     // RowInset, where the row highlights below start.
     m_actions = new QWidget(m_content);
-    m_actionsLayout = new QBoxLayout(QBoxLayout::LeftToRight, m_actions);
+    m_actionsLayout = new QGridLayout(m_actions);
     m_actionsLayout->setContentsMargins(ThemeCard::RowInset, 0, ThemeCard::RowInset, 0);
     const struct { QAction* action; QString label; QChar glyph; bool accent; } quick[] = {
         {actions.newFile, tr("New File"), QChar(0xe89c), true},
         {actions.openFile, tr("Open File"), QChar(0xeaf3), false},
         {actions.openFolder, tr("Open Folder"), QChar(0xe2c8), false},
+        {actions.importMarkdown, tr("Import as Markdown"), QChar(0xe168), false},
     };
     for (const auto& entry : quick) {
         if (!entry.action)
             continue;
         auto* button = new QuickActionButton(entry.action, entry.label, entry.glyph, entry.accent, m_actions);
-        m_actionsLayout->addWidget(button);
         m_buttons.append(button);
     }
-    m_actionsLayout->addStretch();
     m_actions->setVisible(!m_buttons.isEmpty());
     m_contentLayout->addWidget(m_actions);
 
@@ -618,6 +658,8 @@ StartPageWidget::StartPageWidget(RecentHistory* files, RecentHistory* folders,
         const QString title = isFolder ? tr("Recent Folders") : tr("Recent Files");
         auto* label = new QLabel(title, section);
         label->setObjectName(QStringLiteral("startPageHeading"));
+        // The displayed text may be wrapped; this keeps the unbroken title.
+        label->setAccessibleName(title);
         heading->addWidget(label, 1, Qt::AlignVCenter);
         auto* clear = new QToolButton(section);
         clear->setObjectName(QStringLiteral("startPageClear"));
@@ -652,7 +694,7 @@ StartPageWidget::StartPageWidget(RecentHistory* files, RecentHistory* folders,
         connect(history, &RecentHistory::changed, section, refresh);
         refresh();
         m_sections->addWidget(section, 1);
-        m_sectionParts.append({column, heading, empty, list});
+        m_sectionParts.append({column, heading, label, clear, empty, list});
     };
     addSection(files, false);
     addSection(folders, true);
@@ -717,7 +759,7 @@ void StartPageWidget::applyZoom()
         setStyleSheet(sheet);
 
     m_contentLayout->setSpacing(px(28));
-    m_actionsLayout->setSpacing(px(8));
+    m_actionsLayout->setSpacing(px(10));
     for (QuickActionButton* button : std::as_const(m_buttons))
         button->setScale(m_scale);
     for (const Section& part : std::as_const(m_sectionParts)) {
@@ -787,17 +829,67 @@ void StartPageWidget::updateLayout()
     const int contentWidth = qBound(0, available - 2 * side, px(kMaxContentWidth));
     m_content->setFixedWidth(contentWidth);
 
-    // Equal-width buttons in one row while they fit, otherwise a column of
-    // full-width buttons.
+    layoutActions(contentWidth - 2 * ThemeCard::RowInset);
+    wrapStartupText(contentWidth - px(kIconLeft));
+    wrapHeadings(contentWidth);
+}
+
+void StartPageWidget::layoutActions(int width)
+{
     if (m_buttons.isEmpty())
         return;
-    int buttonWidth = 0;
+    int natural = 0;
     for (QuickActionButton* button : std::as_const(m_buttons))
-        buttonWidth = qMax(buttonWidth, button->naturalWidth());
-    const int column = qMax(0, contentWidth - 2 * ThemeCard::RowInset);
+        natural = qMax(natural, button->naturalWidth());
+    const int spacing = m_actionsLayout->horizontalSpacing();
     const int count = int(m_buttons.size());
-    const bool inRow = count * buttonWidth + (count - 1) * m_actionsLayout->spacing() <= column;
-    m_actionsLayout->setDirection(inRow ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+    // All in one row, else two per row, else one: never a lone fourth button.
+    int columns = count;
+    while (columns > 1 && columns * natural + (columns - 1) * spacing > width)
+        columns = columns > 2 ? 2 : 1;
+
+    if (columns != m_actionColumns) {
+        for (QuickActionButton* button : std::as_const(m_buttons))
+            m_actionsLayout->removeWidget(button);
+        for (int column = 0; column < count; ++column)
+            m_actionsLayout->setColumnStretch(column, column < columns ? 1 : 0);
+        for (int i = 0; i < count; ++i)
+            m_actionsLayout->addWidget(m_buttons.at(i), i / columns, i % columns);
+        m_actionColumns = columns;
+    }
+
+    const int cell = (width - (columns - 1) * spacing) / columns;
+    int height = 0;
     for (QuickActionButton* button : std::as_const(m_buttons))
-        button->setFixedSize(inRow ? buttonWidth : column, px(kActionHeight));
+        height = qMax(height, button->heightFor(cell));
+    for (QuickActionButton* button : std::as_const(m_buttons))
+        button->setFixedHeight(height);
+}
+
+// A check box cannot wrap by itself, and a word-wrapping QLabel would make the
+// fixed-height content misjudge its height, so both get explicit line breaks.
+void StartPageWidget::wrapStartupText(int width)
+{
+    const QString text = tr("Show Start Page on startup");
+    m_startup->ensurePolished();
+    m_startup->setText(text);
+    const QFontMetrics metrics = m_startup->fontMetrics();
+    const int indicator = m_startup->sizeHint().width() - metrics.horizontalAdvance(text);
+    m_startup->setText(wrapWords(text, metrics, width - indicator));
+}
+
+// Side by side, the columns always have room. Stacked in a narrow, zoomed page
+// a title wraps rather than pushing its Clear button off the card.
+void StartPageWidget::wrapHeadings(int width)
+{
+    const bool stacked = m_sections->direction() == QBoxLayout::TopToBottom;
+    for (const Section& part : std::as_const(m_sectionParts)) {
+        part.title->ensurePolished();
+        part.clear->ensurePolished();
+        const QMargins margins = part.heading->contentsMargins();
+        const int room = width - margins.left() - margins.right() - part.heading->spacing()
+            - part.clear->sizeHint().width();
+        const QString text = part.title->accessibleName();
+        part.title->setText(stacked ? wrapWords(text, part.title->fontMetrics(), room) : text);
+    }
 }

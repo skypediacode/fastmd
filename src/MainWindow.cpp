@@ -1414,7 +1414,7 @@ void MainWindow::createMenus()
                                  this, &MainWindow::reopenClosedTab);
     m_actReopenClosedTab->setEnabled(false);
     file->addSeparator();
-    mkAct(file, tr("Import as &Markdown…"), {}, this, &MainWindow::importAsMarkdown);
+    m_actImportMarkdown = mkAct(file, tr("Import as &Markdown…"), {}, this, &MainWindow::importAsMarkdown);
     m_actPreviewBrowser = mkAct(file, tr("Preview in Browser"),
                                 CommandShortcutRegistry::defaultShortcut(CommandId::FilePreviewBrowser),
                                 this, &MainWindow::doPreviewBrowser);

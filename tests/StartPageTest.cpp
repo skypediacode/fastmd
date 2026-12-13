@@ -1,6 +1,7 @@
 #include "RecentHistory.h"
 #include "StartPage.h"
 #include "StartupSettings.h"
+#include "ThemePalette.h"
 
 #include <QAbstractButton>
 #include <QAction>
@@ -15,6 +16,15 @@
 
 class StartPageTest : public QObject {
     Q_OBJECT
+
+    static QList<QAbstractButton*> quickActions(const QWidget& page)
+    {
+        QList<QAbstractButton*> buttons;
+        for (auto* button : page.findChildren<QAbstractButton*>())
+            if (button->objectName() == QStringLiteral("startPageAction"))
+                buttons.append(button);
+        return buttons;
+    }
 
 private slots:
     void migratesAndPersistsHistory()
@@ -111,39 +121,111 @@ private slots:
         newFile.setShortcut(QKeySequence(Qt::CTRL | Qt::Key_N));
         QAction openFile(QStringLiteral("&Open..."));
         QAction openFolder(QStringLiteral("Open &Folder..."));
-        StartPageWidget page(&files, &folders, {&newFile, &openFile, &openFolder});
-        page.resize(1050, 650);
+        QAction importMarkdown(QStringLiteral("Import as &Markdown..."));
+        StartPageWidget page(&files, &folders, {&newFile, &openFile, &openFolder, &importMarkdown});
+        page.resize(1100, 650);
         page.show();
 
-        QList<QAbstractButton*> buttons;
-        for (auto* button : page.findChildren<QAbstractButton*>())
-            if (button->objectName() == QStringLiteral("startPageAction"))
-                buttons.append(button);
-        QCOMPARE(buttons.size(), 3);
-        QCOMPARE(buttons.at(0)->accessibleName(), QStringLiteral("New File"));
+        const auto buttons = quickActions(page);
+        QCOMPARE(buttons.size(), 4);
+        const QStringList names{QStringLiteral("New File"), QStringLiteral("Open File"),
+                                QStringLiteral("Open Folder"), QStringLiteral("Import as Markdown")};
+        for (int i = 0; i < 4; ++i)
+            QCOMPARE(buttons.at(i)->accessibleName(), names.at(i));
         QCOMPARE(buttons.at(0)->accessibleDescription(),
                  QKeySequence(Qt::CTRL | Qt::Key_N).toString(QKeySequence::NativeText));
-        // One row, equal widths, aligned above the lists.
-        QTRY_COMPARE(buttons.at(0)->y(), buttons.at(2)->y());
-        QCOMPARE(buttons.at(0)->width(), buttons.at(2)->width());
-        auto* firstList = page.findChildren<QListWidget*>().constFirst();
-        QVERIFY(buttons.at(0)->mapTo(&page, QPoint()).y() < firstList->mapTo(&page, QPoint()).y());
+        QVERIFY(buttons.at(3)->accessibleDescription().isEmpty());
 
         QSignalSpy newSpy(&newFile, &QAction::triggered);
+        QSignalSpy openSpy(&openFile, &QAction::triggered);
         QSignalSpy folderSpy(&openFolder, &QAction::triggered);
+        QSignalSpy importSpy(&importMarkdown, &QAction::triggered);
         buttons.at(0)->click();
+        buttons.at(1)->click();
         QTest::keyClick(buttons.at(2), Qt::Key_Return);
+        QTest::keyClick(buttons.at(3), Qt::Key_Space);
         QCOMPARE(newSpy.size(), 1);
+        QCOMPARE(openSpy.size(), 1);
         QCOMPARE(folderSpy.size(), 1);
-        openFile.setEnabled(false);
-        QVERIFY(!buttons.at(1)->isEnabled());
-        openFile.setEnabled(true);
-        QVERIFY(buttons.at(1)->isEnabled());
+        QCOMPARE(importSpy.size(), 1);
+        importMarkdown.setEnabled(false);
+        QVERIFY(!buttons.at(3)->isEnabled());
+        importMarkdown.setEnabled(true);
+        QVERIFY(buttons.at(3)->isEnabled());
+    }
 
-        // Narrow: the buttons stack rather than overflow.
-        page.resize(420, 650);
-        QTRY_VERIFY(buttons.at(0)->y() < buttons.at(1)->y());
-        QVERIFY(buttons.at(0)->mapTo(&page, QPoint()).x() + buttons.at(0)->width() <= page.width());
+    void quickActionsLayOutInFourTwoOrOneColumn()
+    {
+        RecentHistory files(12);
+        RecentHistory folders(12);
+        files.initialize({QStringLiteral("C:/missing/notes.md")}, {});
+        folders.initialize({QStringLiteral("C:/missing/folder")}, {});
+        QAction newFile, openFile, openFolder, importMarkdown;
+        newFile.setShortcut(QKeySequence(Qt::CTRL | Qt::Key_N));
+        StartPageWidget page(&files, &folders, {&newFile, &openFile, &openFolder, &importMarkdown});
+        page.resize(1100, 650);
+        page.show();
+        const auto buttons = quickActions(page);
+        auto* list = page.findChildren<QListWidget*>().constFirst();
+        auto* scroll = page.findChild<QScrollArea*>();
+
+        // Number of buttons sharing the first row.
+        const auto columns = [&] {
+            int count = 0;
+            for (auto* button : buttons)
+                count += button->y() == buttons.at(0)->y();
+            return count;
+        };
+        const auto equalAndAligned = [&] {
+            for (auto* button : buttons) {
+                if (qAbs(button->width() - buttons.at(0)->width()) > 1
+                    || button->height() != buttons.at(0)->height())
+                    return false;
+            }
+            const auto* last = buttons.at(columns() - 1);
+            const int left = buttons.at(0)->mapTo(&page, QPoint()).x() - list->mapTo(&page, QPoint()).x();
+            const int right = last->mapTo(&page, QPoint(last->width(), 0)).x();
+            const bool stacked = scroll->viewport()->width() < 760;
+            const auto lists = page.findChildren<QListWidget*>();
+            const auto* edge = stacked ? list : lists.at(1);
+            return left == ThemeCard::RowInset
+                && right == edge->mapTo(&page, QPoint(edge->width(), 0)).x() - ThemeCard::RowInset;
+        };
+
+        QTRY_COMPARE(columns(), 4);
+        QTRY_VERIFY(equalAndAligned());
+        page.resize(600, 650);
+        QTRY_COMPARE(columns(), 2);
+        QTRY_VERIFY(equalAndAligned());
+        QCOMPARE(buttons.at(2)->x(), buttons.at(0)->x());
+        QCOMPARE(buttons.at(3)->y(), buttons.at(2)->y());
+        page.resize(320, 650);
+        QTRY_COMPARE(columns(), 1);
+        QTRY_VERIFY(equalAndAligned());
+        const int singleLine = buttons.at(0)->height();
+
+        // Zoom moves the breakpoints: the same width holds fewer columns.
+        page.resize(1100, 650);
+        page.setZoomPercent(200);
+        QTRY_COMPARE(columns(), 2);
+        page.setZoomPercent(50);
+        QTRY_COMPARE(columns(), 4);
+
+        // Narrowest window at the largest zoom: labels wrap, nothing overflows.
+        page.setZoomPercent(200);
+        page.resize(320, 650);
+        QTRY_COMPARE(columns(), 1);
+        QTRY_VERIFY(buttons.at(0)->height() > 2 * singleLine);
+        QTRY_VERIFY(equalAndAligned());
+        QVERIFY(scroll->widget()->width() <= scroll->viewport()->width());
+        auto* startup = page.findChild<QCheckBox*>();
+        QVERIFY(startup->text().contains(QLatin1Char('\n')));
+        QVERIFY(startup->mapTo(&page, QPoint(startup->width(), 0)).x() <= page.width());
+        for (auto* clear : page.findChildren<QToolButton*>())
+            QTRY_VERIFY(clear->mapTo(&page, QPoint(clear->width(), 0)).x() <= page.width());
+        page.setZoomPercent(100);
+        page.resize(1100, 650);
+        QTRY_VERIFY(!startup->text().contains(QLatin1Char('\n')));
     }
 
     void zoomScalesPageAndWheelZooms()
