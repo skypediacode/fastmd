@@ -32,6 +32,7 @@ public:
     // Commands the page hands back to Qt because the WebView2 child owns the
     // keyboard while it has focus.
     enum class Command {
+        ImportMarkdown,
         ToggleTerminal,
         CommandPalette,
         ReadingMode,

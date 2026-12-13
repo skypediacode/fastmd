@@ -53,6 +53,15 @@ int main(int argc, char* argv[])
             searchShortcutsOk = false;
         }
     };
+    require(CommandShortcutRegistry::defaultShortcut(CommandId::FileImportMarkdown) == QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I), "Import is Ctrl+Shift+I");
+    require(CommandShortcutRegistry::defaultShortcut(CommandId::InsertImage) == QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_I), "Image is Ctrl+Alt+I");
+    require(CommandShortcutRegistry::defaultShortcut(CommandId::FormatItalic) == QKeySequence(Qt::CTRL | Qt::Key_I), "Italic remains Ctrl+I");
+    for (const auto id : {CommandId::FileImportMarkdown, CommandId::InsertImage}) {
+        const auto chord = CommandShortcutRegistry::defaultShortcut(id);
+        for (const auto& def : defs)
+            if (def.commandId != id)
+                require(!CommandShortcutRegistry::defaultShortcuts(def.commandId).contains(chord), "Shortcut is unique");
+    }
     require(CommandShortcutRegistry::defaultShortcut(CommandId::EditFindInFiles)
                 == QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F), "Find in Files is Ctrl+Shift+F");
     require(CommandShortcutRegistry::defaultShortcut(CommandId::EditReplaceInFiles)

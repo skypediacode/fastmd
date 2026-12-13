@@ -21,6 +21,7 @@ enum class CommandId {
     FileNewWindow,
     FileOpen,
     FileOpenFolder,
+    FileImportMarkdown,
     FileSave,
     FileSaveAs,
     FileSaveAll,

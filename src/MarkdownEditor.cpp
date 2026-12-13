@@ -1391,6 +1391,24 @@ void MarkdownEditor::pasteAsPlainText()
     QPlainTextEdit::insertFromMimeData(&plain);
 }
 
+bool MarkdownEditor::event(QEvent* event)
+{
+    // Windows synthesizes Ctrl+Alt for AltGr. Let the keyboard layout
+    // produce its character instead of activating Insert Markdown Image.
+    if (event->type() == QEvent::ShortcutOverride) {
+        auto* key = static_cast<QKeyEvent*>(event);
+        const auto modifiers = key->modifiers() & (Qt::ControlModifier | Qt::AltModifier
+                                                    | Qt::ShiftModifier | Qt::MetaModifier);
+        if (key->key() == Qt::Key_I
+            && modifiers == (Qt::ControlModifier | Qt::AltModifier)
+            && (::GetKeyState(VK_RMENU) & 0x8000)) {
+            event->accept();
+            return true;
+        }
+    }
+    return QPlainTextEdit::event(event);
+}
+
 void MarkdownEditor::keyPressEvent(QKeyEvent* event)
 {
     static bool firstKeyEventHandled = false;

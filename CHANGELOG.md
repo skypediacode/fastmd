@@ -6,6 +6,7 @@
 - Added a Start Page with recent files, recent folders, pinned items, and a startup preference.
 
 ### Changed
+- Import as Markdown now uses Ctrl+Shift+I; Insert Markdown Image moves to Ctrl+Alt+I.
 - Large documents open, save and refresh the Preview faster, and the word count updates with much less delay after typing.
 
 ## [3.8.0] - 2026-12-11

@@ -193,6 +193,9 @@ void ShortcutsDialog::populateShortcuts()
     if (auto* act = findAction(QStringLiteral("Open &Folder"))) {
         addShortcutRow(m_tree, fileCat, cleanText(act->text()), act->shortcut());
     }
+    if (auto* act = findAction(QStringLiteral("Import as &Markdown"))) {
+        addShortcutRow(m_tree, fileCat, cleanText(act->text()), act->shortcut());
+    }
     if (auto* act = findAction(QStringLiteral("&Save"))) {
         addShortcutRow(m_tree, fileCat, cleanText(act->text()), act->shortcut());
     }
@@ -394,7 +397,7 @@ void ShortcutsDialog::populateShortcuts()
         else if (text == tr("Insert Reference Link")) addShortcutRow(
             m_tree, editorCat, tr("Insert Numbered Reference Link"), act->shortcut());
         else if (text == tr("Link")) addShortcutRow(m_tree, editorCat, text, act->shortcut());
-        else if (text == tr("Image")) addShortcutRow(m_tree, editorCat, text, act->shortcut());
+        else if (text == tr("Image") || text == tr("Insert Markdown Image")) addShortcutRow(m_tree, editorCat, text, act->shortcut());
         // cleanText() above removes Qt mnemonic markers, so compare against the
         // full visible Date & Time submenu labels. These no longer carry a
         // shortcut -- F5/Shift+F5 became the canonical Refresh binding

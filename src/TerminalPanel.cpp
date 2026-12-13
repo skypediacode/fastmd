@@ -513,6 +513,7 @@ void TerminalPanel::buildUi()
     });
     connect(m_view, &TerminalView::commandRequested, this, [this](TerminalView::Command command) {
         switch (command) {
+        case TerminalView::Command::ImportMarkdown: emit importMarkdownRequested(); break;
         case TerminalView::Command::ToggleTerminal:  emit toggleRequested(); break;
         case TerminalView::Command::CommandPalette:  emit commandPaletteRequested(); break;
         case TerminalView::Command::ReadingMode:     emit readingModeRequested(); break;

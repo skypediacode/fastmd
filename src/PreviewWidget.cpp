@@ -533,6 +533,14 @@ public:
                     const bool shift = (::GetKeyState(VK_SHIFT)   & 0x8000) != 0;
                     const bool alt   = (::GetKeyState(VK_MENU)    & 0x8000) != 0;
 
+                    if (CommandShortcutRegistry::matchesNativeAccelerator(CommandId::FileImportMarkdown, ctrl, shift, alt, vk)) {
+                        args->put_Handled(TRUE);
+                        QMetaObject::invokeMethod(guard, [guard]() {
+                            if (guard) emit guard->commandRequested(PreviewWidget::Command::ImportMarkdown);
+                        }, Qt::QueuedConnection);
+                        return S_OK;
+                    }
+
                     if (q->isReadOnlyDocumentViewer()) {
                         if (CommandShortcutRegistry::matchesNativeAccelerator(CommandId::EditSelectAll, ctrl, shift, alt, vk)) {
                             args->put_Handled(TRUE);

@@ -1049,6 +1049,8 @@ void MainWindow::ensureTerminalPanel()
             this, &MainWindow::toggleReadingMode);
     connect(m_terminalPanel, &TerminalPanel::notepadModeRequested,
             this, &MainWindow::toggleNotepadMode);
+    connect(m_terminalPanel, &TerminalPanel::importMarkdownRequested,
+            m_actImportMarkdown, &QAction::trigger);
     connect(m_terminalPanel, &TerminalPanel::findInFilesRequested,
             this, &MainWindow::openWorkspaceSearch);
     connect(m_terminalPanel, &TerminalPanel::fileLinkActivated,

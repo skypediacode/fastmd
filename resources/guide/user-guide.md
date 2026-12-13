@@ -407,7 +407,7 @@ your back.
 
 ## 14. Import, export and printing
 
-**File ▸ Import as Markdown…** converts DOCX, ODT, RTF, EPUB, CSV and
+**File ▸ Import as Markdown…** (`Ctrl+Shift+I`) converts DOCX, ODT, RTF, EPUB, CSV and
 PDF into Markdown. Scanned PDF pages are read with the text recognition built
 into Windows, so nothing leaves your PC; accuracy depends on the scan and on the
 languages installed in Windows. The result is written next to the original
@@ -536,7 +536,7 @@ in the Command Palette (`F1`).
 | Bullet / Numbered / Checklist | `Ctrl+Shift+8` / `Ctrl+Shift+7` / `Ctrl+Shift+X` |
 | Blockquote | `Ctrl+Shift+Q` |
 | Code Block | ``Ctrl+` `` |
-| Inline Link / Numbered Reference Link / Image | `Ctrl+K` / `Ctrl+Shift+K` / `Ctrl+Shift+I` |
+| Inline Link / Numbered Reference Link / Image | `Ctrl+K` / `Ctrl+Shift+K` / `Ctrl+Alt+I` |
 | Table | `Ctrl+Alt+T` (size picker) |
 | Subscript / Superscript | `Ctrl+Shift+,` / `Ctrl+Shift+.` |
 | Horizontal rule / Page break | `Ctrl+Alt+H` / `Ctrl+Enter` |

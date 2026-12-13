@@ -39,6 +39,14 @@ static const QVector<CommandShortcutDefinition>& definitionsTable()
             {}
         },
         {
+            CommandId::FileImportMarkdown,
+            "file.importMarkdown",
+            "File",
+            "Import as Markdown…",
+            QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I),
+            {}
+        },
+        {
             CommandId::FileSave,
             "file.save",
             "File",
@@ -532,7 +540,7 @@ static const QVector<CommandShortcutDefinition>& definitionsTable()
             "insert.image",
             "Insert",
             "Insert Markdown Image",
-            QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I),
+            QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_I),
             {}
         },
 

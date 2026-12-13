@@ -1414,7 +1414,7 @@ void MainWindow::createMenus()
                                  this, &MainWindow::reopenClosedTab);
     m_actReopenClosedTab->setEnabled(false);
     file->addSeparator();
-    m_actImportMarkdown = mkAct(file, tr("Import as &Markdown…"), {}, this, &MainWindow::importAsMarkdown);
+    m_actImportMarkdown = mkAct(file, tr("Import as &Markdown…"), CommandShortcutRegistry::defaultShortcut(CommandId::FileImportMarkdown), this, &MainWindow::importAsMarkdown);
     m_actPreviewBrowser = mkAct(file, tr("Preview in Browser"),
                                 CommandShortcutRegistry::defaultShortcut(CommandId::FilePreviewBrowser),
                                 this, &MainWindow::doPreviewBrowser);
@@ -3214,6 +3214,7 @@ void MainWindow::connectEditor(MarkdownEditor* editor, PreviewWidget* preview)
                 if (m_findOverlay)
                     m_findOverlay->closeOverlay();
                 break;
+            case Command::ImportMarkdown: m_actImportMarkdown->trigger(); break;
             case Command::Save:        saveFile(); break;
             case Command::SaveAs:      saveFileAs(); break;
             case Command::SaveAll:     saveAll(); break;
