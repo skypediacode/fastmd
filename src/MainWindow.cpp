@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include "StartPage.h"
 #include "DarkTheme.h"
 #include "LanguageSelectorPopup.h"
 #include "StartupProfiler.h"
@@ -1378,6 +1379,7 @@ void MainWindow::createMenus()
     m_actNewTab = actNew;
     auto* actNewWindow = mkAct(file, tr("New &Window"), CommandShortcutRegistry::defaultShortcut(CommandId::FileNewWindow), this, &MainWindow::newWindow);
     auto* actOpen  = mkAct(file, tr("&Open..."),    CommandShortcutRegistry::defaultShortcut(CommandId::FileOpen), this, &MainWindow::openFile);
+    m_actOpenFile = actOpen;
     
     m_recentMenu = new AlignedMenu(tr("&Open Recent"), this);
     file->addMenu(m_recentMenu);
@@ -1385,7 +1387,7 @@ void MainWindow::createMenus()
     connect(m_recentFilesMgr, &RecentFilesManager::fileOpenRequested, this,
             [this](const QString& path) { openFilePath(path, true); });
     // mkAct(file, tr("Clear Recent Files"), {}, this, &MainWindow::clearRecentFiles);
-    mkAct(file, tr("Open &Folder..."), CommandShortcutRegistry::defaultShortcut(CommandId::FileOpenFolder), this, [this]() {
+    m_actOpenFolder = mkAct(file, tr("Open &Folder..."), CommandShortcutRegistry::defaultShortcut(CommandId::FileOpenFolder), this, [this]() {
         const QString dir = QFileDialog::getExistingDirectory(
             this, tr("Open Folder"), m_workspacePanelCtrl->rootPath(),
             QFileDialog::ShowDirsOnly | QFileDialog::DontResolveSymlinks);
@@ -2110,6 +2112,9 @@ void MainWindow::createMenus()
     actZoomOut->setShortcuts(CommandShortcutRegistry::defaultShortcuts(CommandId::ViewZoomOut));
     QAction* actResetZoom = view->addAction(tr("Reset Zoom"), this, &MainWindow::resetZoom);
     actResetZoom->setShortcut(CommandShortcutRegistry::defaultShortcut(CommandId::ViewResetZoom));
+    m_actZoomIn = actZoomIn;
+    m_actZoomOut = actZoomOut;
+    m_actResetZoom = actResetZoom;
 
     view->addSeparator();
     auto* themeMenu = new AlignedMenu(tr("&Theme"), this);
@@ -3393,7 +3398,11 @@ void MainWindow::onEditorActivated(MarkdownEditor* editor, PreviewWidget* previe
         for (QAction* action : std::exchange(m_temporarilyDisabledDocumentActions, {}))
             action->setEnabled(true);
     } else if (m_tabs->currentWidget()) {
+        // The Start Page has no document, but it has its own zoom level.
+        const bool startPage = m_startPage && m_tabs->currentWidget() == m_startPage;
         for (QAction* action : m_documentActions) {
+            if (startPage && (action == m_actZoomIn || action == m_actZoomOut || action == m_actResetZoom))
+                continue;
             if (action->isEnabled()) {
                 m_temporarilyDisabledDocumentActions.append(action);
                 action->setEnabled(false);

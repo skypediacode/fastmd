@@ -205,6 +205,14 @@ pill already define rows; ruled rows read as a legacy data table.
   tint (`rgba(0,120,212,0.12)`), and borders stay transparent so states never
   change geometry. Text buttons inside content (the Start Page's Clear) are
   12px `TextSecondary` with a `RowHover` fill on hover.
+- **Quick actions in a content page** (the Start Page's New File / Open File /
+  Open Folder) are painted buttons that only trigger the existing `QAction`s and
+  mirror their enabled state and primary shortcut. 36px tall, `ButtonRadius`,
+  1px `Border` outline, outlined Material glyph, 13px label, the shortcut
+  right-aligned in 12px `TextSecondary`, equal widths. At most one gets the
+  accent treatment (soft `Accent` tint, accent glyph). Their icon and label sit
+  on the same columns as the row icons and names below them. They take focus
+  from Tab only, so the `Accent` focus border never lingers after a click.
 - **Lists and trees.** Hover is `RowHover`. Selection is a soft `RowSelected`
   accent tint, and the text keeps its normal colour. An unfocused selection uses
   `RowSelectedInactive`. Never use white-on-blue rows.
@@ -268,6 +276,30 @@ revisits them; do not copy the inverted style into lists.
   margins that shrink before rows do.
 - Elide rather than wrap. Names are elided at the end and paths in the middle,
   and the full text goes in a tooltip.
+- A content page that grows taller than its card scrolls; give its content a
+  fixed vertical size policy so layouts never squeeze one column's rows and
+  misalign it with its neighbour.
+
+**Content zoom (Recommended).** A content page with its own zoom (the Start
+Page) follows these rules:
+
+- It reuses View ▸ Zoom In / Zoom Out / Reset Zoom and their shortcuts:
+  `MainWindow::zoomIn()` and its siblings dispatch to the current surface. Ctrl+Wheel
+  anywhere on the page goes through the same commands, accumulating
+  high-resolution deltas into 120-unit notches. It adds no commands, toolbar
+  or Preferences control.
+- The level is its own, independent of editor, preview and application fonts,
+  persisted once for all windows (a `kStartupKeys` entry) and cleared by
+  Restore Defaults.
+- Zoom scales everything inside the card: fonts, icons, buttons, row heights,
+  paddings, spacing, the reading-width cap and the layout breakpoints. Only
+  the card chrome (`Inset`, border, radius) stays fixed. Text-only zoom is not
+  acceptable.
+- Write geometry as 100% logical values multiplied by the zoom factor. Because
+  QSS overrides `setFont()`, zoomed font sizes go in a page-local stylesheet
+  that holds sizes only, and is empty at 100%. Never multiply by
+  `devicePixelRatio`; Windows DPI scaling is Qt's and composes with zoom on its
+  own.
 
 ## 11. Keyboard and accessibility
 

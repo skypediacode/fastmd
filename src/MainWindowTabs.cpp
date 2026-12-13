@@ -442,6 +442,10 @@ GitDiffView* MainWindow::currentDiffView() const
 // ---------------------------------------------------------------------------
 void MainWindow::zoomIn()
 {
+    if (m_startPage && m_tabs->currentWidget() == m_startPage) {
+        setStartPageZoom(StartPageWidget::steppedZoom(m_startPageZoom, 1));
+        return;
+    }
     if (ImageViewer* viewer = currentImageViewer()) {
         viewer->zoomIn();
         return;
@@ -458,6 +462,10 @@ void MainWindow::zoomIn()
 // ---------------------------------------------------------------------------
 void MainWindow::zoomOut()
 {
+    if (m_startPage && m_tabs->currentWidget() == m_startPage) {
+        setStartPageZoom(StartPageWidget::steppedZoom(m_startPageZoom, -1));
+        return;
+    }
     if (ImageViewer* viewer = currentImageViewer()) {
         viewer->zoomOut();
         return;
@@ -475,6 +483,10 @@ void MainWindow::zoomOut()
 // ---------------------------------------------------------------------------
 void MainWindow::resetZoom()
 {
+    if (m_startPage && m_tabs->currentWidget() == m_startPage) {
+        setStartPageZoom(StartPageWidget::DefaultZoom);
+        return;
+    }
     if (ImageViewer* viewer = currentImageViewer()) {
         viewer->resetZoom();
         return;
@@ -545,6 +557,25 @@ void MainWindow::setDiffZoomDelta(int delta)
             if (page && page->diffView)
                 page->diffView->setZoomDelta(delta);
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Like the diff zoom, one Start Page zoom level is shared by every window and
+// persisted; it never touches editor, preview or application fonts.
+void MainWindow::setStartPageZoom(int percent)
+{
+    percent = StartPageWidget::normalizedZoom(percent);
+    if (percent == m_startPageZoom)
+        return;
+    QSettings().setValue(QStringLiteral("startPage/zoom"), percent);
+    for (QWidget* topLevel : QApplication::topLevelWidgets()) {
+        auto* window = qobject_cast<MainWindow*>(topLevel);
+        if (!window)
+            continue;
+        window->m_startPageZoom = percent;
+        if (window->m_startPage)
+            window->m_startPage->setZoomPercent(percent);
     }
 }
 

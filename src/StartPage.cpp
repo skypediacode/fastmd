@@ -5,6 +5,8 @@
 #include "RecentHistory.h"
 #include "ThemePalette.h"
 
+#include <QAbstractButton>
+#include <QAction>
 #include <QCheckBox>
 #include <QDesktopServices>
 #include <QDir>
@@ -24,6 +26,8 @@
 #include <QToolTip>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <QWheelEvent>
+#include <QtMath>
 #include <functional>
 
 namespace {
@@ -41,6 +45,15 @@ constexpr int kPinRight = ThemeCard::RowInset + 6;
 constexpr int kTimeMinRowWidth = 380;
 constexpr int kTwoColumnWidth = 760;
 constexpr int kMaxContentWidth = 1050;
+constexpr int kRowHeight = 48;
+constexpr int kActionHeight = 36;
+
+// Every Start Page dimension above is a 100% value; zoom multiplies them all,
+// so text, icons, rows and spacing keep their proportions at any level.
+int scaled(int value, double scale)
+{
+    return qRound(value * scale);
+}
 
 ItemKind fileKind(const QString& suffix)
 {
@@ -84,32 +97,40 @@ void paintKindIcon(QPainter* painter, const QRect& box, ItemKind kind, bool dark
     IconHelper::materialIcon(glyph, color).paint(painter, box);
 }
 
+// 12px metadata under 13px names, in proportion at any zoom level.
 QFont secondaryFont(const QFont& base)
 {
     QFont font = base;
     if (base.pixelSize() > 0)
-        font.setPixelSize(qMax(10, base.pixelSize() - 1));
+        font.setPixelSize(qMax(6, qRound(base.pixelSize() * 12.0 / 13.0)));
     else
-        font.setPointSizeF(qMax(7.0, base.pointSizeF() - 0.75));
+        font.setPointSizeF(qMax(5.0, base.pointSizeF() * 12.0 / 13.0));
     return font;
 }
 
-QRect pinRect(const QRect& row)
+QRect pinRect(const QRect& row, double scale)
 {
-    return QRect(row.right() - kPinRight - kPinBox + 1, row.center().y() - kPinBox / 2 + 1,
-                 kPinBox, kPinBox);
+    const int box = scaled(kPinBox, scale);
+    return QRect(row.right() - scaled(kPinRight, scale) - box + 1, row.center().y() - box / 2 + 1,
+                 box, box);
 }
+}
+
+namespace StartPageDetail {
 
 class RecentRow final : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
 
     int hoveredPinRow = -1;
+    double scale = 1.0;
+
+    int px(int value) const { return scaled(value, scale); }
 
     QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex&) const override
     {
         const QFontMetrics detail(secondaryFont(option.font));
-        return {0, qMax(48, option.fontMetrics.height() + detail.height() + 16)};
+        return {0, qMax(px(kRowHeight), option.fontMetrics.height() + detail.height() + px(16))};
     }
 
     void paint(QPainter* painter, const QStyleOptionViewItem& option,
@@ -130,43 +151,46 @@ public:
         ThemeCard::paintRow(*painter, row, dark, current, hovered);
 
         const int middle = row.top() + row.height() / 2;
-        paintKindIcon(painter, QRect(row.x() + kIconLeft, middle - kIconSize / 2, kIconSize, kIconSize),
+        const int iconSize = px(kIconSize);
+        paintKindIcon(painter, QRect(row.x() + px(kIconLeft), middle - iconSize / 2, iconSize, iconSize),
                       ItemKind(index.data(Kind).toInt()), dark);
 
-        const QRect pin = pinRect(row);
+        const QRect pin = pinRect(row, scale);
         if (pinned || hovered || current) {
             if (index.row() == hoveredPinRow) {
                 painter->setRenderHint(QPainter::Antialiasing, true);
                 painter->setPen(Qt::NoPen);
                 painter->setBrush(ThemePalette::color(ThemePalette::Active, dark));
-                painter->drawRoundedRect(QRectF(pin), ThemeCard::ControlRadius, ThemeCard::ControlRadius);
+                const qreal radius = ThemeCard::ControlRadius * scale;
+                painter->drawRoundedRect(QRectF(pin), radius, radius);
             }
             const QIcon icon = pinned ? IconHelper::materialIcon(QChar(0xf10d), text)
                                       : IconHelper::materialIconOutlined(QChar(0xf10d), secondary);
-            icon.paint(painter, pin.adjusted(6, 6, -6, -6));
+            const int inset = px(6);
+            icon.paint(painter, pin.adjusted(inset, inset, -inset, -inset));
         }
 
         const QFont nameFont = option.font;
         const QFont detailFont = secondaryFont(nameFont);
         const QFontMetrics nameMetrics(nameFont);
         const QFontMetrics detailMetrics(detailFont);
-        const int left = row.x() + kTextLeft;
-        const int right = pin.left() - 8;
-        const int gap = 2;
+        const int left = row.x() + px(kTextLeft);
+        const int right = pin.left() - px(8);
+        const int gap = px(2);
         const int blockHeight = nameMetrics.height() + gap + detailMetrics.height();
         const int top = row.top() + (row.height() - blockHeight + 1) / 2;
         QRect name(left, top, qMax(0, right - left), nameMetrics.height());
         const QRect detail(left, name.bottom() + 1 + gap, name.width(), detailMetrics.height());
 
         const QDateTime accessed = index.data(Accessed).toDateTime();
-        if (accessed.isValid() && row.width() >= kTimeMinRowWidth) {
+        if (accessed.isValid() && row.width() >= px(kTimeMinRowWidth)) {
             const QString time = QLocale().toString(accessed.toLocalTime(), QLocale::ShortFormat);
             const int timeWidth = detailMetrics.horizontalAdvance(time);
             painter->setFont(detailFont);
             painter->setPen(secondary);
             const QRect timeBox(name.right() - timeWidth + 1, name.top(), timeWidth, name.height());
             painter->drawText(timeBox, Qt::AlignRight | Qt::AlignVCenter, time);
-            name.setRight(timeBox.left() - 16);
+            name.setRight(timeBox.left() - px(16));
         }
         painter->setFont(nameFont);
         painter->setPen(text);
@@ -191,7 +215,6 @@ public:
         setObjectName(QStringLiteral("startPageList"));
         setItemDelegate(m_row);
         setMouseTracking(true);
-        setUniformItemSizes(true);
         setFrameShape(QFrame::NoFrame);
         setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -237,6 +260,16 @@ public:
 
     std::function<void(const QString&)> openPath;
 
+    void setScale(double scale)
+    {
+        if (qFuzzyCompare(m_row->scale, scale))
+            return;
+        m_row->scale = scale;
+        doItemsLayout();
+        updateHeight();
+        viewport()->update();
+    }
+
 protected:
     void keyPressEvent(QKeyEvent* event) override
     {
@@ -263,7 +296,7 @@ protected:
     {
         const QPoint pos = event->position().toPoint();
         QListWidgetItem* item = itemAt(pos);
-        if (event->button() == Qt::LeftButton && item && pinRect(visualItemRect(item)).contains(pos)) {
+        if (event->button() == Qt::LeftButton && item && pinRect(visualItemRect(item), m_row->scale).contains(pos)) {
             m_history->setPinned(item->data(Path).toString(), !item->data(Pinned).toBool());
             return;
         }
@@ -278,7 +311,7 @@ protected:
             if (row >= 0) {
                 QToolTip::showText(help->globalPos(), item(row)->data(Pinned).toBool()
                     ? StartPageWidget::tr("Unpin") : StartPageWidget::tr("Pin"), viewport(),
-                    pinRect(visualItemRect(item(row))));
+                    pinRect(visualItemRect(item(row)), m_row->scale));
                 return true;
             }
         }
@@ -331,7 +364,7 @@ private:
     int pinRowAt(const QPoint& pos) const
     {
         QListWidgetItem* hit = itemAt(pos);
-        return hit && pinRect(visualItemRect(hit)).contains(pos) ? row(hit) : -1;
+        return hit && pinRect(visualItemRect(hit), m_row->scale).contains(pos) ? row(hit) : -1;
     }
 
     void setHoveredPin(int row)
@@ -357,9 +390,177 @@ private:
     bool m_folders;
     RecentRow* m_row;
 };
+
+// A Start Page quick action: icon, label and the action's shortcut in one
+// painted button. Painted rather than styled because the shortcut needs its own
+// colour and right alignment, and because the global QToolButton QSS would
+// impose toolbar metrics. The button only triggers an existing QAction.
+class QuickActionButton final : public QAbstractButton {
+public:
+    QuickActionButton(QAction* action, const QString& label, QChar glyph, bool accent, QWidget* parent)
+        : QAbstractButton(parent), m_action(action), m_glyph(glyph), m_accent(accent)
+    {
+        setObjectName(QStringLiteral("startPageAction"));
+        setText(label);
+        setAttribute(Qt::WA_Hover);
+        setCursor(Qt::PointingHandCursor);
+        // Mouse clicks do not take focus, so the accent focus border only
+        // appears for keyboard navigation.
+        setFocusPolicy(Qt::TabFocus);
+        setAccessibleName(label);
+        setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        connect(this, &QAbstractButton::clicked, action, &QAction::trigger);
+        connect(action, &QAction::changed, this, &QuickActionButton::syncAction);
+        syncAction();
+    }
+
+    void setScale(double scale)
+    {
+        m_scale = scale;
+        updateGeometry();
+        update();
+    }
+
+    int naturalWidth() const
+    {
+        // Fractional advances, rounded up, so the label never elides at the
+        // width the button asked for.
+        qreal width = textLeft() + QFontMetricsF(labelFont()).horizontalAdvance(text()) + px(14);
+        if (!m_shortcut.isEmpty())
+            width += px(24) + QFontMetricsF(shortcutFont()).horizontalAdvance(m_shortcut);
+        return qMax(qCeil(width), px(150));
+    }
+
+    QSize sizeHint() const override { return {naturalWidth(), px(kActionHeight)}; }
+    QSize minimumSizeHint() const override { return {px(kActionHeight), px(kActionHeight)}; }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        const bool dark = ApplicationTheme::isDark();
+        const bool enabled = isEnabled();
+        const bool hovered = enabled && underMouse();
+        const bool pressed = enabled && isDown();
+        const bool focused = hasFocus();
+        QColor accent = ThemePalette::color(ThemePalette::Accent, dark);
+
+        QColor fill = Qt::transparent;
+        QColor border = ThemePalette::color(ThemePalette::Border, dark);
+        if (m_accent && enabled) {
+            fill = accent;
+            fill.setAlphaF(pressed ? 0.24 : hovered ? (dark ? 0.20 : 0.14) : (dark ? 0.14 : 0.08));
+            border = accent;
+            border.setAlphaF(dark ? 0.45 : 0.35);
+        } else if (pressed) {
+            fill = ThemePalette::color(ThemePalette::Active, dark);
+        } else if (hovered) {
+            fill = ThemePalette::color(ThemePalette::RowHover, dark);
+        }
+        if (focused)
+            border = accent;
+
+        QPainter painter(this);
+        ThemeCard::paintRounded(painter, rect(), fill, border, ThemeCard::ButtonRadius * m_scale);
+
+        const QColor textColor = ThemePalette::color(enabled ? ThemePalette::Text : ThemePalette::Disabled, dark);
+        const QColor secondary = ThemePalette::color(enabled ? ThemePalette::TextSecondary
+                                                             : ThemePalette::Disabled, dark);
+        const int iconSize = px(kIconSize);
+        const QRect iconBox(px(kIconLeft) - ThemeCard::RowInset, (height() - iconSize) / 2, iconSize, iconSize);
+        // Outlined glyphs keep the three actions one family and visually lighter
+        // than the filled document and folder icons of the rows below.
+        IconHelper::materialIconOutlined(m_glyph, !enabled ? secondary : m_accent ? accent : secondary)
+            .paint(&painter, iconBox);
+
+        const QFont labelFace = labelFont();
+        const QFontMetrics labelMetrics(labelFace);
+        QRect labelBox(textLeft(), 0, width() - textLeft() - px(14), height());
+        if (!m_shortcut.isEmpty() && naturalWidth() <= width()) {
+            const QFont shortcutFace = shortcutFont();
+            const int shortcutWidth = QFontMetrics(shortcutFace).horizontalAdvance(m_shortcut);
+            painter.setFont(shortcutFace);
+            painter.setPen(secondary);
+            painter.drawText(QRect(labelBox.right() - shortcutWidth + 1, 0, shortcutWidth, height()),
+                             Qt::AlignRight | Qt::AlignVCenter, m_shortcut);
+            labelBox.setRight(labelBox.right() - shortcutWidth - px(24));
+        }
+        painter.setFont(labelFace);
+        painter.setPen(textColor);
+        painter.drawText(labelBox, Qt::AlignLeft | Qt::AlignVCenter,
+                         labelMetrics.elidedText(text(), Qt::ElideRight, labelBox.width()));
+    }
+
+    void keyPressEvent(QKeyEvent* event) override
+    {
+        if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && event->modifiers() == Qt::NoModifier) {
+            click();
+            return;
+        }
+        QAbstractButton::keyPressEvent(event);
+    }
+
+    void changeEvent(QEvent* event) override
+    {
+        QAbstractButton::changeEvent(event);
+        if (event->type() == QEvent::StyleChange || event->type() == QEvent::PaletteChange)
+            update();
+    }
+
+private:
+    int px(int value) const { return scaled(value, m_scale); }
+    // The icon and label sit where the row icons and names below them do.
+    int textLeft() const { return px(kTextLeft) - ThemeCard::RowInset; }
+
+    QFont labelFont() const
+    {
+        QFont face = font();
+        face.setFamily(QStringLiteral("Segoe UI"));
+        face.setPixelSize(px(13));
+        face.setWeight(QFont::Normal);
+        return face;
+    }
+
+    QFont shortcutFont() const
+    {
+        QFont face = labelFont();
+        face.setPixelSize(px(12));
+        return face;
+    }
+
+    void syncAction()
+    {
+        setEnabled(m_action->isEnabled());
+        const QKeySequence shortcut = m_action->shortcut();
+        m_shortcut = shortcut.toString(QKeySequence::NativeText);
+        setAccessibleDescription(m_shortcut);
+        updateGeometry();
+        update();
+    }
+
+    QAction* m_action;
+    QChar m_glyph;
+    bool m_accent;
+    QString m_shortcut;
+    double m_scale = 1.0;
+};
 }
 
-StartPageWidget::StartPageWidget(RecentHistory* files, RecentHistory* folders, QWidget* parent)
+using StartPageDetail::QuickActionButton;
+using StartPageDetail::RecentList;
+
+int StartPageWidget::normalizedZoom(int percent)
+{
+    const int bounded = qBound(MinimumZoom, percent, MaximumZoom);
+    return MinimumZoom + qRound(double(bounded - MinimumZoom) / ZoomStep) * ZoomStep;
+}
+
+int StartPageWidget::steppedZoom(int percent, int steps)
+{
+    return normalizedZoom(normalizedZoom(percent) + steps * ZoomStep);
+}
+
+StartPageWidget::StartPageWidget(RecentHistory* files, RecentHistory* folders,
+                                 const StartPageActions& actions, QWidget* parent)
     : QWidget(parent)
 {
     setObjectName(QStringLiteral("startPage"));
@@ -372,19 +573,41 @@ StartPageWidget::StartPageWidget(RecentHistory* files, RecentHistory* folders, Q
     m_scroll->setFrameShape(QFrame::NoFrame);
     m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_scroll->viewport()->setAutoFillBackground(false);
-    m_scroll->viewport()->installEventFilter(this);
     frame->addWidget(m_scroll);
 
     auto* canvas = new QWidget;
     canvas->setObjectName(QStringLiteral("startPageCanvas"));
     m_outer = new QVBoxLayout(canvas);
     m_content = new QWidget(canvas);
-    m_content->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Maximum);
-    auto* layout = new QVBoxLayout(m_content);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(28);
+    // Fixed height: when the page is taller than the card it must scroll, not
+    // squeeze one column's heading row and misalign it with the other's.
+    m_content->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    m_contentLayout = new QVBoxLayout(m_content);
+    m_contentLayout->setContentsMargins(0, 0, 0, 0);
+
+    // Quick actions come first in reading and Tab order. Their boxes start at
+    // RowInset, where the row highlights below start.
+    m_actions = new QWidget(m_content);
+    m_actionsLayout = new QBoxLayout(QBoxLayout::LeftToRight, m_actions);
+    m_actionsLayout->setContentsMargins(ThemeCard::RowInset, 0, ThemeCard::RowInset, 0);
+    const struct { QAction* action; QString label; QChar glyph; bool accent; } quick[] = {
+        {actions.newFile, tr("New File"), QChar(0xe89c), true},
+        {actions.openFile, tr("Open File"), QChar(0xeaf3), false},
+        {actions.openFolder, tr("Open Folder"), QChar(0xe2c8), false},
+    };
+    for (const auto& entry : quick) {
+        if (!entry.action)
+            continue;
+        auto* button = new QuickActionButton(entry.action, entry.label, entry.glyph, entry.accent, m_actions);
+        m_actionsLayout->addWidget(button);
+        m_buttons.append(button);
+    }
+    m_actionsLayout->addStretch();
+    m_actions->setVisible(!m_buttons.isEmpty());
+    m_contentLayout->addWidget(m_actions);
+
     m_sections = new QBoxLayout(QBoxLayout::TopToBottom);
-    layout->addLayout(m_sections);
+    m_contentLayout->addLayout(m_sections);
     m_outer->addWidget(m_content, 0, Qt::AlignHCenter);
     m_outer->addStretch();
 
@@ -392,9 +615,7 @@ StartPageWidget::StartPageWidget(RecentHistory* files, RecentHistory* folders, Q
         auto* section = new QWidget(m_content);
         auto* column = new QVBoxLayout(section);
         column->setContentsMargins(0, 0, 0, 0);
-        column->setSpacing(6);
         auto* heading = new QHBoxLayout;
-        heading->setContentsMargins(kIconLeft, 0, ThemeCard::RowInset, 0);
         const QString title = isFolder ? tr("Recent Folders") : tr("Recent Files");
         auto* label = new QLabel(title, section);
         label->setObjectName(QStringLiteral("startPageHeading"));
@@ -420,8 +641,6 @@ StartPageWidget::StartPageWidget(RecentHistory* files, RecentHistory* folders, Q
         column->addWidget(list);
         auto* empty = new QLabel(isFolder ? tr("No recent folders") : tr("No recent files"), section);
         empty->setObjectName(QStringLiteral("startPageEmpty"));
-        empty->setContentsMargins(kIconLeft, 0, 0, 0);
-        empty->setMinimumHeight(36);
         column->addWidget(empty);
         column->addStretch();
         connect(clear, &QToolButton::clicked, history, &RecentHistory::clear);
@@ -434,26 +653,83 @@ StartPageWidget::StartPageWidget(RecentHistory* files, RecentHistory* folders, Q
         connect(history, &RecentHistory::changed, section, refresh);
         refresh();
         m_sections->addWidget(section, 1);
+        m_sectionParts.append({column, heading, empty, list});
     };
     addSection(files, false);
     addSection(folders, true);
 
-    auto* startupRow = new QHBoxLayout;
-    startupRow->setContentsMargins(kIconLeft, 0, 0, 0);
+    m_startupRow = new QHBoxLayout;
     m_startup = new QCheckBox(tr("Show Start Page on startup"), m_content);
     m_startup->setObjectName(QStringLiteral("startPageStartup"));
-    startupRow->addWidget(m_startup, 0, Qt::AlignLeft);
-    startupRow->addStretch();
-    layout->addLayout(startupRow);
+    m_startupRow->addWidget(m_startup, 0, Qt::AlignLeft);
+    m_startupRow->addStretch();
+    m_contentLayout->addLayout(m_startupRow);
     connect(m_startup, &QCheckBox::toggled, this, &StartPageWidget::showOnStartupChanged);
     m_scroll->setWidget(canvas);
-    updateLayout();
+
+    // Ctrl+Wheel must zoom wherever the pointer is, so every widget of the page
+    // (lists, buttons, checkbox, canvas, scroll viewport) reports to the page.
+    // The set is fixed after construction; list rows are items, not widgets.
+    installEventFilter(this);
+    for (QWidget* child : findChildren<QWidget*>())
+        child->installEventFilter(this);
+    applyZoom();
 }
 
 void StartPageWidget::setShowOnStartup(bool enabled)
 {
     const QSignalBlocker blocker(m_startup);
     m_startup->setChecked(enabled);
+}
+
+void StartPageWidget::setZoomPercent(int percent)
+{
+    percent = normalizedZoom(percent);
+    if (percent == m_zoom)
+        return;
+    m_zoom = percent;
+    applyZoom();
+}
+
+int StartPageWidget::px(int value) const
+{
+    return scaled(value, m_scale);
+}
+
+void StartPageWidget::applyZoom()
+{
+    m_scale = m_zoom / 100.0;
+
+    // Fonts come from the application QSS, which overrides setFont(), so the
+    // zoomed sizes are a page-local sheet holding sizes only; colours and states
+    // still come from the application sheet. 100% needs no sheet at all.
+    QString sheet;
+    if (m_zoom != DefaultZoom) {
+        sheet = QStringLiteral(
+            "QListWidget#startPageList, QLabel#startPageEmpty { font-size: %1px; }"
+            "QLabel#startPageHeading { font-size: %2px; }"
+            "QToolButton#startPageClear { font-size: %3px; padding: %4px %5px; border-radius: %6px; }"
+            "QCheckBox#startPageStartup { font-size: %1px; spacing: %7px; }"
+            "QCheckBox#startPageStartup::indicator { width: %8px; height: %8px; border-radius: %9px; }")
+            .arg(px(13)).arg(px(15)).arg(px(12)).arg(px(3)).arg(px(8))
+            .arg(px(ThemeCard::ControlRadius)).arg(px(7)).arg(px(15)).arg(px(3));
+    }
+    if (styleSheet() != sheet)
+        setStyleSheet(sheet);
+
+    m_contentLayout->setSpacing(px(28));
+    m_actionsLayout->setSpacing(px(8));
+    for (QuickActionButton* button : std::as_const(m_buttons))
+        button->setScale(m_scale);
+    for (const Section& part : std::as_const(m_sectionParts)) {
+        part.column->setSpacing(px(6));
+        part.heading->setContentsMargins(px(kIconLeft), 0, ThemeCard::RowInset, 0);
+        part.empty->setContentsMargins(px(kIconLeft), 0, 0, 0);
+        part.empty->setMinimumHeight(px(36));
+        part.list->setScale(m_scale);
+    }
+    m_startupRow->setContentsMargins(px(kIconLeft), 0, 0, 0);
+    updateLayout();
 }
 
 void StartPageWidget::paintEvent(QPaintEvent*)
@@ -464,6 +740,24 @@ void StartPageWidget::paintEvent(QPaintEvent*)
 
 bool StartPageWidget::eventFilter(QObject* watched, QEvent* event)
 {
+    if (event->type() == QEvent::Wheel) {
+        auto* wheel = static_cast<QWheelEvent*>(event);
+        if (wheel->modifiers().testFlag(Qt::ControlModifier)) {
+            // High-resolution wheels and touchpads send fractions of a notch;
+            // one zoom step per accumulated notch, restarting on reversal.
+            const int delta = wheel->angleDelta().y();
+            if ((delta > 0) != (m_wheelRemainder > 0))
+                m_wheelRemainder = 0;
+            m_wheelRemainder += delta;
+            while (qAbs(m_wheelRemainder) >= 120) {
+                const int step = m_wheelRemainder > 0 ? 1 : -1;
+                m_wheelRemainder -= step * 120;
+                emit zoomRequested(step);
+            }
+            wheel->accept();
+            return true;
+        }
+    }
     if (watched == m_scroll->viewport() && event->type() == QEvent::Resize)
         updateLayout();
     return QWidget::eventFilter(watched, event);
@@ -480,14 +774,31 @@ void StartPageWidget::updateLayout()
 {
     // The margins track the card's width so a narrow window keeps its rows
     // instead of spending them on whitespace; wide windows cap the content and
-    // centre it near the top, like a document column.
+    // centre it near the top, like a document column. Every threshold is
+    // zoomed with the content, so a larger page stacks sooner and scrolls
+    // vertically rather than overflowing.
     const int available = m_scroll->viewport()->width();
-    const bool wide = available >= kTwoColumnWidth;
-    const int side = available >= 560 ? 28 : 12;
-    m_outer->setContentsMargins(side, wide ? 36 : 20, side, 24);
+    const bool wide = available >= px(kTwoColumnWidth);
+    const int side = available >= px(560) ? px(28) : px(12);
+    m_outer->setContentsMargins(side, wide ? px(36) : px(20), side, px(24));
     m_sections->setDirection(wide ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
-    m_sections->setSpacing(wide ? 40 : 28);
+    m_sections->setSpacing(wide ? px(40) : px(28));
     // Horizontal alignment limits the content position but also opts out of
     // stretching, so size it explicitly to the available canvas width.
-    m_content->setFixedWidth(qBound(0, available - 2 * side, kMaxContentWidth));
+    const int contentWidth = qBound(0, available - 2 * side, px(kMaxContentWidth));
+    m_content->setFixedWidth(contentWidth);
+
+    // Equal-width buttons in one row while they fit, otherwise a column of
+    // full-width buttons.
+    if (m_buttons.isEmpty())
+        return;
+    int buttonWidth = 0;
+    for (QuickActionButton* button : std::as_const(m_buttons))
+        buttonWidth = qMax(buttonWidth, button->naturalWidth());
+    const int column = qMax(0, contentWidth - 2 * ThemeCard::RowInset);
+    const int count = int(m_buttons.size());
+    const bool inRow = count * buttonWidth + (count - 1) * m_actionsLayout->spacing() <= column;
+    m_actionsLayout->setDirection(inRow ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+    for (QuickActionButton* button : std::as_const(m_buttons))
+        button->setFixedSize(inRow ? buttonWidth : column, px(kActionHeight));
 }

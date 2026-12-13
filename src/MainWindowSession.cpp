@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include "StartPage.h"
 #include "FontPreferences.h"
 #include "TerminalVisibilityPreferences.h"
 #include "StartupProfiler.h"
@@ -496,6 +497,8 @@ void MainWindow::readSettings()
     m_recentFilesMgr->setFiles(s.value(QStringLiteral("recentFiles")).toStringList(),
                                s.value(QStringLiteral("recentFilesMetadata")).toMap());
     m_showStartPageOnStartup = s.value(QStringLiteral("showStartPageOnStartup"), true).toBool();
+    m_startPageZoom = StartPageWidget::normalizedZoom(
+        s.value(QStringLiteral("startPage/zoom"), StartPageWidget::DefaultZoom).toInt());
     m_theme = s.value(QStringLiteral("theme"), QStringLiteral("system")).toString();
     m_markdownPreviewVisible = s.value(QStringLiteral("previewVisible"), true).toBool();
     m_wordWrapEnabled = s.value(QStringLiteral("wordWrapEnabled"), true).toBool();

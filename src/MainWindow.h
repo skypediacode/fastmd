@@ -459,6 +459,7 @@ private:
     void syncCurrentTabUi();
     void setEditorZoomLevel(int pixelSize);
     void setDiffZoomDelta(int delta);
+    void setStartPageZoom(int percent);
     bool isPreviewVisible() const;
     bool isMindMapVisible() const;
     void setPreviewVisible(bool visible, bool persist = true);
@@ -815,6 +816,11 @@ private:
     QAction*      m_actForward = nullptr;
     // File > New, reused by the tab bar's empty-area context menu.
     QAction*      m_actNewTab = nullptr;
+    QAction*      m_actOpenFile = nullptr;
+    QAction*      m_actOpenFolder = nullptr;
+    QAction*      m_actZoomIn = nullptr;
+    QAction*      m_actZoomOut = nullptr;
+    QAction*      m_actResetZoom = nullptr;
     QAction*      m_actReopenClosedTab = nullptr;
     QAction*      m_actHorizontalRule = nullptr;
     QAction*      m_actPageBreak = nullptr;
@@ -932,6 +938,7 @@ private:
     NavigationHistory::Location m_lastObservedNavigationLocation;
     int                 m_defaultEditorFontSize = FastMdDefaults::EditorFontSize;
     int                 m_diffZoomDelta = 0;
+    int                 m_startPageZoom = 100;
     // Read-through cache of the persisted per-path word-wrap choice (writes go
     // straight to QSettings in setWordWrap). Mutable + a negative cache so
     // defaultTabSettingsForPath() never re-queries the registry for a path it

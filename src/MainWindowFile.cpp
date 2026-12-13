@@ -748,8 +748,16 @@ void MainWindow::showStartPage()
     }
 
     m_startPage = new StartPageWidget(m_recentFilesMgr->history(),
-                                m_workspacePanelCtrl->recentFoldersManager()->history());
+                                m_workspacePanelCtrl->recentFoldersManager()->history(),
+                                {m_actNewTab, m_actOpenFile, m_actOpenFolder});
     m_startPage->setShowOnStartup(m_showStartPageOnStartup);
+    m_startPage->setZoomPercent(m_startPageZoom);
+    connect(m_startPage, &StartPageWidget::zoomRequested, this, [this](int delta) {
+        if (delta > 0)
+            zoomIn();
+        else
+            zoomOut();
+    });
     connect(m_startPage, &StartPageWidget::showOnStartupChanged, this, &MainWindow::setShowStartPageOnStartup);
     connect(m_startPage, &StartPageWidget::fileRequested, this, [this](const QString& path) {
         if (openFilePath(path, true))
