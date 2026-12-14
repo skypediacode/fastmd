@@ -1,5 +1,20 @@
 # FastMD Changelog
 
+## [3.8.2] - 2026-12-14
+
+### Added
+- Added a Start Page with recent files, recent folders, pinned items, and a startup preference.
+- Added subtle row hover fades and improved motion across menus, popups, and workspace controls.
+
+### Changed
+- Large documents open, save and refresh the Preview faster, and the word count updates with less delay after typing.
+- DOCX, EPUB, ODT, RTF, LaTeX and Plain Text exports now use the bundled Weavon converter, reducing export time and package size.
+- Refined window and detached Terminal maximize/restore behavior across display scales.
+
+### Fixed
+- Fixed window geometry drifting downward after maximized launches or detached Terminal restores.
+- Improved hover animation cleanup and toolbar/popup alignment.
+
 ## [3.8.1] - 2026-12-13
 
 ### Added
