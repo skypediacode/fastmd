@@ -1,9 +1,9 @@
 # FastMD Changelog
 
-## [Unreleased]
+## [3.8.3] - 2026-12-14
 
 ### Added
-- A fixed Home tab opens the Start Page and stays visible when document tabs scroll. Hide it in Preferences under General ▸ Tabs.
+- Added a fixed Home tab that opens the Start Page and stays visible as document tabs scroll. You can hide it in Preferences under General ▸ Tabs.
 
 ## [3.8.2] - 2026-12-14
 
