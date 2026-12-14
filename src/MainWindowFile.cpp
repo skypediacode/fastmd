@@ -770,7 +770,7 @@ void MainWindow::showStartPage()
 
 void MainWindow::closeStartPageAfterFileOpen()
 {
-    if (m_startPage && m_tabs->count() > 1) {
+    if (!m_tabs->homeTabVisible() && m_startPage && m_tabs->count() > 1) {
         const int index = m_tabs->QTabWidget::indexOf(m_startPage);
         if (index >= 0)
             onTabCloseRequested(index);

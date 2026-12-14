@@ -1,4 +1,7 @@
 #include "TabWidget.h"
+#include "IconHelper.h"
+#include "Motion.h"
+#include <QVariantAnimation>
 #include "DocumentModel.h"
 #include "MarkdownEditor.h"
 #include "PreviewWidget.h"
@@ -438,21 +441,13 @@ void TabBar::clearDragVisual()
 // painted here, under QTabBar's label.
 // The dragged tab is painted through the same rounded box as the current tab, with
 // only its fill tinted, so its shape, border and shadow stay the normal tab's.
-void TabBar::paintCurrentTab(QPainter& painter, int dragged) const
+static void paintActivePill(QPainter& painter, const QRect& box, bool dark, bool dragged)
 {
-    const int index = currentIndex();
-    if (index < 0)
-        return;
-    const QRect box = tabBox(index);
-    if (box.isEmpty())
-        return;
-
     painter.save();
-    painter.setClipRect(tabArea());
     painter.setRenderHint(QPainter::Antialiasing, true);
     painter.setPen(Qt::NoPen);
     const QRectF shadowBase(box);
-    painter.setBrush(QColor(0, 0, 0, m_dark ? kShadowLayerAlphaDark : kShadowLayerAlphaLight));
+    painter.setBrush(QColor(0, 0, 0, dark ? kShadowLayerAlphaDark : kShadowLayerAlphaLight));
     for (int layer = 1; layer <= kShadowLayers; ++layer) {
         const qreal grow = kShadowSpread * layer / kShadowLayers;
         painter.drawRoundedRect(shadowBase.adjusted(-grow, -grow, grow, grow),
@@ -460,13 +455,41 @@ void TabBar::paintCurrentTab(QPainter& painter, int dragged) const
     }
     // Elevated is white in Light; in Dark it sits below the row hover, so the
     // lighter Hover step reads as raised there.
-    QColor fill = ThemePalette::color(m_dark ? ThemePalette::Hover : ThemePalette::Elevated, m_dark);
-    if (index == dragged)
+    QColor fill = ThemePalette::color(dark ? ThemePalette::Hover : ThemePalette::Elevated, dark);
+    if (dragged)
         fill = draggedTabFill(fill);
     ThemeCard::paintRounded(painter, box, fill,
-                            ThemePalette::color(m_dark ? ThemePalette::Active : ThemePalette::Border, m_dark),
+                            ThemePalette::color(dark ? ThemePalette::Active : ThemePalette::Border, dark),
                             ThemeCard::TabRadius);
     painter.restore();
+}
+
+void TabBar::paintCurrentTab(QPainter& painter, int dragged) const
+{
+    const int index = currentIndex();
+    if (index < 0 || tabBox(index).isEmpty())
+        return;
+    painter.save();
+    painter.setClipRect(tabArea());
+    paintActivePill(painter, tabBox(index), m_dark, index == dragged);
+    painter.restore();
+}
+
+// The pinned page keeps a selectable slot in Qt's stack for keyboard navigation.
+// Only its corner button occupies space. Keep the normal strip height even alone.
+QSize TabBar::tabSizeHint(int index) const
+{
+    QSize size = QTabBar::tabSizeHint(index);
+    if (index == 0 && tabText(index).isEmpty())
+        size.setWidth(0);
+    return size;
+}
+
+QSize TabBar::minimumTabSizeHint(int index) const
+{
+    if (index == 0 && tabText(index).isEmpty())
+        return tabSizeHint(index);
+    return QTabBar::minimumTabSizeHint(index);
 }
 
 // A dragged tab that is not the current one has no pill of its own, so it gets
@@ -522,6 +545,69 @@ void TabBar::paintEvent(QPaintEvent* event)
     }
 }
 
+
+class TabWidget::HomeButton : public QAbstractButton {
+public:
+    explicit HomeButton(TabWidget* tabs) : QAbstractButton(tabs), m_tabs(tabs)
+    {
+        setToolTip(tr("Start Page"));
+        setAccessibleName(toolTip());
+        setFocusPolicy(Qt::TabFocus);
+        m_hover.setEasingCurve(QEasingCurve::OutCubic);
+        connect(&m_hover, &QVariantAnimation::valueChanged, this, [this](const QVariant& value) {
+            m_level = value.toReal();
+            update();
+        });
+    }
+
+    QSize sizeHint() const override { return {42, 40}; }
+
+protected:
+    void enterEvent(QEnterEvent*) override { fade(true); }
+    void leaveEvent(QEvent*) override { fade(false); }
+
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter painter(this);
+        const QRect box = rect().adjusted(0, kTabTopMargin, -kTabSpacing, -kTabBottomMargin);
+        const bool dark = m_tabs->m_darkMode;
+        const bool active = m_tabs->homeActive();
+        if (active) {
+            paintActivePill(painter, box, dark, false);
+        } else if (m_level > 0) {
+            painter.setOpacity(m_level);
+            ThemeCard::paintRounded(painter, box, dark ? QColor(255, 255, 255, 9) : QColor(0, 0, 0, 11),
+                                    Qt::transparent, ThemeCard::TabRadius);
+            painter.setOpacity(1);
+        }
+        if (hasFocus())
+            ThemeCard::paintRounded(painter, box, Qt::transparent,
+                                    ThemePalette::color(ThemePalette::Accent, dark), ThemeCard::TabRadius);
+        const QColor color = ThemePalette::color(active || underMouse() ? ThemePalette::Text
+                                                                        : ThemePalette::TextSecondary, dark);
+        if (color != m_color) {
+            m_color = color;
+            m_icon = IconHelper::materialIconOutlined(QChar(0xE88A), color);
+        }
+        m_icon.paint(&painter, QStyle::alignedRect(layoutDirection(), Qt::AlignCenter, QSize(20, 20), box));
+    }
+
+private:
+    void fade(bool hover)
+    {
+        m_hover.stop();
+        m_hover.setDuration(Motion::duration(hover ? Motion::HoverInMs : Motion::HoverOutMs));
+        m_hover.setStartValue(m_level);
+        m_hover.setEndValue(hover ? 1.0 : 0.0);
+        m_hover.start();
+    }
+
+    TabWidget* m_tabs;
+    QVariantAnimation m_hover;
+    qreal m_level = 0;
+    QColor m_color;
+    QIcon m_icon;
+};
 
 class TabWidget::CloseTabButton : public QToolButton {
 public:
@@ -878,8 +964,44 @@ int TabWidget::addNewTab(const QString& filePath, bool activate,
     return idx;
 }
 
+void TabWidget::setHomeTabVisible(bool visible)
+{
+    if (visible == m_homeVisible)
+        return;
+    m_homeVisible = visible;
+    if (!m_home) {
+        m_home = new HomeButton(this);
+        setCornerWidget(m_home, Qt::TopLeftCorner);
+        m_home->installEventFilter(this);
+        connect(m_home, &QAbstractButton::clicked, this, &TabWidget::homeRequested);
+    }
+    m_home->setVisible(visible);
+    // Convert an already open Start Page in place, preserving its content and focus.
+    const int index = m_pages.indexOf(nullptr);
+    if (index >= 0) {
+        if (visible) {
+            tabBar()->moveTab(index, 0);
+            if (QWidget* button = tabBar()->tabButton(0, QTabBar::RightSide)) {
+                tabBar()->setTabButton(0, QTabBar::RightSide, nullptr);
+                button->deleteLater();
+            }
+            setTabText(0, {});
+        } else {
+            setTabText(index, m_home->toolTip());
+            tabBar()->setTabButton(index, QTabBar::RightSide, makeCloseButton(widget(index)));
+        }
+    }
+    updateTabBarLayout();
+}
+
 int TabWidget::addSpecialTab(QWidget* widget, const QString& title)
 {
+    if (m_homeVisible) {
+        m_pages.prepend(nullptr);
+        insertTab(0, widget, QString());
+        setCurrentIndex(0);
+        return 0;
+    }
     m_pages.append(nullptr);
     const int index = addTab(widget, title);
     tabBar()->setTabButton(index, QTabBar::RightSide, makeCloseButton(widget));
@@ -941,7 +1063,7 @@ int TabWidget::insertTabPage(TabPage* page, int index, bool activate)
 {
     if (!page)
         return -1;
-    index = qBound(0, index, m_pages.size());
+    index = qBound(firstRegularTab(), index, m_pages.size());
     page->splitter->setParent(this);
     m_pages.insert(index, page);
     const int inserted = insertTab(index, page->splitter, page->model->displayName());
@@ -972,7 +1094,7 @@ int TabWidget::indexOf(TabPage* page) const
 
 void TabWidget::moveTabPage(int from, int to)
 {
-    if (from < 0 || from >= count() || to < 0 || to >= count() || from == to)
+    if (from < firstRegularTab() || from >= count() || to < firstRegularTab() || to >= count() || from == to)
         return;
     tabBar()->moveTab(from, to);
 }
@@ -1032,6 +1154,8 @@ void TabWidget::refreshTitle(int index)
 void TabWidget::setDarkMode(bool dark)
 {
     m_darkMode = dark;
+    if (m_home)
+        m_home->update();
     for (auto* p : m_pages) {
         if (!p)
             continue;
@@ -1095,6 +1219,8 @@ void TabWidget::setSpellCheckActive(bool active)
 // ---------------------------------------------------------------------------
 void TabWidget::onCurrentChanged(int index)
 {
+    if (m_home)
+        m_home->update();
     if (TabPage* p = pageAt(index))
         emit editorActivated(p->editor, p->preview);
     else

@@ -114,8 +114,12 @@ void MainWindow::discardTabForDuplicate(int tabIndex)
 void MainWindow::closeLaterIfEmpty()
 {
     QTimer::singleShot(0, this, [this]() {
-        if (m_tabs && m_tabs->count() == 0)
-            close();
+        if (m_tabs && m_tabs->count() == 0) {
+            if (m_tabs->homeTabVisible())
+                showStartPage();
+            else
+                close();
+        }
     });
 }
 
@@ -286,6 +290,10 @@ void MainWindow::showPreferences(std::optional<PreferencesTargets::Id> target)
     if (dlg.exec() == QDialog::Accepted) {
         m_restoreSessionOnStartup = dlg.restoreSessionOnStartup();
         setShowStartPageOnStartup(dlg.showStartPageOnStartup());
+        for (QWidget* top : QApplication::topLevelWidgets()) {
+            if (auto* window = qobject_cast<MainWindow*>(top); window && window->m_tabs)
+                window->m_tabs->setHomeTabVisible(dlg.showHomeTab());
+        }
         m_closeAppOnLastTabClose = dlg.closeAppOnLastTabClose();
         m_defaultSaveFolder = dlg.defaultSaveFolder();
         m_openPdfExternally = dlg.openPdfExternally();
@@ -2692,7 +2700,7 @@ bool MainWindow::confirmSaveBeforeUpdate()
 // ---------------------------------------------------------------------------
 void MainWindow::onTabCloseRequested(int index)
 {
-    if (!confirmClose(index)) return;
+    if (index < m_tabs->firstRegularTab() || !confirmClose(index)) return;
 
     if (TabPage* pg = m_tabs->pageAt(index)) {
         DocumentSaveCoordinator::invalidate(pg->model->saveState());
@@ -2715,7 +2723,9 @@ void MainWindow::onTabCloseRequested(int index)
     }
     m_tabs->closeTabAt(index);
     if (m_tabs->count() == 0) {
-        if (m_closeAppOnLastTabClose) {
+        if (m_tabs->homeTabVisible()) {
+            showStartPage();
+        } else if (m_closeAppOnLastTabClose) {
             close();
             return;
         } else {
@@ -2905,7 +2915,9 @@ void MainWindow::onWorkspacePathsDeleted(const QStringList& paths)
         }
 
         if (window->m_tabs->count() == 0) {
-            if (window->m_closeAppOnLastTabClose)
+            if (window->m_tabs->homeTabVisible())
+                window->showStartPage();
+            else if (window->m_closeAppOnLastTabClose)
                 window->close();
             else
                 window->newFile();
@@ -2933,7 +2945,7 @@ void MainWindow::showTabContextMenu(int index, QPoint globalPos)
 
     // ── Close Other Tabs ─────────────────────────────────────────
     QAction* actCloseOthers = menu.addAction(tr("Close Other Tabs"));
-    actCloseOthers->setEnabled(m_tabs->count() > 1);
+    actCloseOthers->setEnabled(m_tabs->regularTabCount() > 1);
     connect(actCloseOthers, &QAction::triggered, this, [this, index]() {
         // Capture the target by pointer so the identity check stays correct even
         // as left-side closures shift the target's numeric index downward.
@@ -2957,7 +2969,7 @@ void MainWindow::showTabContextMenu(int index, QPoint globalPos)
     
     // ── Close Tabs to the Left ────────────────────────────────────
     QAction* actCloseLeft = menu.addAction(tr("Close Tabs to the Left"));
-    const bool hasLeft = (index > 0);
+    const bool hasLeft = index > m_tabs->firstRegularTab();
     actCloseLeft->setEnabled(hasLeft);
     connect(actCloseLeft, &QAction::triggered, this, [this, index]() {
         for (int i = index - 1; i >= 0; --i)
@@ -3693,7 +3705,7 @@ void MainWindow::recordClosedTab(int index, const TabPage* page)
         return;
 
     ClosedTabRecord record;
-    record.index = index;
+    record.index = index - m_tabs->firstRegularTab();
     record.state = captureTabState(page);
     record.untitled = page->model->isUntitled();
     if (record.untitled) {
@@ -3789,7 +3801,7 @@ void MainWindow::reopenClosedTab()
     }
 
     if (index >= 0 && m_tabs->count() > 0)
-        m_tabs->moveTabPage(index, qBound(0, record.index, m_tabs->count() - 1));
+        m_tabs->moveTabPage(index, qMin(record.index + m_tabs->firstRegularTab(), m_tabs->count() - 1));
 
     updateWindowTitle();
     syncCurrentTabUi();

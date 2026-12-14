@@ -352,7 +352,7 @@ void MainWindow::restoreLoadedSessionTab(int stateIndex, bool active, EditableTe
     }
 
     if (index >= 0) {
-        const int targetIndex = qMin(stateIndex, m_tabs->count() - 1);
+        const int targetIndex = qMin(stateIndex + m_tabs->firstRegularTab(), m_tabs->count() - 1);
         m_tabs->moveTabPage(index, targetIndex);
         if (previous)
             m_tabs->setCurrentWidget(previous);
@@ -496,6 +496,7 @@ void MainWindow::readSettings()
     restoreGeometry(s.value(QStringLiteral("geometry")).toByteArray());
     m_recentFilesMgr->setFiles(s.value(QStringLiteral("recentFiles")).toStringList(),
                                s.value(QStringLiteral("recentFilesMetadata")).toMap());
+    m_tabs->setHomeTabVisible(s.value(QStringLiteral("showHomeTab"), true).toBool());
     m_showStartPageOnStartup = s.value(QStringLiteral("showStartPageOnStartup"), true).toBool();
     m_startPageZoom = StartPageWidget::normalizedZoom(
         s.value(QStringLiteral("startPage/zoom"), StartPageWidget::DefaultZoom).toInt());

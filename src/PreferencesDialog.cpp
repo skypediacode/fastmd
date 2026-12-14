@@ -231,6 +231,7 @@ PreferencesDialog::PreferencesDialog(QWidget* parent)
     mainLayout->addWidget(buttonBox);
 
     QSettings s;
+    m_showHomeTabCheckbox->setChecked(s.value(QStringLiteral("showHomeTab"), true).toBool());
     m_showStartPageCheckbox->setChecked(s.value(QStringLiteral("showStartPageOnStartup"), true).toBool());
     m_restoreSessionCheckbox->setChecked(s.value(QStringLiteral("restoreSessionOnStartup"), false).toBool());
     m_closeAppOnLastTabCloseCheckbox->setChecked(s.value(QStringLiteral("closeAppOnLastTabClose"), true).toBool());
@@ -266,6 +267,7 @@ PreferencesDialog::PreferencesDialog(QWidget* parent)
             return;
         }
         QSettings s;
+        s.setValue(QStringLiteral("showHomeTab"), showHomeTab());
         s.setValue(QStringLiteral("showStartPageOnStartup"), showStartPageOnStartup());
         s.setValue(QStringLiteral("restoreSessionOnStartup"), m_restoreSessionCheckbox->isChecked());
         s.setValue(QStringLiteral("closeAppOnLastTabClose"), m_closeAppOnLastTabCloseCheckbox->isChecked());
@@ -292,6 +294,11 @@ PreferencesDialog::PreferencesDialog(QWidget* parent)
 bool PreferencesDialog::restoreSessionOnStartup() const
 {
     return m_restoreSessionCheckbox->isChecked();
+}
+
+bool PreferencesDialog::showHomeTab() const
+{
+    return m_showHomeTabCheckbox->isChecked();
 }
 
 bool PreferencesDialog::showStartPageOnStartup() const
@@ -508,8 +515,10 @@ void PreferencesDialog::setupGeneralTab(QWidget* tab)
     auto* tabsTitle = new QLabel(tr("Tabs"), tab);
     tabsTitle->setFont(titleFont);
     tabsGroup->addWidget(tabsTitle);
+    m_showHomeTabCheckbox = new QCheckBox(tr("Show Home tab"), tab);
+    tabsGroup->addWidget(m_showHomeTabCheckbox);
     m_closeAppOnLastTabCloseCheckbox = new QCheckBox(tr("Close the application when the last tab is closed"), tab);
-    m_closeAppOnLastTabCloseCheckbox->setToolTip(tr("If disabled, closing the last tab will replace it with a new document instead of closing the application."));
+    m_closeAppOnLastTabCloseCheckbox->setToolTip(tr("Applies when the Home tab is hidden. If unchecked, closing the last tab opens a new document."));
     tabsGroup->addWidget(m_closeAppOnLastTabCloseCheckbox);
     layout->addLayout(tabsGroup);
 

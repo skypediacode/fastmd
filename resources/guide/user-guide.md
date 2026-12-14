@@ -674,7 +674,13 @@ fastmd "C:\My Notes\read me.md" --output "C:\Exports\read me.pdf" --force
 File ▸ **Preferences…** (`Ctrl+,`)
 
 After the one-time Welcome, FastMD opens the **Start Page** when there is no
-session or file to open. Use **View ▸ Start Page** to return to it any time.
+session or file to open. Click the fixed **Home** tab or choose **View ▸ Start Page**
+to return at any time. With Home visible, closing the last document returns
+to the Start Page. **Ctrl+W** there closes the window only when no documents
+remain. Turn off **Show Home tab** in **Preferences ▸ General ▸ Tabs** to
+restore the regular, closable Start Page tab and the last-tab preference.
+This setting is independent of startup.
+
 Open a recent file to resume editing, or open a recent folder to switch
 workspaces. Right-click an entry to pin or remove it. Each **Clear** button
 keeps pinned entries in its list. Change **Show Start Page on startup** on

@@ -581,6 +581,11 @@ void run()
             startAction->trigger();
             CHECK(window.tabWidget()->count() == documentCount + 1);
             closeAction->trigger();
+            CHECK(window.tabWidget()->homeActive());
+            CHECK(window.tabWidget()->regularTabCount() == documentCount);
+            CHECK(!saveAction->isEnabled());
+            window.tabWidget()->setHomeTabVisible(false);
+            closeAction->trigger();
             CHECK(window.tabWidget()->count() == documentCount);
             CHECK(window.tabWidget()->currentEditor() == previousEditor);
             CHECK(saveAction->isEnabled());

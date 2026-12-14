@@ -63,6 +63,8 @@ signals:
     void emptyAreaContextMenuRequested(QPoint globalPos);
     void tabDragStarted(qulonglong pageId, QPoint globalPress, QPoint globalPosition);
 protected:
+    QSize tabSizeHint(int index) const override;
+    QSize minimumTabSizeHint(int index) const override;
     void mouseDoubleClickEvent(QMouseEvent* event) override {
         if (event->button() == Qt::LeftButton) {
             const int idx = tabAt(event->pos());
@@ -165,6 +167,12 @@ public:
     int  addNewTab(const QString& filePath = {}, bool activate = true,
                    const RestoredTabSettings* restoredSettings = nullptr,
                    const GitDiffSpec* diffSpec = nullptr);
+    void setHomeTabVisible(bool visible);
+    bool homeTabVisible() const { return m_homeVisible; }
+    // Home occupies a stack slot only after the Start Page has been requested.
+    int firstRegularTab() const { return m_homeVisible && !m_pages.isEmpty() && !m_pages.first() ? 1 : 0; }
+    int regularTabCount() const { return count() - firstRegularTab(); }
+    bool homeActive() const { return currentIndex() == 0 && firstRegularTab() == 1; }
     int addSpecialTab(QWidget* widget, const QString& title);
     void closeTabAt(int index);
     TabPage* takeTabPage(int index);
@@ -214,6 +222,7 @@ protected:
     void tabRemoved(int index) override;
 
 signals:
+    void homeRequested();
     void editorActivated(MarkdownEditor* editor, PreviewWidget* preview);
     void tabClosed(int index);
     void outlineRequested();
@@ -232,6 +241,9 @@ private slots:
     void onCloseRequested(int index);
 
 private:
+    class HomeButton;
+    HomeButton* m_home = nullptr;
+    bool m_homeVisible = false;
     class CloseTabButton;
     QWidget* makeCloseButton(QWidget* widget);
     QTimer*  ensureSplitterPersistTimer();

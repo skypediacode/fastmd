@@ -29,6 +29,7 @@ class StartPageTest : public QObject {
 private slots:
     void migratesAndPersistsHistory()
     {
+        QVERIFY(StartupSettings::preloads(QStringLiteral("showHomeTab")));
         RecentHistory files(3);
         files.initialize({QStringLiteral("C:\\Notes\\one.md"), QStringLiteral("c:/notes/./ONE.md"),
                           QStringLiteral("C:/Notes/two.md"), QStringLiteral("C:/missing.md")}, {});

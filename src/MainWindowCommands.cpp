@@ -525,9 +525,9 @@ void MainWindow::registerCommands()
     };
 
     addCustom(tr("File"), tr("Close All Tabs"), [this]() {
-        for (int i = m_tabs->count() - 1; i >= 0; --i)
+        for (int i = m_tabs->count() - 1; i >= m_tabs->firstRegularTab(); --i)
             onTabCloseRequested(i);
-    }, [this]() { return m_tabs && m_tabs->count() > 0; });
+    }, [this]() { return m_tabs && m_tabs->regularTabCount() > 0; });
 
     // The tab context menu is built on demand, so its actions cannot be
     // harvested by the palette. These mirror them against the current tab,
@@ -543,7 +543,9 @@ void MainWindow::registerCommands()
             if (m_tabs->widget(i) != keepPage)
                 onTabCloseRequested(i);
         }
-    }, [this]() { return m_tabs && m_tabs->count() > 1; });
+    }, [this]() {
+        return m_tabs && !m_tabs->homeActive() && m_tabs->regularTabCount() > 1;
+    });
 
     addCustom(tr("File"), tr("Close Tabs to the Right"), [this]() {
         if (!m_tabs)
@@ -552,7 +554,7 @@ void MainWindow::registerCommands()
         for (int i = m_tabs->count() - 1; i > current; --i)
             onTabCloseRequested(i);
     }, [this]() {
-        return m_tabs && m_tabs->currentIndex() >= 0
+        return m_tabs && m_tabs->currentIndex() >= m_tabs->firstRegularTab()
             && m_tabs->currentIndex() < m_tabs->count() - 1;
     });
 
@@ -563,7 +565,7 @@ void MainWindow::registerCommands()
         for (int i = current - 1; i >= 0; --i)
             onTabCloseRequested(i);
     }, [this]() {
-        return m_tabs && m_tabs->currentIndex() > 0;
+        return m_tabs && m_tabs->currentIndex() > m_tabs->firstRegularTab();
     });
 
     addCustom(tr("File"), tr("Clear Recent Files"), [this]() {

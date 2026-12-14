@@ -140,7 +140,11 @@ TabWidget* TabDragController::tabWidgetAt(const QPoint& globalPosition, MainWind
         if (!candidate || !candidate->isVisible())
             continue;
         TabWidget* tabs = candidate->tabWidget();
-        if (tabs && tabs->tabBar()->rect().contains(tabs->tabBar()->mapFromGlobal(globalPosition))) {
+        if (!tabs)
+            continue;
+        // Dropping over Home means before the first document, not a detach.
+        const QRect strip = tabs->tabBar()->geometry().adjusted(-tabs->tabBar()->x(), 0, 0, 0);
+        if (strip.contains(tabs->mapFromGlobal(globalPosition))) {
             if (window)
                 *window = candidate;
             return tabs;
@@ -155,6 +159,8 @@ int TabDragController::insertionIndex(TabWidget* tabs, const QPoint& globalPosit
 {
     QTabBar* bar = tabs->tabBar();
     const QPoint pos = bar->mapFromGlobal(globalPosition);
+    if (pos.x() < 0)
+        return tabs->firstRegularTab();
     int index = bar->tabAt(pos);
     if (index < 0)
         return tabs->count();

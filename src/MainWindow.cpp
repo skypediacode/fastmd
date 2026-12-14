@@ -448,6 +448,7 @@ MainWindow::MainWindow(QWidget* parent, StartupMode mode, StartupSettings startu
     connect(m_tabs, &TabWidget::tabRenameRequested,    this, &MainWindow::renameTab);
     connect(m_tabs, &TabWidget::tabContextMenuRequested, this, &MainWindow::showTabContextMenu);
     connect(m_tabs, &TabWidget::tabBarContextMenuRequested, this, &MainWindow::showTabBarContextMenu);
+    connect(m_tabs, &TabWidget::homeRequested, this, &MainWindow::showStartPage);
     connect(m_tabs, &TabWidget::newTabRequested, this, &MainWindow::newFile);
     connect(m_tabs, &TabWidget::diffZoomChanged, this, &MainWindow::setDiffZoomDelta);
     connect(m_tabs, &TabWidget::tabDragStarted, this,
@@ -1406,6 +1407,11 @@ void MainWindow::createMenus()
     file->addSeparator();
     m_fileMenu = file;
     m_actFileCloseTab = mkAct(file, tr("Close &Tab"), CommandShortcutRegistry::defaultShortcut(CommandId::FileCloseTab), this, [this] {
+        if (m_tabs->homeActive()) {
+            if (m_tabs->regularTabCount() == 0)
+                close();
+            return;
+        }
         if (m_tabs->count() > 0)
             onTabCloseRequested(m_tabs->currentIndex());
     });
