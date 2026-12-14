@@ -1096,9 +1096,7 @@ bool MainWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr
         // its replacement exists yet.
         if (msg->wParam) {
             NativeWindowFrame::applyBorderlessNcCalcSize(
-                msg->hwnd, reinterpret_cast<void*>(msg->lParam),
-                NativeWindowFrame::MaximizedTopBorder::Client);
-            syncMaximizedTopPadding(msg->hwnd);
+                *this, msg->hwnd, reinterpret_cast<void*>(msg->lParam));
             *result = 0;
             return true;
         }
@@ -1310,21 +1308,6 @@ qintptr MainWindow::titleBarHitTest(int screenX, int screenY)
         }
     }
     return HTCLIENT;
-}
-
-void MainWindow::syncMaximizedTopPadding(void* hwnd)
-{
-    const auto window = static_cast<HWND>(hwnd);
-    // A minimized window keeps the padding of the state it will restore to.
-    if (IsIconic(window))
-        return;
-    const int padding = NativeWindowFrame::isMaximized(hwnd)
-        ? NativeWindowFrame::maximizedTopPadding(NativeWindowFrame::frameThicknessY(hwnd),
-                                                 GetDpiForWindow(window) / 96.0)
-        : 0;
-    const QMargins margins = contentsMargins();
-    if (margins.top() != padding)
-        setContentsMargins(margins.left(), padding, margins.right(), margins.bottom());
 }
 
 void MainWindow::showWindowSystemMenu(const QPoint& windowPos)

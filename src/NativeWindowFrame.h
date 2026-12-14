@@ -14,11 +14,13 @@
 //
 // The classification is pure and lives here rather than in either window so a
 // single authority can be regression-tested without a GUI (see
-// tests/NativeWindowFrameTest.cpp).
+// tests/WindowChromeTest.cpp).
 
 #include <QPoint>
 #include <QRect>
 #include <QtGlobal>
+
+class QWidget;
 
 namespace NativeWindowFrame {
 
@@ -49,7 +51,7 @@ ResizeEdge withoutTopEdge(ResizeEdge edge);
 //   Client:    keep it in the client area, off-screen; the window pads its own
 //              content down by maximizedTopPadding() instead. Windows clips a
 //              maximized window to its monitor, so the strip never shows.
-// MainWindow uses Client: DWM's open animation for a window shown maximized
+// Both windows use Client: DWM's open animation for a window shown maximized
 // (SW_SHOWMAXIMIZED from hidden, i.e. every maximized launch) lands its last
 // frame roughly (caption height - top inset) px too high when the client top
 // is inset by anything but zero or a full standard caption, and the window
@@ -91,10 +93,9 @@ int frameThicknessY(void* hwnd);
 // WM_NCCALCSIZE of a maximize, and false again inside that of a restore.
 bool isMaximized(void* hwnd);
 
-// Shrinks an in-flight WM_NCCALCSIZE (wParam == TRUE) rect by
-// borderlessClientInsets(), leaving no room for a caption.
-void applyBorderlessNcCalcSize(void* hwnd, void* ncCalcSizeParams,
-                               MaximizedTopBorder topBorder = MaximizedTopBorder::NonClient);
+// Keep the top border in the client area and pad the widget before WM_SIZE
+// lays out its children. Native hit tests must use child-local coordinates.
+void applyBorderlessNcCalcSize(QWidget& widget, void* hwnd, void* ncCalcSizeParams);
 
 // HTLEFT/HTTOPRIGHT/... for an edge, or HTNOWHERE for None.
 int hitTestCodeForEdge(ResizeEdge edge);

@@ -103,10 +103,8 @@ void testMaximizedTopBorderStaysClientWhenAsked()
                      9, 0, 9, 9));
     CHECK(sameInsets(NativeWindowFrame::borderlessClientInsets(9, 9, false, MaximizedTopBorder::Client),
                      9, 0, 9, 9));
-    // Maximized: the detached terminal still reserves the off-screen top
-    // border; MainWindow keeps it client area. Any top inset other than zero
-    // makes DWM's open animation for a window launched maximized end too high
-    // and snap down (measured: 19px at 125%, 22px at 150%).
+    // Maximized: both windows keep the top border in the client area.
+    // A partial inset makes DWM finish the open animation too high.
     CHECK(sameInsets(NativeWindowFrame::borderlessClientInsets(9, 9, true, MaximizedTopBorder::NonClient),
                      9, 9, 9, 9));
     CHECK(sameInsets(NativeWindowFrame::borderlessClientInsets(11, 11, true, MaximizedTopBorder::Client),

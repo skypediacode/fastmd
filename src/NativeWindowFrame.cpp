@@ -3,6 +3,7 @@
 #include <QtMath>
 
 #ifdef Q_OS_WIN
+#include <QWidget>
 #include <windows.h>
 #endif
 
@@ -77,15 +78,26 @@ bool isMaximized(void* hwnd)
         && placement.showCmd == SW_SHOWMAXIMIZED;
 }
 
-void applyBorderlessNcCalcSize(void* hwnd, void* ncCalcSizeParams, MaximizedTopBorder topBorder)
+void applyBorderlessNcCalcSize(QWidget& widget, void* hwnd, void* ncCalcSizeParams)
 {
     auto* params = static_cast<NCCALCSIZE_PARAMS*>(ncCalcSizeParams);
-    const Insets insets = borderlessClientInsets(frameThicknessX(hwnd), frameThicknessY(hwnd),
-                                                 isMaximized(hwnd), topBorder);
+    const bool maximized = isMaximized(hwnd);
+    const int frameY = frameThicknessY(hwnd);
+    const Insets insets = borderlessClientInsets(frameThicknessX(hwnd), frameY, maximized,
+                                                 MaximizedTopBorder::Client);
     params->rgrc[0].left   += insets.left;
     params->rgrc[0].top    += insets.top;
     params->rgrc[0].right  -= insets.right;
     params->rgrc[0].bottom -= insets.bottom;
+
+    // A minimized window keeps the padding of the state it will restore to.
+    const auto window = static_cast<HWND>(hwnd);
+    if (IsIconic(window))
+        return;
+    const int padding = maximized ? maximizedTopPadding(frameY, GetDpiForWindow(window) / 96.0) : 0;
+    const QMargins margins = widget.contentsMargins();
+    if (margins.top() != padding)
+        widget.setContentsMargins(margins.left(), padding, margins.right(), margins.bottom());
 }
 
 int hitTestCodeForEdge(ResizeEdge edge)

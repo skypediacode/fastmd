@@ -469,7 +469,7 @@ if(FASTMD_BUILD_TESTS)
 
     add_executable(WindowChromeTest tests/WindowChromeTest.cpp src/NativeWindowFrame.cpp)
     target_include_directories(WindowChromeTest PRIVATE src)
-    target_link_libraries(WindowChromeTest PRIVATE Qt6::Core)
+    target_link_libraries(WindowChromeTest PRIVATE Qt6::Widgets)
 
     add_executable(MenuShortcutContextTest tests/MenuShortcutContextTest.cpp src/WindowTitleBar.cpp)
     target_include_directories(MenuShortcutContextTest PRIVATE src)

@@ -233,6 +233,16 @@ bool DetachedTerminalWindow::eventFilter(QObject* watched, QEvent* event)
 }
 
 #ifdef Q_OS_WIN
+namespace {
+QPoint panelPoint(HWND hwnd, POINT point, const QWidget& panel)
+{
+    ScreenToClient(hwnd, &point);
+    const qreal dpr = panel.devicePixelRatioF();
+    // The maximized shell pads its direct child past the off-screen border.
+    return QPoint(qRound(point.x / dpr), qRound(point.y / dpr)) - panel.pos();
+}
+}
+
 bool DetachedTerminalWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr* result)
 {
     if (eventType == "windows_generic_MSG") {
@@ -242,7 +252,7 @@ bool DetachedTerminalWindow::nativeEvent(const QByteArray& eventType, void* mess
                 // The DWM "borderless window" technique, shared with
                 // MainWindow's custom title bar -- see NativeWindowFrame.h.
                 NativeWindowFrame::applyBorderlessNcCalcSize(
-                    msg->hwnd, reinterpret_cast<void*>(msg->lParam));
+                    *this, msg->hwnd, reinterpret_cast<void*>(msg->lParam));
                 *result = 0;
                 return true;
             }
@@ -279,10 +289,7 @@ bool DetachedTerminalWindow::nativeEvent(const QByteArray& eventType, void* mess
             // leaves the resize grip. WM_SETCURSOR is delivered for that move
             // regardless; explicitly restore the ordinary header cursor.
             if (m_content) {
-                POINT clientPt = cursor;
-                ScreenToClient(msg->hwnd, &clientPt);
-                const qreal dpr = devicePixelRatioF();
-                const QPoint local(qRound(clientPt.x / dpr), qRound(clientPt.y / dpr));
+                const QPoint local = panelPoint(msg->hwnd, cursor, *m_content);
                 if (local.y() >= 0 && local.y() < m_content->headerHeight()) {
                     SetCursor(LoadCursor(nullptr, IDC_ARROW));
                     *result = TRUE;
@@ -312,10 +319,7 @@ qintptr DetachedTerminalWindow::hitTestNative(int x, int y)
     }
 
     if (m_content) {
-        POINT clientPt{ x, y };
-        ScreenToClient(hwnd, &clientPt);
-        const qreal dpr = devicePixelRatioF();
-        const QPoint local(qRound(clientPt.x / dpr), qRound(clientPt.y / dpr));
+        const QPoint local = panelPoint(hwnd, { x, y }, *m_content);
         if (local.y() >= 0 && local.y() < m_content->headerHeight()) {
             // Buttons (New Terminal, shell dropdown, More, Attach, Close, ...)
             // keep their ordinary click behavior; the bare header strip --
