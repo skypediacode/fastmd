@@ -338,6 +338,10 @@ private:
     // Classifies a WM_NCHITTEST screen point (physical pixels) as a resize
     // border, a title-bar zone, or ordinary client content.
     qintptr titleBarHitTest(int screenX, int screenY);
+    // While maximized, the off-screen top resize border stays client area
+    // (MaximizedTopBorder::Client); this pads the content down past it. Run
+    // from WM_NCCALCSIZE, ahead of the WM_SIZE that lays the window out.
+    void syncMaximizedTopPadding(void* hwnd);
     // Opens the window's own system menu. The QPoint overload takes a point in
     // this window's logical coordinates (the app icon's left click); the other
     // takes physical screen pixels (the caption's right click, whose message

@@ -90,6 +90,49 @@ void testDroppingTheTopEdgeKeepsTheHorizontalOne()
     CHECK(NativeWindowFrame::withoutTopEdge(Edge::None) == Edge::None);
 }
 
+bool sameInsets(const NativeWindowFrame::Insets& a, int left, int top, int right, int bottom)
+{
+    return a.left == left && a.top == top && a.right == right && a.bottom == bottom;
+}
+
+void testMaximizedTopBorderStaysClientWhenAsked()
+{
+    using NativeWindowFrame::MaximizedTopBorder;
+    // Restored: the top is never inset, whatever the mode.
+    CHECK(sameInsets(NativeWindowFrame::borderlessClientInsets(9, 9, false, MaximizedTopBorder::NonClient),
+                     9, 0, 9, 9));
+    CHECK(sameInsets(NativeWindowFrame::borderlessClientInsets(9, 9, false, MaximizedTopBorder::Client),
+                     9, 0, 9, 9));
+    // Maximized: the detached terminal still reserves the off-screen top
+    // border; MainWindow keeps it client area. Any top inset other than zero
+    // makes DWM's open animation for a window launched maximized end too high
+    // and snap down (measured: 19px at 125%, 22px at 150%).
+    CHECK(sameInsets(NativeWindowFrame::borderlessClientInsets(9, 9, true, MaximizedTopBorder::NonClient),
+                     9, 9, 9, 9));
+    CHECK(sameInsets(NativeWindowFrame::borderlessClientInsets(11, 11, true, MaximizedTopBorder::Client),
+                     11, 0, 11, 11));
+}
+
+void testMaximizedTopPaddingKeepsTheTopRowInTheContent()
+{
+    // 125%: 9 physical px. 7 logical = 8.75px, so physical row 9 (the
+    // monitor's top row) maps to logical 7 and lands in the title bar.
+    CHECK(NativeWindowFrame::maximizedTopPadding(9, 1.25) == 7);
+    CHECK(NativeWindowFrame::maximizedTopPadding(11, 1.5) == 7);
+    CHECK(NativeWindowFrame::maximizedTopPadding(8, 1.0) == 8);
+    CHECK(NativeWindowFrame::maximizedTopPadding(12, 1.5) == 8);  // exact, not 7
+    CHECK(NativeWindowFrame::maximizedTopPadding(16, 2.0) == 8);
+    CHECK(NativeWindowFrame::maximizedTopPadding(0, 1.25) == 0);
+    CHECK(NativeWindowFrame::maximizedTopPadding(9, 0.0) == 0);
+    // Never more than the border itself, and never a whole logical pixel short.
+    for (int frameY = 1; frameY <= 40; ++frameY) {
+        for (const qreal dpr : { 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 3.0, 3.5 }) {
+            const int padding = NativeWindowFrame::maximizedTopPadding(frameY, dpr);
+            CHECK(padding * dpr <= frameY + 1e-9);
+            CHECK((padding + 1) * dpr > frameY);
+        }
+    }
+}
 // The layout of a 1000px-wide title bar: a 30px icon, a menu bar whose items
 // occupy 300px, then empty caption space, then three 46px buttons.
 constexpr int kBarWidth = 1000;
@@ -199,6 +242,8 @@ int main()
     testResizeBordersCoverEveryEdgeAndCorner();
     testPointsOutsideTheWindowAreNotBorders();
     testDroppingTheTopEdgeKeepsTheHorizontalOne();
+    testMaximizedTopBorderStaysClientWhenAsked();
+    testMaximizedTopPaddingKeepsTheTopRowInTheContent();
     testInteractiveRegionsAreNeverCaption();
     testEmptySpaceDragsTheWindow();
     testMenuBarTrailingSpaceStaysDraggable();

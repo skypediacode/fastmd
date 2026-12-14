@@ -1,5 +1,7 @@
 #include "NativeWindowFrame.h"
 
+#include <QtMath>
+
 #ifdef Q_OS_WIN
 #include <windows.h>
 #endif
@@ -40,6 +42,20 @@ ResizeEdge withoutTopEdge(ResizeEdge edge)
     }
 }
 
+Insets borderlessClientInsets(int frameX, int frameY, bool maximized,
+                              MaximizedTopBorder topBorder)
+{
+    const bool reserveTop = maximized && topBorder == MaximizedTopBorder::NonClient;
+    return Insets{ frameX, reserveTop ? frameY : 0, frameX, frameY };
+}
+
+int maximizedTopPadding(int frameY, qreal devicePixelRatio)
+{
+    if (frameY <= 0 || devicePixelRatio <= 0)
+        return 0;
+    return qFloor(frameY / devicePixelRatio + 1e-6);
+}
+
 #ifdef Q_OS_WIN
 int frameThicknessX(void* hwnd)
 {
@@ -53,21 +69,23 @@ int frameThicknessY(void* hwnd)
     return GetSystemMetricsForDpi(SM_CYFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
 }
 
-void applyBorderlessNcCalcSize(void* hwnd, void* ncCalcSizeParams)
+bool isMaximized(void* hwnd)
 {
-    auto* params = static_cast<NCCALCSIZE_PARAMS*>(ncCalcSizeParams);
-    const auto window = static_cast<HWND>(hwnd);
-    const int frameX = frameThicknessX(hwnd);
-    const int frameY = frameThicknessY(hwnd);
-
-    params->rgrc[0].left   += frameX;
-    params->rgrc[0].right  -= frameX;
-    params->rgrc[0].bottom -= frameY;
-
     WINDOWPLACEMENT placement{};
     placement.length = sizeof(WINDOWPLACEMENT);
-    if (GetWindowPlacement(window, &placement) && placement.showCmd == SW_SHOWMAXIMIZED)
-        params->rgrc[0].top += frameY;
+    return GetWindowPlacement(static_cast<HWND>(hwnd), &placement)
+        && placement.showCmd == SW_SHOWMAXIMIZED;
+}
+
+void applyBorderlessNcCalcSize(void* hwnd, void* ncCalcSizeParams, MaximizedTopBorder topBorder)
+{
+    auto* params = static_cast<NCCALCSIZE_PARAMS*>(ncCalcSizeParams);
+    const Insets insets = borderlessClientInsets(frameThicknessX(hwnd), frameThicknessY(hwnd),
+                                                 isMaximized(hwnd), topBorder);
+    params->rgrc[0].left   += insets.left;
+    params->rgrc[0].top    += insets.top;
+    params->rgrc[0].right  -= insets.right;
+    params->rgrc[0].bottom -= insets.bottom;
 }
 
 int hitTestCodeForEdge(ResizeEdge edge)

@@ -41,6 +41,41 @@ ResizeEdge hitTestResizeBorder(const QRect& windowRect, int frameX, int frameY,
 // custom caption has to do the same or its buttons lose their top rows.
 ResizeEdge withoutTopEdge(ResizeEdge edge);
 
+// Where a maximized window's top resize border goes. Windows places a
+// maximized window `frameY` beyond the work area on every side, and the
+// removed caption is no longer there to absorb the top one.
+//   NonClient: inset the client area by it, so the client starts on the
+//              monitor edge.
+//   Client:    keep it in the client area, off-screen; the window pads its own
+//              content down by maximizedTopPadding() instead. Windows clips a
+//              maximized window to its monitor, so the strip never shows.
+// MainWindow uses Client: DWM's open animation for a window shown maximized
+// (SW_SHOWMAXIMIZED from hidden, i.e. every maximized launch) lands its last
+// frame roughly (caption height - top inset) px too high when the client top
+// is inset by anything but zero or a full standard caption, and the window
+// then visibly snaps down into place. A zero inset animates to the real
+// position.
+enum class MaximizedTopBorder { NonClient, Client };
+
+struct Insets {
+    int left = 0;
+    int top = 0;
+    int right = 0;
+    int bottom = 0;
+};
+
+// The amounts WM_NCCALCSIZE shrinks the proposed window rect by. The top edge
+// is left alone for a restored window so the custom title bar can paint all
+// the way up.
+Insets borderlessClientInsets(int frameX, int frameY, bool maximized,
+                              MaximizedTopBorder topBorder);
+
+// Logical top padding standing in for a `frameY`-physical-pixel top border
+// kept in the client area. Rounded down, so the monitor's top physical row
+// always falls inside the content (the title bar keeps Fitts' law); the
+// content sits less than one logical pixel high, inside the off-screen strip.
+int maximizedTopPadding(int frameY, qreal devicePixelRatio);
+
 #ifdef Q_OS_WIN
 // HWND/NCCALCSIZE_PARAMS are passed as void* so <windows.h> stays out of this
 // header (it is included by widgets that must not pull it in transitively).
@@ -52,13 +87,14 @@ ResizeEdge withoutTopEdge(ResizeEdge edge);
 int frameThicknessX(void* hwnd);
 int frameThicknessY(void* hwnd);
 
-// Shrinks an in-flight WM_NCCALCSIZE (wParam == TRUE) rect down to the resize
-// margins, leaving no room for a caption. The top edge is left alone so the
-// custom title bar can paint all the way up; a maximized window gets its top
-// margin added back, because Windows places a maximized window exactly
-// `frameY` beyond the work area on every side and the removed caption is no
-// longer there to absorb it.
-void applyBorderlessNcCalcSize(void* hwnd, void* ncCalcSizeParams);
+// Whether the window's placement is maximized. Already true inside the
+// WM_NCCALCSIZE of a maximize, and false again inside that of a restore.
+bool isMaximized(void* hwnd);
+
+// Shrinks an in-flight WM_NCCALCSIZE (wParam == TRUE) rect by
+// borderlessClientInsets(), leaving no room for a caption.
+void applyBorderlessNcCalcSize(void* hwnd, void* ncCalcSizeParams,
+                               MaximizedTopBorder topBorder = MaximizedTopBorder::NonClient);
 
 // HTLEFT/HTTOPRIGHT/... for an edge, or HTNOWHERE for None.
 int hitTestCodeForEdge(ResizeEdge edge);
