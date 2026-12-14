@@ -193,7 +193,7 @@ pill already define rows; ruled rows read as a legacy data table.
 | Dropdown | `CompactComboBox`; `SearchableComboBox` for long lists. Never a bare `QComboBox`. |
 | Message / choice dialog | `themedMessageBox()` / `ThemedMessageBox` with `bindDialogKey()` letter shortcuts |
 | Toolbar hover | `ToolbarHoverAnimation` overlay (fills only, no outlines) |
-| Painted list/tree row | `ThemeCard::paintRow()` with the `Row*` roles |
+| Painted list/tree row | `ThemeCard::paintRow()` with the `Row*` roles, `RowHoverFade` |
 | Scrollbar under a custom `QStyle` | `FastScrollBar` |
 | Interactive widget row in a `QMenu` | `MenuCommandBar` |
 | Popup with rounded corners | translucent window painting `PE_Widget` (`OutlinePopup`) |
@@ -246,6 +246,27 @@ revisits them; do not copy the inverted style into lists.
 - A secondary action inside a row (pin, reveal, open) gets its own
   `ControlRadius` hover box, so the user can see that it is a separate target
   from the row.
+
+### Motion
+
+- Only hover fills fade, with the affordance that appears with them. Selection,
+  pressed, checked and keyboard focus change immediately. No movement, scaling
+  or bounce.
+- One timing everywhere: `Motion::HoverInMs` (120) and `Motion::HoverOutMs`
+  (170), `OutCubic`. With Windows "Animation effects" off (`Motion::enabled()`),
+  changes are instant.
+- Item views use `RowHoverFade` and pass its `level()` to
+  `ThemeCard::paintRow()`. It snaps instead of fading while scrolling; a view
+  inside a scrolling page calls `resync()` when the page scrolls. Single
+  painted controls run one cached `QVariantAnimation`; toolbar buttons use
+  `ToolbarHoverAnimation`.
+- Popup and overlay open/close motion (menus, Math/Chemistry, Outline, Find),
+  the image viewer toolbar fade and editor smooth scrolling obey
+  `Motion::enabled()` too; never query the Windows setting elsewhere. The Go to
+  Line flash carries information and stays.
+- Keyboard-driven lists (Command Palette), tabs and their close buttons, dialog
+  controls and native menu behaviour are left as they are. Do not add fades to
+  them without a reason.
 
 ## 9. Light and dark consistency
 

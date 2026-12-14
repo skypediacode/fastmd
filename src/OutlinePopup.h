@@ -35,6 +35,7 @@ protected:
     bool eventFilter(QObject* obj, QEvent* event) override;
 
 private:
+    void startShowAnimation(const QRect& startGeometry, const QRect& targetGeometry);
     QTreeWidget* m_tree;
     QLineEdit* m_search;
     QToolButton* m_pinButton;

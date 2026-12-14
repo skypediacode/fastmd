@@ -1,4 +1,5 @@
 #include "ToolbarHoverAnimation.h"
+#include "Motion.h"
 
 #include <QApplication>
 #include <QDir>
@@ -166,6 +167,17 @@ void testSingleHoverOwner()
     CHECK(strip.highlightAlpha(strip.second) > 0);
 }
 
+void testReducedMotionIsInstant()
+{
+    Motion::setEnabledForTesting(false);
+    Strip strip;
+    enter(strip.first);
+    CHECK(strip.highlightAlpha(strip.first) > 0);
+    leave(strip.first);
+    CHECK(strip.highlightAlpha(strip.first) == 0);
+    Motion::setEnabledForTesting(true);
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -176,11 +188,14 @@ int main(int argc, char** argv)
         qputenv("QT_QPA_PLATFORM", "offscreen");
     }
     QApplication app(argc, argv);
+    // Independent of this machine's Animation effects setting.
+    Motion::setEnabledForTesting(true);
     testHoverFadesInAndOut();
     testLeaveBeforeFirstFrameClears();
     testReenterBeforeFirstFrameKeepsHighlight();
     testFastSweepLeavesNoHighlight();
     testSingleHoverOwner();
+    testReducedMotionIsInstant();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

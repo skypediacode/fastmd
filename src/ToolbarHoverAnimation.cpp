@@ -1,4 +1,5 @@
 #include "ToolbarHoverAnimation.h"
+#include "Motion.h"
 #include "ThemePalette.h"
 
 #include <QColor>
@@ -12,9 +13,6 @@
 #include <QWidget>
 
 namespace {
-
-constexpr int kHoverInDuration = 120;
-constexpr int kHoverOutDuration = 170;
 
 // Qt's QStyleSheetStyle takes over panel painting entirely for any widget
 // matched by a QSS rule that sets background/border (the app-wide QToolButton
@@ -283,7 +281,7 @@ private:
             animation->stop();
             if (current == target)
                 return;
-            animation->setDuration(hovered ? kHoverInDuration : kHoverOutDuration);
+            animation->setDuration(Motion::duration(hovered ? Motion::HoverInMs : Motion::HoverOutMs));
             animation->setStartValue(current);
             animation->setEndValue(target);
             animation->start();

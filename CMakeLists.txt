@@ -212,6 +212,8 @@ set(SOURCES
     src/ChemistryPopup.cpp
     src/ToolbarPopupCoordinator.cpp
     src/ToolbarHoverAnimation.cpp
+    src/Motion.cpp
+    src/RowHoverFade.cpp
     src/ToolbarSvgButton.cpp
     src/ToolbarOverflow.cpp
     src/FlowLayout.cpp
@@ -338,7 +340,8 @@ option(FASTMD_BUILD_TESTS "Build FastMD focused regression tests" OFF)
 if(FASTMD_BUILD_TESTS)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     qt_add_executable(StartPageTest tests/StartPageTest.cpp
-        src/StartPage.cpp src/RecentHistory.cpp src/StartupSettings.cpp src/ApplicationTheme.cpp)
+        src/StartPage.cpp src/RecentHistory.cpp src/StartupSettings.cpp src/ApplicationTheme.cpp
+        src/RowHoverFade.cpp src/Motion.cpp)
     target_include_directories(StartPageTest PRIVATE src)
     target_link_libraries(StartPageTest PRIVATE Qt6::Widgets Qt6::Test)
 
@@ -400,7 +403,7 @@ if(FASTMD_BUILD_TESTS)
     add_executable(WorkspaceSearchPanelTest tests/WorkspaceSearchPanelTest.cpp
         src/WorkspaceSearchPanel.cpp src/WorkspaceTextSearch.cpp src/WorkspaceSearchFiles.cpp
         src/MainWindowTextIO.cpp src/SyntaxDefinitionResolver.cpp
-        src/SyntaxHighlightingRepository.cpp src/ApplicationTheme.cpp src/AlignedMenu.h)
+        src/SyntaxHighlightingRepository.cpp src/ApplicationTheme.cpp src/AlignedMenu.h src/Motion.cpp)
     target_include_directories(WorkspaceSearchPanelTest PRIVATE src)
     target_link_libraries(WorkspaceSearchPanelTest PRIVATE Qt6::Widgets Qt6::Concurrent Qt6::Test
         KF6SyntaxHighlighting dwmapi)
@@ -447,10 +450,17 @@ if(FASTMD_BUILD_TESTS)
     target_link_libraries(NativeWindowCursorSyncTest PRIVATE Qt6::Widgets)
 
     add_executable(ToolbarHoverAnimationTest tests/ToolbarHoverAnimationTest.cpp
-        src/ToolbarHoverAnimation.cpp)
+        src/ToolbarHoverAnimation.cpp src/Motion.cpp)
     target_include_directories(ToolbarHoverAnimationTest PRIVATE src)
     target_link_libraries(ToolbarHoverAnimationTest PRIVATE Qt6::Widgets Qt6::Test)
     target_compile_definitions(ToolbarHoverAnimationTest PRIVATE
+        FASTMD_QT_PLATFORMS_DIR="$<TARGET_FILE_DIR:Qt6::Core>/../plugins/platforms")
+
+    add_executable(RowHoverFadeTest tests/RowHoverFadeTest.cpp
+        src/RowHoverFade.cpp src/Motion.cpp)
+    target_include_directories(RowHoverFadeTest PRIVATE src)
+    target_link_libraries(RowHoverFadeTest PRIVATE Qt6::Widgets Qt6::Test)
+    target_compile_definitions(RowHoverFadeTest PRIVATE
         FASTMD_QT_PLATFORMS_DIR="$<TARGET_FILE_DIR:Qt6::Core>/../plugins/platforms")
 
     add_executable(ProportionalSplitterGeometryTest tests/ProportionalSplitterGeometryTest.cpp)

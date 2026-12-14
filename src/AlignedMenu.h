@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Motion.h"
+
 #include <QMenu>
 #include <QPainter>
 #include <QAction>
@@ -101,7 +103,7 @@ protected:
     bool event(QEvent* e) override
     {
         if (e->type() == QEvent::Show) {
-            if (m_showAnimationEnabled) {
+            if (m_showAnimationEnabled && Motion::enabled()) {
                 m_opacityAnim->stop();
                 m_geomAnim->stop();
                 setWindowOpacity(0.0);
@@ -289,7 +291,7 @@ private:
         if (current == target)
             return;
         m_itemHoverAnim->stop();
-        m_itemHoverAnim->setDuration(hovered ? 120 : 170);
+        m_itemHoverAnim->setDuration(Motion::duration(hovered ? Motion::HoverInMs : Motion::HoverOutMs));
         m_itemHoverAnim->setStartValue(current);
         m_itemHoverAnim->setEndValue(target);
         m_itemHoverAnim->start();

@@ -1,4 +1,5 @@
 #include "MathSymbolPopup.h"
+#include "Motion.h"
 #include "IconHelper.h"
 
 #include <QPainter>
@@ -428,7 +429,7 @@ void MathSymbolPopup::hideEvent(QHideEvent* event)
 void MathSymbolPopup::showEvent(QShowEvent* event)
 {
     const QRect targetRect = geometry();
-    if (targetRect.height() > 10) {
+    if (targetRect.height() > 10 && Motion::enabled()) {
         QRect startRect = targetRect;
         startRect.setTop(targetRect.top() - 12);
         startRect.setBottom(targetRect.top() + static_cast<int>(targetRect.height() * 0.85));
@@ -447,6 +448,10 @@ void MathSymbolPopup::showEvent(QShowEvent* event)
         m_geomAnim->setStartValue(startRect);
         m_geomAnim->setEndValue(targetRect);
         m_geomAnim->start();
+    } else {
+        m_opacityAnim->stop();
+        m_geomAnim->stop();
+        setWindowOpacity(1.0);
     }
     QWidget::showEvent(event);
 }

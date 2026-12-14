@@ -3,11 +3,10 @@
 #include "ThemePalette.h"
 #include "IconHelper.h"
 #include "FastScrollBar.h"
+#include "RowHoverFade.h"
 
 #include <QWheelEvent>
 #include <QKeyEvent>
-#include <QPaintEvent>
-#include <QCursor>
 #include <QScrollBar>
 #include <QContextMenuEvent>
 #include <QDragEnterEvent>
@@ -110,15 +109,8 @@ WorkspaceTreeView::WorkspaceTreeView(QWidget* parent)
     // directly instead of going through style()/QSS.
     setVerticalScrollBar(new FastScrollBar(Qt::Vertical, this));
     setHorizontalScrollBar(new FastScrollBar(Qt::Horizontal, this));
-}
 
-void WorkspaceTreeView::paintEvent(QPaintEvent* event)
-{
-    // indexAt() walks the view's layout, so resolving the hovered row inside
-    // drawRow() would repeat that work for every visible row. The cursor
-    // cannot move within a single repaint, so resolve it once here instead.
-    m_hoveredRow = indexAt(viewport()->mapFromGlobal(QCursor::pos()));
-    QTreeView::paintEvent(event);
+    m_hoverFade = new RowHoverFade(this);
 }
 
 QColor WorkspaceTreeView::selectionForeground() const
@@ -131,14 +123,12 @@ void WorkspaceTreeView::drawRow(QPainter* painter, const QStyleOptionViewItem& o
 {
     const bool selected = selectionModel() && selectionModel()->isRowSelected(index.row(), index.parent());
 
-    const bool hovered = m_hoveredRow.isValid() &&
-                         m_hoveredRow.row() == index.row() &&
-                         m_hoveredRow.parent() == index.parent();
+    const qreal hover = m_hoverFade->level(index);
 
     // One continuous surface across the visible viewport, through the Explorer
     // overlay area; the branch and icon remain content painted on top of it.
     ThemeCard::paintRow(*painter, QRect(0, option.rect.top(), viewport()->width(), option.rect.height()),
-                        m_darkTheme, selected, hovered, option.state & QStyle::State_Active);
+                        m_darkTheme, selected, hover > 0.0, option.state & QStyle::State_Active, hover);
 
     // The QSS item backgrounds are transparent; this call paints only the
     // branch/icon/text content over the controlled highlight above.

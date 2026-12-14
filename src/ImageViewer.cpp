@@ -1,4 +1,5 @@
 #include "ImageViewer.h"
+#include "Motion.h"
 #include "DarkTheme.h"
 #include "AlignedMenu.h"
 #include "ImageViewerToolbar.h"
@@ -346,7 +347,7 @@ void ImageViewer::revealToolbar()
         m_toolbar->raise();
     }
     m_toolbarFade->stop();
-    m_toolbarFade->setDuration(kToolbarFadeIn);
+    m_toolbarFade->setDuration(Motion::duration(kToolbarFadeIn));
     m_toolbarFade->setStartValue(m_toolbarOpacity->opacity());
     m_toolbarFade->setEndValue(1.0);
     m_toolbarFade->start();
@@ -360,7 +361,7 @@ void ImageViewer::fadeOutToolbar()
     if (!m_toolbar || !m_toolbar->isVisible() || m_toolbarHovered)
         return;
     m_toolbarFade->stop();
-    m_toolbarFade->setDuration(kToolbarFadeOut);
+    m_toolbarFade->setDuration(Motion::duration(kToolbarFadeOut));
     m_toolbarFade->setStartValue(m_toolbarOpacity->opacity());
     m_toolbarFade->setEndValue(0.0);
     m_toolbarFade->start();

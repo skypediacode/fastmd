@@ -165,7 +165,7 @@ inline void paint(QPainter& painter, const QRect& card, ThemePalette::Role fill,
 // The shared list/tree row background: a rounded fill RowInset px inside the
 // row's horizontal extent. Returns false when the row needs no fill.
 inline bool paintRow(QPainter& painter, const QRect& row, bool dark, bool selected,
-                     bool hovered, bool active = true)
+                     bool hovered, bool active = true, qreal hoverOpacity = 1.0)
 {
     if (!selected && !hovered)
         return false;
@@ -174,7 +174,10 @@ inline bool paintRow(QPainter& painter, const QRect& row, bool dark, bool select
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing, true);
     painter.setPen(Qt::NoPen);
-    painter.setBrush(ThemePalette::color(role, dark));
+    QColor fill = ThemePalette::color(role, dark);
+    if (!selected)
+        fill.setAlphaF(float(fill.alphaF() * hoverOpacity));
+    painter.setBrush(fill);
     painter.drawRoundedRect(QRectF(row.adjusted(RowInset, 1, -RowInset, -1)),
                             ControlRadius, ControlRadius);
     painter.restore();

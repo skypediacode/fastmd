@@ -1,4 +1,5 @@
 #include "FindOverlay.h"
+#include "Motion.h"
 #include "FindController.h"
 #include "MarkdownEditor.h"
 #include "PreviewWidget.h"
@@ -760,6 +761,13 @@ void FindOverlay::doReplaceAll()
 
 void FindOverlay::animateShow()
 {
+    if (!Motion::enabled()) {
+        if (m_showAnimGroup)
+            m_showAnimGroup->stop();
+        m_closing = false;
+        setWindowOpacity(1.0);
+        return;
+    }
     if (!m_showAnimGroup) {
         // Cached rather than rebuilt per open: per-invocation construction of
         // these is a documented source of visible stutter in this codebase.
@@ -798,8 +806,12 @@ void FindOverlay::animateShow()
 
 void FindOverlay::animateHide()
 {
-    if (!m_showAnimGroup) {
+    if (!m_showAnimGroup || !Motion::enabled()) {
+        if (m_showAnimGroup)
+            m_showAnimGroup->stop();
+        m_closing = false;
         hide();
+        setWindowOpacity(1.0);
         return;
     }
     m_showAnimGroup->stop();

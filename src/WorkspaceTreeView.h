@@ -8,6 +8,7 @@
 class QStyle;
 class QPainter;
 class QRect;
+class RowHoverFade;
 
 // The Workspace panel's tree widget. Adds: horizontal-scroll-on-Shift+wheel
 // (existing behavior), a contextMenuRequested() signal (so
@@ -48,7 +49,6 @@ signals:
     void pasteRequested();
 
 protected:
-    void paintEvent(QPaintEvent* event) override;
     void drawRow(QPainter* painter, const QStyleOptionViewItem& option,
                  const QModelIndex& index) const override;
     void drawBranches(QPainter* painter, const QRect& rect,
@@ -64,6 +64,5 @@ private:
     QStyle* m_branchStyle = nullptr;
     std::function<bool(const QModelIndex&)> m_branchVisibilityProvider;
     bool m_darkTheme = false;
-    // Row under the cursor, resolved once per repaint (see paintEvent).
-    QModelIndex m_hoveredRow;
+    RowHoverFade* m_hoverFade = nullptr;
 };

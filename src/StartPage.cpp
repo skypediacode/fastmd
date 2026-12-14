@@ -2,12 +2,15 @@
 
 #include "ApplicationTheme.h"
 #include "IconHelper.h"
+#include "Motion.h"
 #include "RecentHistory.h"
+#include "RowHoverFade.h"
 #include "ThemePalette.h"
 
 #include <QAbstractButton>
 #include <QAction>
 #include <QCheckBox>
+#include <QCursor>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
@@ -21,11 +24,13 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSignalBlocker>
 #include <QStyledItemDelegate>
 #include <QToolButton>
 #include <QToolTip>
 #include <QUrl>
+#include <QVariantAnimation>
 #include <QVBoxLayout>
 #include <QWheelEvent>
 #include <QtMath>
@@ -146,6 +151,7 @@ public:
 
     int hoveredPinRow = -1;
     double scale = 1.0;
+    const RowHoverFade* hoverFade = nullptr;
 
     int px(int value) const { return scaled(value, scale); }
 
@@ -163,14 +169,15 @@ public:
         const auto* view = qobject_cast<const QAbstractItemView*>(option.widget);
         const bool focusedView = view && view->hasFocus();
         const bool current = focusedView && view->currentIndex() == index;
-        const bool hovered = option.state.testFlag(QStyle::State_MouseOver);
+        const qreal hover = hoverFade->level(index);
+        const bool hovered = hover > 0.0;
         const bool pinned = index.data(Pinned).toBool();
         const QColor text = ThemePalette::color(ThemePalette::Text, dark);
         const QColor secondary = ThemePalette::color(ThemePalette::TextSecondary, dark);
 
         painter->save();
         painter->setClipRect(row);
-        ThemeCard::paintRow(*painter, row, dark, current, hovered);
+        ThemeCard::paintRow(*painter, row, dark, current, hovered, true, hover);
 
         const int middle = row.top() + row.height() / 2;
         const int iconSize = px(kIconSize);
@@ -179,6 +186,10 @@ public:
 
         const QRect pin = pinRect(row, scale);
         if (pinned || hovered || current) {
+            painter->save();
+            // The unpinned pin is a hover affordance and fades with the row.
+            if (!pinned && !current)
+                painter->setOpacity(hover);
             if (index.row() == hoveredPinRow) {
                 painter->setRenderHint(QPainter::Antialiasing, true);
                 painter->setPen(Qt::NoPen);
@@ -190,6 +201,7 @@ public:
                                       : IconHelper::materialIconOutlined(QChar(0xf10d), secondary);
             const int inset = px(6);
             icon.paint(painter, pin.adjusted(inset, inset, -inset, -inset));
+            painter->restore();
         }
 
         const QFont nameFont = option.font;
@@ -243,6 +255,8 @@ public:
         setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         viewport()->setAutoFillBackground(false);
         viewport()->setCursor(Qt::PointingHandCursor);
+        m_hover = new RowHoverFade(this);
+        m_row->hoverFade = m_hover;
         connect(this, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
             open(item);
         });
@@ -280,6 +294,13 @@ public:
     }
 
     std::function<void(const QString&)> openPath;
+
+    void resyncHover()
+    {
+        setHoveredPin(underMouse() || m_row->hoveredPinRow >= 0
+            ? pinRowAt(viewport()->mapFromGlobal(QCursor::pos())) : -1);
+        m_hover->resync();
+    }
 
     void setScale(double scale)
     {
@@ -410,6 +431,7 @@ private:
     RecentHistory* m_history;
     bool m_folders;
     RecentRow* m_row;
+    RowHoverFade* m_hover = nullptr;
 };
 
 // A Start Page quick action: icon and label centred together, the action's
@@ -442,6 +464,19 @@ public:
         update();
     }
 
+    // The page scrolled under a resting cursor: follow it without a fade.
+    void resyncHover()
+    {
+        if (m_hoverFade)
+            m_hoverFade->stop();
+        const bool over = underMouse() && rect().contains(mapFromGlobal(QCursor::pos()));
+        const qreal hover = over ? 1.0 : 0.0;
+        if (m_hover != hover) {
+            m_hover = hover;
+            update();
+        }
+    }
+
     // Width that keeps the icon, label and shortcut each on one line.
     int naturalWidth() const
     {
@@ -469,7 +504,7 @@ protected:
     {
         const bool dark = ApplicationTheme::isDark();
         const bool enabled = isEnabled();
-        const bool hovered = enabled && underMouse();
+        const qreal hover = enabled ? m_hover : 0.0;
         const bool pressed = enabled && isDown();
         QColor accent = ThemePalette::color(ThemePalette::Accent, dark);
 
@@ -477,13 +512,16 @@ protected:
         QColor border = ThemePalette::color(ThemePalette::Border, dark);
         if (m_accent && enabled) {
             fill = accent;
-            fill.setAlphaF(pressed ? 0.24 : hovered ? (dark ? 0.20 : 0.14) : (dark ? 0.14 : 0.08));
+            const qreal rest = dark ? 0.14 : 0.08;
+            const qreal over = dark ? 0.20 : 0.14;
+            fill.setAlphaF(float(pressed ? 0.24 : rest + (over - rest) * hover));
             border = accent;
             border.setAlphaF(dark ? 0.45 : 0.35);
         } else if (pressed) {
             fill = ThemePalette::color(ThemePalette::Active, dark);
-        } else if (hovered) {
+        } else if (hover > 0.0) {
             fill = ThemePalette::color(ThemePalette::RowHover, dark);
+            fill.setAlphaF(float(hover));
         }
         if (hasFocus())
             border = accent;
@@ -528,6 +566,26 @@ protected:
         QAbstractButton::keyPressEvent(event);
     }
 
+    void enterEvent(QEnterEvent* event) override
+    {
+        QAbstractButton::enterEvent(event);
+        fadeHover(1.0);
+    }
+
+    void leaveEvent(QEvent* event) override
+    {
+        QAbstractButton::leaveEvent(event);
+        fadeHover(0.0);
+    }
+
+    void hideEvent(QHideEvent* event) override
+    {
+        QAbstractButton::hideEvent(event);
+        if (m_hoverFade)
+            m_hoverFade->stop();
+        m_hover = 0.0;
+    }
+
     void changeEvent(QEvent* event) override
     {
         QAbstractButton::changeEvent(event);
@@ -537,6 +595,30 @@ protected:
 
 private:
     int px(int value) const { return scaled(value, m_scale); }
+
+    void fadeHover(qreal target)
+    {
+        if (!m_hoverFade) {
+            m_hoverFade = new QVariantAnimation(this);
+            m_hoverFade->setEasingCurve(QEasingCurve::OutCubic);
+            connect(m_hoverFade, &QVariantAnimation::valueChanged, this, [this](const QVariant& value) {
+                m_hover = value.toReal();
+                update();
+            });
+        }
+        // Stop first: a reversal before the first frame must cancel the fade.
+        m_hoverFade->stop();
+        const int duration = Motion::duration(target > m_hover ? Motion::HoverInMs : Motion::HoverOutMs);
+        if (duration == 0 || target == m_hover) {
+            m_hover = target;
+            update();
+            return;
+        }
+        m_hoverFade->setDuration(duration);
+        m_hoverFade->setStartValue(m_hover);
+        m_hoverFade->setEndValue(target);
+        m_hoverFade->start();
+    }
 
     // The label's box at the given button width: one line when it fits,
     // otherwise wrapped at word boundaries.
@@ -582,6 +664,8 @@ private:
     bool m_accent;
     QString m_shortcut;
     double m_scale = 1.0;
+    QVariantAnimation* m_hoverFade = nullptr;
+    qreal m_hover = 0.0;
 };
 }
 
@@ -707,6 +791,14 @@ StartPageWidget::StartPageWidget(RecentHistory* files, RecentHistory* folders,
     m_contentLayout->addLayout(m_startupRow);
     connect(m_startup, &QCheckBox::toggled, this, &StartPageWidget::showOnStartupChanged);
     m_scroll->setWidget(canvas);
+
+    // The page scrolls, not the lists, so their hover state must be told.
+    connect(m_scroll->verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
+        for (const auto& part : std::as_const(m_sectionParts))
+            part.list->resyncHover();
+        for (QuickActionButton* button : std::as_const(m_buttons))
+            button->resyncHover();
+    });
 
     // Ctrl+Wheel must zoom wherever the pointer is, so every widget of the page
     // (lists, buttons, checkbox, canvas, scroll viewport) reports to the page.

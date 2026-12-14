@@ -6,6 +6,7 @@
 // in viewport coordinates (text, selections, code-block cards, hit testing)
 // moves with it. Only the gutter, a sibling widget, is shifted by hand.
 #include "MarkdownEditor.h"
+#include "Motion.h"
 
 #include <QApplication>
 #include <QHideEvent>
@@ -18,28 +19,12 @@
 #include <cmath>
 #include <utility>
 
-#ifdef Q_OS_WIN
-#include <windows.h>
-#endif
-
 namespace {
 constexpr int kWheelNotch = 120;
 constexpr int kSmoothScrollDurationMs = 120;
 // After a fine-grained delta, everything that follows within this window is
 // treated as the same touchpad or free-spinning wheel gesture.
 constexpr qint64 kFineInputWindowMs = 250;
-
-// Windows "Show animations in Windows". Chromium reads the same setting for
-// the Preview, so both panes stop animating together.
-bool systemAnimationsEnabled()
-{
-#ifdef Q_OS_WIN
-    BOOL enabled = TRUE;
-    if (SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0))
-        return enabled != FALSE;
-#endif
-    return true;
-}
 } // namespace
 
 void MarkdownEditor::setSmoothScrollingEnabled(bool enabled)
@@ -231,7 +216,7 @@ bool MarkdownEditor::handleSmoothWheel(QWheelEvent* event)
         && !isScrollAnimating())
         return false;
 
-    if (fine || !systemAnimationsEnabled()) {
+    if (fine || !Motion::enabled()) {
         // Touchpads and high-resolution wheels already arrive as many small
         // deltas carrying the system's own inertia; animating them again
         // would only add lag. They are applied at once, to the pixel.

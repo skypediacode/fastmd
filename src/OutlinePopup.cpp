@@ -1,4 +1,5 @@
 #include "OutlinePopup.h"
+#include "Motion.h"
 #include "IconHelper.h"
 #include "MarkdownEditor.h"
 #include "DocumentModel.h"
@@ -89,11 +90,23 @@ void OutlinePopup::showAt(const QPoint& targetPos) {
     const int flyOffset = 24;
     const QRect startGeometry = targetGeometry.translated(0, flyOffset);
 
-    setWindowOpacity(0.0);
-    setGeometry(startGeometry);
+    const bool animate = Motion::enabled();
+    setWindowOpacity(animate ? 0.0 : 1.0);
+    setGeometry(animate ? startGeometry : targetGeometry);
     show();
     raise();
+    if (animate)
+        startShowAnimation(startGeometry, targetGeometry);
 
+    // A Qt::Tool window has to actually be active for the unpinned
+    // click-outside dismissal in event() to get its WindowDeactivate, and for
+    // the search field to receive typing the way the old Qt::Popup's keyboard
+    // grab did.
+    activateWindow();
+    m_search->setFocus(Qt::PopupFocusReason);
+}
+
+void OutlinePopup::startShowAnimation(const QRect& startGeometry, const QRect& targetGeometry) {
     auto* opacityAnim = new QPropertyAnimation(this, "windowOpacity", this);
     opacityAnim->setDuration(160);
     opacityAnim->setStartValue(0.0);
@@ -109,13 +122,6 @@ void OutlinePopup::showAt(const QPoint& targetPos) {
     group->addAnimation(opacityAnim);
     group->addAnimation(geometryAnim);
     group->start(QAbstractAnimation::DeleteWhenStopped);
-
-    // A Qt::Tool window has to actually be active for the unpinned
-    // click-outside dismissal in event() to get its WindowDeactivate, and for
-    // the search field to receive typing the way the old Qt::Popup's keyboard
-    // grab did.
-    activateWindow();
-    m_search->setFocus(Qt::PopupFocusReason);
 }
 
 void OutlinePopup::resetPinned() {
