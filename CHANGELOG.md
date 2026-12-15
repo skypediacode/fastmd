@@ -1,6 +1,6 @@
 # FastMD Changelog
 
-## [Unreleased]
+## [3.8.4] - 2026-12-15
 
 ### Added
 - Import a web page into a new Markdown tab with File ▸ Import as Markdown ▸ From URL. Choose the main content or the full page. Ctrl+Shift+I still imports a file.

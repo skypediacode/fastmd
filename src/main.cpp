@@ -243,7 +243,7 @@ int main(int argc, char* argv[])
     QtGpuProbe::suppress();
     FASTMD_MARK("Qt GPU probe suppressed");
     app.setApplicationName("FastMD");
-    app.setApplicationVersion("3.8.3");
+    app.setApplicationVersion("3.8.4");
     app.setOrganizationName("FastMD");
 
     // Command-line PDF export converts in this process and exits. It must
