@@ -337,6 +337,9 @@ if (!(Test-Path $AnyDocExe)) {
             Copy-Item $source -Destination "$DistDir\tools\anydoc\$metadata" -Force
         }
     }
+    # Licence texts the helper binary needs beside it; the same files feed Help > Third-Party Licenses.
+    Copy-Item "resources\licenses\anydoc-MIT.txt" -Destination "$DistDir\tools\anydoc\LICENSE.txt" -Force
+    Copy-Item "resources\licenses\anydoc-helper-crates.txt" -Destination "$DistDir\tools\anydoc\THIRD_PARTY_LICENSES.txt" -Force
 }
 
 # 5. Keep this build's symbols, and make sure none of them ship.

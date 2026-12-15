@@ -145,6 +145,7 @@ FastMD builds on these open-source components:
 | [Weavon](https://github.com/weavon/weavon)                                          | Document conversion (bundled tool)                                     | MIT or Apache 2.0   |
 | [Pandoc](https://pandoc.org) reference documents                                    | Default DOCX/ODT/RTF styles that FastMD's export templates derive from | GPL v2 or later     |
 | [AnyDoc](https://github.com/firecrawl/anydoc)                                       | Document import (bundled tool)                                         | MIT                 |
+| [dom_smoothie](https://github.com/niklak/dom_smoothie), a port of [Mozilla Readability](https://github.com/mozilla/readability), and other Rust crates | Web page import and AnyDoc helper (bundled tool) | MIT, Apache 2.0, MPL 2.0 and others |
 | [Material Icons](https://fonts.google.com/icons)                                    | UI icons                                                               | Apache 2.0          |
 | [Codicons](https://github.com/microsoft/vscode-codicons)                            | Title-bar icons                                                        | CC BY 4.0           |
 | [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) | Preview and Terminal host (runtime installed separately, not bundled)  | Microsoft SDK Terms |

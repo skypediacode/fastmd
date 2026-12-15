@@ -11,4 +11,6 @@ the Import as Markdown command visible and explains that a complete release
 package is required.
 
 Upstream: https://github.com/firecrawl/anydoc
-License: MIT (see resources/licenses/anydoc-MIT.txt)
+License: MIT (see resources/licenses/anydoc-MIT.txt, packaged here as LICENSE.txt)
+Rust crates linked into the wrapper: resources/licenses/anydoc-helper-crates.txt,
+packaged here as THIRD_PARTY_LICENSES.txt

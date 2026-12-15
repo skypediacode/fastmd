@@ -43,6 +43,14 @@ the final URL and charset on two lines followed by raw HTML on stdin in
 `--web-main` or `--web-full` mode. Stdout is UTF-8 Markdown. Exit 2 indicates
 a size limit. The file protocol is unchanged.
 
+The crate notices are in `resources/licenses/anydoc-helper-crates.txt`. They
+are shown in Help ▸ Third-Party Licenses and packaged beside the helper as
+`THIRD_PARTY_LICENSES.txt`. Regenerate them whenever `tools/anydoc-wrapper/Cargo.lock`
+changes. The list is the crate set `cargo tree --locked -e normal --prefix none`
+reports for `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`, and each
+licence text and copyright line is taken from the crate's own files. Keep
+the Readability attribution (dom_smoothie) and the MPL-2.0 source pointers.
+
 ### Why AnyDoc is not downloaded like Weavon
 
 AnyDoc *does* have a GitHub releases page, and it looks like it should work the
