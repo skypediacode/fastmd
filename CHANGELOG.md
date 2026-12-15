@@ -1,9 +1,9 @@
 # FastMD Changelog
 
-## [3.8.4] - 2026-12-15
+## [3.8.5] - 2026-12-15
 
 ### Added
-- Import a web page into a new Markdown tab with File ▸ Import as Markdown ▸ From URL (Ctrl+Shift+U). Choose the main content or the full page. Ctrl+Shift+I still imports a file.
+- Import web pages into a new Markdown tab with File ▸ Import as Markdown ▸ From URL (Ctrl+Shift+U). Choose the main article or the full page; Ctrl+Shift+I still imports files.
 - The Start Page's Import as Markdown button opens a menu with From File and From URL.
 
 ### Changed
@@ -11,6 +11,11 @@
 
 ### Fixed
 - Help ▸ Keyboard Shortcuts now lists both Import as Markdown shortcuts.
+
+## [3.8.4] - 2026-12-15
+
+### Added
+- Import a web page into a new Markdown tab with File ▸ Import as Markdown ▸ From URL. Choose the main content or the full page. Ctrl+Shift+I still imports a file.
 
 ## [3.8.3] - 2026-12-14
 
