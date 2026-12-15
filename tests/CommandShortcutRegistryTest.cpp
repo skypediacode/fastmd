@@ -56,7 +56,16 @@ int main(int argc, char* argv[])
     require(CommandShortcutRegistry::defaultShortcut(CommandId::FileImportMarkdown) == QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I), "Import is Ctrl+Shift+I");
     require(CommandShortcutRegistry::defaultShortcut(CommandId::InsertImage) == QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_I), "Image is Ctrl+Alt+I");
     require(CommandShortcutRegistry::defaultShortcut(CommandId::FormatItalic) == QKeySequence(Qt::CTRL | Qt::Key_I), "Italic remains Ctrl+I");
-    for (const auto id : {CommandId::FileImportMarkdown, CommandId::InsertImage}) {
+    require(CommandShortcutRegistry::defaultShortcut(CommandId::FileImportUrl) == QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_U), "Import from URL is Ctrl+Shift+U");
+#ifdef Q_OS_WIN
+    require(CommandShortcutRegistry::matchesNativeAccelerator(CommandId::FileImportUrl, true, true, false, 'U'),
+            "Import from URL native accelerator matches Ctrl+Shift+U");
+    require(!CommandShortcutRegistry::matchesNativeAccelerator(CommandId::FileImportUrl, true, false, false, 'U'),
+            "Import from URL native accelerator rejects Ctrl+U");
+    require(!CommandShortcutRegistry::matchesNativeAccelerator(CommandId::FileImportMarkdown, true, true, false, 'U'),
+            "Import from file does not claim Ctrl+Shift+U");
+#endif
+    for (const auto id : {CommandId::FileImportMarkdown, CommandId::FileImportUrl, CommandId::InsertImage}) {
         const auto chord = CommandShortcutRegistry::defaultShortcut(id);
         for (const auto& def : defs)
             if (def.commandId != id)

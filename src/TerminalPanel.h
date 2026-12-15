@@ -143,6 +143,7 @@ signals:
     void readingModeRequested();
     void notepadModeRequested();
     void importMarkdownRequested();
+    void importUrlRequested();
     void workspaceSearchRequested();
     // Ctrl+Shift+F (false) / Ctrl+Shift+H (true) with the Terminal focused.
     void findInFilesRequested(bool expandReplace);

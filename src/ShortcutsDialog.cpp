@@ -193,8 +193,12 @@ void ShortcutsDialog::populateShortcuts()
     if (auto* act = findAction(QStringLiteral("Open &Folder"))) {
         addShortcutRow(m_tree, fileCat, cleanText(act->text()), act->shortcut());
     }
-    if (auto* act = findAction(QStringLiteral("Import as &Markdown"))) {
-        addShortcutRow(m_tree, fileCat, cleanText(act->text()), act->shortcut());
+    // The submenu's own action carries no shortcut; list its two commands.
+    if (auto* act = findAction(QStringLiteral("From &File"))) {
+        addShortcutRow(m_tree, fileCat, tr("Import as Markdown from File"), act->shortcut());
+    }
+    if (auto* act = findAction(QStringLiteral("From &URL"))) {
+        addShortcutRow(m_tree, fileCat, tr("Import as Markdown from URL"), act->shortcut());
     }
     if (auto* act = findAction(QStringLiteral("&Save"))) {
         addShortcutRow(m_tree, fileCat, cleanText(act->text()), act->shortcut());

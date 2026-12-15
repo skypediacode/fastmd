@@ -9,6 +9,7 @@ class QCheckBox;
 class QGridLayout;
 class QHBoxLayout;
 class QLabel;
+class QMenu;
 class QScrollArea;
 class QToolButton;
 class QVBoxLayout;
@@ -20,12 +21,15 @@ class RecentList;
 }
 
 // Existing application actions the page offers as quick-action buttons. The
-// page only triggers them; any of them may be null.
+// page only triggers them; any of them may be null. With importMenu set, the
+// Import button pops up that menu (File ▸ Import as Markdown) instead of
+// triggering importMarkdown.
 struct StartPageActions {
     QAction* newFile = nullptr;
     QAction* openFile = nullptr;
     QAction* openFolder = nullptr;
     QAction* importMarkdown = nullptr;
+    QMenu* importMenu = nullptr;
 };
 
 // The Start Page is a document-area surface: it paints the same bordered

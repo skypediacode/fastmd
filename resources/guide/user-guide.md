@@ -414,7 +414,7 @@ languages installed in Windows. The result is written next to the original
 (`Report.docx` → `Report.md`, never overwriting an existing file) and opens as
 an ordinary document. Embedded images become alt text rather than files.
 
-**File ▸ Import as Markdown ▸ From URL…** opens a web page in a new, unsaved
+**File ▸ Import as Markdown ▸ From URL…** (`Ctrl+Shift+U`) opens a web page in a new, unsaved
 Markdown tab. Paste an HTTP or HTTPS address and press Enter. Clear **Extract
 main content** to keep navigation and other page sections. The source link
 includes the original query string, so check it before sharing. Images remain
@@ -690,6 +690,11 @@ to the Start Page. **Ctrl+W** there closes the window only when no documents
 remain. Turn off **Show Home tab** in **Preferences ▸ General ▸ Tabs** to
 restore the regular, closable Start Page tab and the last-tab preference.
 This setting is independent of startup.
+
+The buttons along the top start a new file, open a file or folder, or import;
+hover one to see its shortcut. **Import as Markdown** opens a small menu with
+**From File…** (`Ctrl+Shift+I`) and **From URL…** (`Ctrl+Shift+U`); both
+shortcuts also work directly from anywhere in FastMD.
 
 Open a recent file to resume editing, or open a recent folder to switch
 workspaces. Right-click an entry to pin or remove it. Each **Clear** button

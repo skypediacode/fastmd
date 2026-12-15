@@ -1423,7 +1423,8 @@ void MainWindow::createMenus()
     auto* importMenu = new AlignedMenu(tr("Import as &Markdown"), this);
     file->addMenu(importMenu);
     m_actImportMarkdown = mkAct(importMenu, tr("From &File…"), CommandShortcutRegistry::defaultShortcut(CommandId::FileImportMarkdown), this, &MainWindow::importAsMarkdown);
-    mkAct(importMenu, tr("From &URL…"), {}, this, &MainWindow::importFromUrl);
+    m_actImportUrl = mkAct(importMenu, tr("From &URL…"), CommandShortcutRegistry::defaultShortcut(CommandId::FileImportUrl), this, &MainWindow::importFromUrl);
+    m_importMenu = importMenu;
     m_actPreviewBrowser = mkAct(file, tr("Preview in Browser"),
                                 CommandShortcutRegistry::defaultShortcut(CommandId::FilePreviewBrowser),
                                 this, &MainWindow::doPreviewBrowser);
@@ -3221,6 +3222,7 @@ void MainWindow::connectEditor(MarkdownEditor* editor, PreviewWidget* preview)
                     m_findOverlay->closeOverlay();
                 break;
             case Command::ImportMarkdown: m_actImportMarkdown->trigger(); break;
+            case Command::ImportUrl:      m_actImportUrl->trigger(); break;
             case Command::Save:        saveFile(); break;
             case Command::SaveAs:      saveFileAs(); break;
             case Command::SaveAll:     saveAll(); break;

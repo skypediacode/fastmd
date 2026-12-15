@@ -10,6 +10,7 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QListWidget>
+#include <QMenu>
 #include <QToolButton>
 #include <QSignalSpy>
 #include <QtTest>
@@ -136,6 +137,10 @@ private slots:
         QCOMPARE(buttons.at(0)->accessibleDescription(),
                  QKeySequence(Qt::CTRL | Qt::Key_N).toString(QKeySequence::NativeText));
         QVERIFY(buttons.at(3)->accessibleDescription().isEmpty());
+        // The shortcut lives in the tooltip, not on the button face.
+        QCOMPARE(buttons.at(0)->toolTip(), QStringLiteral("New File (%1)")
+                     .arg(QKeySequence(Qt::CTRL | Qt::Key_N).toString(QKeySequence::NativeText)));
+        QVERIFY(buttons.at(3)->toolTip().isEmpty());
 
         QSignalSpy newSpy(&newFile, &QAction::triggered);
         QSignalSpy openSpy(&openFile, &QAction::triggered);
@@ -153,6 +158,47 @@ private slots:
         QVERIFY(!buttons.at(3)->isEnabled());
         importMarkdown.setEnabled(true);
         QVERIFY(buttons.at(3)->isEnabled());
+    }
+
+    void importButtonOpensImportMenu()
+    {
+        RecentHistory files(12);
+        RecentHistory folders(12);
+        QAction newFile, openFile, openFolder;
+        QMenu importMenu;
+        QAction* fromFile = importMenu.addAction(QStringLiteral("From &File…"));
+        fromFile->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I));
+        QAction* fromUrl = importMenu.addAction(QStringLiteral("From &URL…"));
+        fromUrl->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_U));
+        StartPageWidget page(&files, &folders, {&newFile, &openFile, &openFolder, fromFile, &importMenu});
+        page.resize(1100, 650);
+        page.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&page));
+
+        auto* button = quickActions(page).at(3);
+        const QString fileKeys = fromFile->shortcut().toString(QKeySequence::NativeText);
+        const QString urlKeys = fromUrl->shortcut().toString(QKeySequence::NativeText);
+        QCOMPARE(button->toolTip(), QStringLiteral("From File (%1)\nFrom URL (%2)").arg(fileKeys, urlKeys));
+        QCOMPARE(button->accessibleDescription(), fileKeys + QStringLiteral(", ") + urlKeys);
+
+        // The button opens the menu, anchored below it, and triggers nothing.
+        QSignalSpy fileSpy(fromFile, &QAction::triggered);
+        QSignalSpy urlSpy(fromUrl, &QAction::triggered);
+        button->click();
+        QTRY_VERIFY(importMenu.isVisible());
+        QCOMPARE(importMenu.pos(), button->mapToGlobal(QPoint(0, button->height())));
+        QVERIFY(fileSpy.isEmpty());
+        QVERIFY(urlSpy.isEmpty());
+        QTest::keyClick(&importMenu, Qt::Key_Escape);
+        QTRY_VERIFY(!importMenu.isVisible());
+
+        // Enabled while any item is.
+        fromFile->setEnabled(false);
+        QVERIFY(button->isEnabled());
+        fromUrl->setEnabled(false);
+        QVERIFY(!button->isEnabled());
+        fromUrl->setEnabled(true);
+        QVERIFY(button->isEnabled());
     }
 
     void quickActionsLayOutInFourTwoOrOneColumn()
@@ -216,7 +262,10 @@ private slots:
         page.setZoomPercent(200);
         page.resize(320, 650);
         QTRY_COMPARE(columns(), 1);
-        QTRY_VERIFY(buttons.at(0)->height() > 2 * singleLine);
+        // Import as Markdown cannot fit on one line, so it wraps inside the
+        // zoomed minimum height instead of widening past the card.
+        QTRY_VERIFY(buttons.at(3)->sizeHint().width() > buttons.at(3)->width());
+        QTRY_VERIFY(buttons.at(0)->height() >= 2 * singleLine);
         QTRY_VERIFY(equalAndAligned());
         QVERIFY(scroll->widget()->width() <= scroll->viewport()->width());
         auto* startup = page.findChild<QCheckBox*>();

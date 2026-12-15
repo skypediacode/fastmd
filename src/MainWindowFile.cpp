@@ -769,7 +769,8 @@ void MainWindow::showStartPage()
 
     m_startPage = new StartPageWidget(m_recentFilesMgr->history(),
                                 m_workspacePanelCtrl->recentFoldersManager()->history(),
-                                {m_actNewTab, m_actOpenFile, m_actOpenFolder, m_actImportMarkdown});
+                                {m_actNewTab, m_actOpenFile, m_actOpenFolder, m_actImportMarkdown,
+                                 m_importMenu});
     m_startPage->setShowOnStartup(m_showStartPageOnStartup);
     m_startPage->setZoomPercent(m_startPageZoom);
     connect(m_startPage, &StartPageWidget::zoomRequested, this, [this](int delta) {

@@ -23,6 +23,7 @@
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPointer>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSignalBlocker>
@@ -55,8 +56,11 @@ constexpr int kRowHeight = 48;
 constexpr int kActionHeight = 64;
 constexpr int kActionPadX = 16;
 constexpr int kActionPadY = 11;
+constexpr int kActionIconSize = 22;
 constexpr int kActionIconGap = 8;
-constexpr int kActionLineGap = 4;
+constexpr int kActionLabelSize = 14;
+constexpr int kActionChevronSize = 16;
+constexpr int kActionChevronGap = 4;
 
 // Every Start Page dimension above is a 100% value; zoom multiplies them all,
 // so text, icons, rows and spacing keep their proportions at any level.
@@ -434,14 +438,15 @@ private:
     RowHoverFade* m_hover = nullptr;
 };
 
-// A Start Page quick action: icon and label centred together, the action's
-// shortcut under them. Painted rather than styled because the two lines need
-// their own colours and the global QToolButton QSS would impose toolbar
-// metrics. The button only triggers an existing QAction.
+// A Start Page quick action: icon and label centred together, the shortcut in
+// the tooltip. Painted rather than styled because the global QToolButton QSS
+// would impose toolbar metrics. The button only triggers an existing QAction,
+// or pops up an existing menu (with a chevron after the label).
 class QuickActionButton final : public QAbstractButton {
 public:
-    QuickActionButton(QAction* action, const QString& label, QChar glyph, bool accent, QWidget* parent)
-        : QAbstractButton(parent), m_action(action), m_glyph(glyph), m_accent(accent)
+    QuickActionButton(QAction* action, QMenu* menu, const QString& label, QChar glyph, bool accent,
+                      QWidget* parent)
+        : QAbstractButton(parent), m_action(action), m_menu(menu), m_glyph(glyph), m_accent(accent)
     {
         setObjectName(QStringLiteral("startPageAction"));
         setText(label);
@@ -453,8 +458,14 @@ public:
         setAccessibleName(label);
         // The grid shares the width equally, whatever each label measures.
         setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-        connect(this, &QAbstractButton::clicked, action, &QAction::trigger);
-        connect(action, &QAction::changed, this, &QuickActionButton::syncAction);
+        if (m_menu) {
+            connect(this, &QAbstractButton::clicked, this, &QuickActionButton::openMenu);
+            for (QAction* item : m_menu->actions())
+                connect(item, &QAction::changed, this, &QuickActionButton::syncAction);
+        } else {
+            connect(this, &QAbstractButton::clicked, action, &QAction::trigger);
+            connect(action, &QAction::changed, this, &QuickActionButton::syncAction);
+        }
         syncAction();
     }
 
@@ -477,23 +488,19 @@ public:
         }
     }
 
-    // Width that keeps the icon, label and shortcut each on one line.
+    // Width that keeps the icon, label and chevron on one line.
     int naturalWidth() const
     {
         // Fractional advances, rounded up, so the label never wraps at the
         // width the button asked for.
-        const qreal label = px(kIconSize) + px(kActionIconGap)
-            + QFontMetricsF(labelFont()).horizontalAdvance(text());
-        const qreal shortcut = QFontMetricsF(shortcutFont()).horizontalAdvance(m_shortcut);
-        return qCeil(qMax(label, shortcut)) + 2 * px(kActionPadX);
+        const qreal label = QFontMetricsF(labelFont()).horizontalAdvance(text());
+        return qCeil(label) + decorationWidth() + 2 * px(kActionPadX);
     }
 
     // Height needed at the given width, counting a wrapped label.
     int heightFor(int width) const
     {
-        const int content = labelSize(width).height() + px(kActionLineGap)
-            + QFontMetrics(shortcutFont()).height();
-        return qMax(px(kActionHeight), content + 2 * px(kActionPadY));
+        return qMax(px(kActionHeight), labelSize(width).height() + 2 * px(kActionPadY));
     }
 
     QSize sizeHint() const override { return {naturalWidth(), heightFor(naturalWidth())}; }
@@ -533,27 +540,25 @@ protected:
         const QColor secondary = ThemePalette::color(enabled ? ThemePalette::TextSecondary
                                                              : ThemePalette::Disabled, dark);
         const QSize label = labelSize(width());
-        const QFont shortcutFace = shortcutFont();
-        const int shortcutHeight = QFontMetrics(shortcutFace).height();
-        const int iconSize = px(kIconSize);
+        const int iconSize = px(kActionIconSize);
         const int gap = px(kActionIconGap);
-        // The shortcut line is reserved even without a shortcut, so icons and
-        // labels line up across the whole row.
-        const int top = (height() - label.height() - px(kActionLineGap) - shortcutHeight + 1) / 2;
-        const int left = qMax(0, (width() - iconSize - gap - label.width()) / 2);
-        const QRect iconBox(left, top + (label.height() - iconSize) / 2, iconSize, iconSize);
+        const int top = (height() - label.height() + 1) / 2;
+        const int middle = top + label.height() / 2;
+        const int left = qMax(0, (width() - decorationWidth() - label.width()) / 2);
+        const QRect iconBox(left, middle - iconSize / 2, iconSize, iconSize);
         IconHelper::materialIconOutlined(m_glyph, !enabled ? secondary : m_accent ? accent : secondary)
             .paint(&painter, iconBox);
 
+        const int labelLeft = left + iconSize + gap;
         painter.setFont(labelFont());
         painter.setPen(textColor);
-        painter.drawText(QRect(left + iconSize + gap, top, label.width(), label.height()),
+        painter.drawText(QRect(labelLeft, top, label.width(), label.height()),
                          Qt::AlignCenter | Qt::TextWordWrap, text());
-        if (!m_shortcut.isEmpty()) {
-            painter.setFont(shortcutFace);
-            painter.setPen(secondary);
-            painter.drawText(QRect(0, top + label.height() + px(kActionLineGap), width(), shortcutHeight),
-                             Qt::AlignCenter, m_shortcut);
+        if (m_menu) {
+            const int chevron = px(kActionChevronSize);
+            const QRect chevronBox(labelLeft + label.width() + px(kActionChevronGap),
+                                   middle - chevron / 2, chevron, chevron);
+            IconHelper::materialIcon(QChar(0xe5cf), secondary).paint(&painter, chevronBox);
         }
     }
 
@@ -620,12 +625,21 @@ private:
         m_hoverFade->start();
     }
 
+    // Icon, gaps and chevron around the label.
+    int decorationWidth() const
+    {
+        int width = px(kActionIconSize) + px(kActionIconGap);
+        if (m_menu)
+            width += px(kActionChevronGap) + px(kActionChevronSize);
+        return width;
+    }
+
     // The label's box at the given button width: one line when it fits,
     // otherwise wrapped at word boundaries.
     QSize labelSize(int width) const
     {
         const QFontMetricsF metrics(labelFont());
-        const int room = qMax(1, width - 2 * px(8) - px(kIconSize) - px(kActionIconGap));
+        const int room = qMax(1, width - 2 * px(8) - decorationWidth());
         const int natural = qCeil(metrics.horizontalAdvance(text()));
         if (natural <= room)
             return {natural, qCeil(metrics.height())};
@@ -636,33 +650,69 @@ private:
     {
         QFont face = font();
         face.setFamily(QStringLiteral("Segoe UI"));
-        face.setPixelSize(px(13));
+        face.setPixelSize(px(kActionLabelSize));
         face.setWeight(QFont::DemiBold);
         return face;
     }
 
-    QFont shortcutFont() const
+    void openMenu()
     {
-        QFont face = labelFont();
-        face.setPixelSize(px(12));
-        face.setWeight(QFont::Normal);
-        return face;
+        if (!m_menu)
+            return;
+        m_menu->popup(mapToGlobal(QPoint(0, height())));
+        // Mouse clicks never focus the button, so focus means the keyboard
+        // opened it: start on the first item, as a menu bar does.
+        if (hasFocus()) {
+            for (QAction* item : m_menu->actions()) {
+                if (item->isEnabled() && !item->isSeparator()) {
+                    m_menu->setActiveAction(item);
+                    break;
+                }
+            }
+        }
     }
 
+    // "Open File (Ctrl+O)"; a menu lists each item with its own shortcut.
     void syncAction()
     {
-        setEnabled(m_action->isEnabled());
-        const QKeySequence shortcut = m_action->shortcut();
-        m_shortcut = shortcut.toString(QKeySequence::NativeText);
-        setAccessibleDescription(m_shortcut);
-        updateGeometry();
+        const auto shortcutOf = [](const QAction* action) {
+            return action->shortcut().toString(QKeySequence::NativeText);
+        };
+        QStringList tips;
+        QStringList shortcuts;
+        bool enabled = false;
+        if (m_menu) {
+            for (QAction* item : m_menu->actions()) {
+                if (item->isSeparator() || item->menu())
+                    continue;
+                enabled = enabled || item->isEnabled();
+                QString name = item->text().trimmed();
+                name.remove(QLatin1Char('&'));
+                name.remove(QChar(0x2026));
+                name.remove(QStringLiteral("..."));
+                const QString keys = shortcutOf(item);
+                tips.append(keys.isEmpty() ? name : StartPageWidget::tr("%1 (%2)").arg(name, keys));
+                if (!keys.isEmpty())
+                    shortcuts.append(keys);
+            }
+        } else {
+            enabled = m_action->isEnabled();
+            const QString keys = shortcutOf(m_action);
+            if (!keys.isEmpty()) {
+                tips.append(StartPageWidget::tr("%1 (%2)").arg(text(), keys));
+                shortcuts.append(keys);
+            }
+        }
+        setEnabled(enabled);
+        setToolTip(tips.join(QLatin1Char('\n')));
+        setAccessibleDescription(shortcuts.join(QStringLiteral(", ")));
         update();
     }
 
     QAction* m_action;
+    QPointer<QMenu> m_menu;
     QChar m_glyph;
     bool m_accent;
-    QString m_shortcut;
     double m_scale = 1.0;
     QVariantAnimation* m_hoverFade = nullptr;
     qreal m_hover = 0.0;
@@ -714,16 +764,17 @@ StartPageWidget::StartPageWidget(RecentHistory* files, RecentHistory* folders,
     m_actions = new QWidget(m_content);
     m_actionsLayout = new QGridLayout(m_actions);
     m_actionsLayout->setContentsMargins(ThemeCard::RowInset, 0, ThemeCard::RowInset, 0);
-    const struct { QAction* action; QString label; QChar glyph; bool accent; } quick[] = {
-        {actions.newFile, tr("New File"), QChar(0xe89c), true},
-        {actions.openFile, tr("Open File"), QChar(0xeaf3), false},
-        {actions.openFolder, tr("Open Folder"), QChar(0xe2c8), false},
-        {actions.importMarkdown, tr("Import as Markdown"), QChar(0xe168), false},
+    const struct { QAction* action; QMenu* menu; QString label; QChar glyph; bool accent; } quick[] = {
+        {actions.newFile, nullptr, tr("New File"), QChar(0xe89c), true},
+        {actions.openFile, nullptr, tr("Open File"), QChar(0xeaf3), false},
+        {actions.openFolder, nullptr, tr("Open Folder"), QChar(0xe2c8), false},
+        {actions.importMarkdown, actions.importMenu, tr("Import as Markdown"), QChar(0xe168), false},
     };
     for (const auto& entry : quick) {
-        if (!entry.action)
+        if (!entry.action && !entry.menu)
             continue;
-        auto* button = new QuickActionButton(entry.action, entry.label, entry.glyph, entry.accent, m_actions);
+        auto* button = new QuickActionButton(entry.action, entry.menu, entry.label, entry.glyph,
+                                             entry.accent, m_actions);
         m_buttons.append(button);
     }
     m_actions->setVisible(!m_buttons.isEmpty());

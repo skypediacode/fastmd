@@ -240,6 +240,7 @@ public:
                         Command cmd;
                     } kTerminalCommands[] = {
                         { CommandId::FileImportMarkdown,    Command::ImportMarkdown },
+                        { CommandId::FileImportUrl,         Command::ImportUrl },
                         { CommandId::ViewTerminal,          Command::ToggleTerminal },
                         { CommandId::TerminalIncreaseFont,  Command::IncreaseFontSize },
                         { CommandId::TerminalDecreaseFont,  Command::DecreaseFontSize },

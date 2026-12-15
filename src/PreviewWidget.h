@@ -163,7 +163,7 @@ public:
     // and emits commandRequested() instead of letting them fall on the floor.
     enum class Command {
         Find, Replace, FindNext, FindPrevious,
-        Save, SaveAs, SaveAll, Print, ImportMarkdown,
+        Save, SaveAs, SaveAll, Print, ImportMarkdown, ImportUrl,
         ExportHtml, ExportDocx, ExportPdf,
         Preferences, ZoomIn, ZoomOut, CloseTab,
         TogglePreview, ToggleReadingMode, ToggleMindMap, CommandPalette, WorkspaceSearch,

@@ -22,6 +22,7 @@ enum class CommandId {
     FileOpen,
     FileOpenFolder,
     FileImportMarkdown,
+    FileImportUrl,
     FileSave,
     FileSaveAs,
     FileSaveAll,

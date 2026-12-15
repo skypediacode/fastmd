@@ -3,7 +3,14 @@
 ## [3.8.4] - 2026-12-15
 
 ### Added
-- Import a web page into a new Markdown tab with File ▸ Import as Markdown ▸ From URL. Choose the main content or the full page. Ctrl+Shift+I still imports a file.
+- Import a web page into a new Markdown tab with File ▸ Import as Markdown ▸ From URL (Ctrl+Shift+U). Choose the main content or the full page. Ctrl+Shift+I still imports a file.
+- The Start Page's Import as Markdown button opens a menu with From File and From URL.
+
+### Changed
+- Start Page quick actions are cleaner: larger labels and icons, with shortcuts shown in tooltips.
+
+### Fixed
+- Help ▸ Keyboard Shortcuts now lists both Import as Markdown shortcuts.
 
 ## [3.8.3] - 2026-12-14
 

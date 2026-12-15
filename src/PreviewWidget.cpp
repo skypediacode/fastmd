@@ -533,10 +533,15 @@ public:
                     const bool shift = (::GetKeyState(VK_SHIFT)   & 0x8000) != 0;
                     const bool alt   = (::GetKeyState(VK_MENU)    & 0x8000) != 0;
 
-                    if (CommandShortcutRegistry::matchesNativeAccelerator(CommandId::FileImportMarkdown, ctrl, shift, alt, vk)) {
+                    for (const auto& [id, cmd] : {
+                             std::pair{CommandId::FileImportMarkdown, PreviewWidget::Command::ImportMarkdown},
+                             std::pair{CommandId::FileImportUrl, PreviewWidget::Command::ImportUrl}}) {
+                        if (!CommandShortcutRegistry::matchesNativeAccelerator(id, ctrl, shift, alt, vk))
+                            continue;
                         args->put_Handled(TRUE);
-                        QMetaObject::invokeMethod(guard, [guard]() {
-                            if (guard) emit guard->commandRequested(PreviewWidget::Command::ImportMarkdown);
+                        const PreviewWidget::Command sent = cmd;
+                        QMetaObject::invokeMethod(guard, [guard, sent]() {
+                            if (guard) emit guard->commandRequested(sent);
                         }, Qt::QueuedConnection);
                         return S_OK;
                     }

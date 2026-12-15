@@ -33,6 +33,7 @@ public:
     // keyboard while it has focus.
     enum class Command {
         ImportMarkdown,
+        ImportUrl,
         ToggleTerminal,
         CommandPalette,
         ReadingMode,

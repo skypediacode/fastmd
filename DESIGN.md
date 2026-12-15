@@ -209,14 +209,19 @@ pill already define rows; ruled rows read as a legacy data table.
   12px `TextSecondary` with a `RowHover` fill on hover.
 - **Quick actions in a content page** (the Start Page's New File / Open File /
   Open Folder / Import as Markdown) are painted buttons that only trigger the
-  existing `QAction`s and mirror their enabled state and primary shortcut. They
-  have equal size and together span the content width, edge to edge with the row
-  highlights below. Each is two centred lines: an outlined Material glyph with a
-  13px semibold label, then the shortcut in 12px `TextSecondary`. An action
-  without a shortcut keeps the empty line so labels stay aligned across a row.
-  About 64px tall, `ButtonRadius`, 1px `Border` outline; at most one gets the
-  accent treatment (soft `Accent` tint, accent glyph). They take focus from Tab
-  only, so the `Accent` focus border never lingers after a click.
+  existing `QAction`s and mirror their enabled state. They have equal size and
+  together span the content width, edge to edge with the row highlights below.
+  Each is one centred group: a 22px outlined Material glyph, 8px gap, then a
+  14px semibold label that wraps at word boundaries when narrow. Shortcuts are
+  not painted; they live in the tooltip (`Open File (Ctrl+O)`) and the
+  accessible description. A button that opens a menu (Import as Markdown) adds a
+  16px `TextSecondary` `expand_more` chevron 4px after the label, pops up the
+  application's existing menu (here File ▸ Import as Markdown) anchored to its
+  bottom-left edge, lists each item's shortcut in its tooltip, and is enabled
+  while any item is. 64px tall at 100%, `ButtonRadius`, 1px `Border` outline; at
+  most one gets the accent treatment (soft `Accent` tint, accent glyph). They
+  take focus from Tab only, so the `Accent` focus border never lingers after a
+  click; opening the menu from the keyboard highlights its first item.
 - **Lists and trees.** Hover is `RowHover`. Selection is a soft `RowSelected`
   accent tint, and the text keeps its normal colour. An unfocused selection uses
   `RowSelectedInactive`. Never use white-on-blue rows.

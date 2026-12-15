@@ -47,6 +47,14 @@ static const QVector<CommandShortcutDefinition>& definitionsTable()
             {}
         },
         {
+            CommandId::FileImportUrl,
+            "file.importUrl",
+            "File",
+            "Import as Markdown from URL…",
+            QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_U),
+            {}
+        },
+        {
             CommandId::FileSave,
             "file.save",
             "File",
