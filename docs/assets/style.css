@@ -17,6 +17,8 @@
   --accent-color: #e67e22; /* FastMD Orange */
   --accent-hover: #d35400;
   --accent-glow: rgba(230, 126, 34, 0.15);
+  --compare-yes: #34d399;
+  --compare-no: #f87171;
   
   --code-bg: #1e293b;
   --code-text: #cbd5e1;
@@ -46,6 +48,8 @@
     
     --primary-glow: rgba(26, 115, 232, 0.08);
     --accent-glow: rgba(230, 126, 34, 0.08);
+    --compare-yes: #047857;
+    --compare-no: #b91c1c;
     
     --code-bg: #f8fafc;
     --code-text: #0f172a;
@@ -146,6 +150,11 @@ a {
 
 a:hover {
   color: var(--primary-hover);
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 3px;
 }
 
 /* Header & Navigation */
@@ -275,23 +284,6 @@ main {
   margin-bottom: 2rem;
 }
 
-.hero-release-note {
-  margin-top: -2rem;
-  margin-bottom: 0;
-  color: var(--text-muted);
-  font-size: 1rem;
-  text-align: center;
-}
-
-.hero-release-note a {
-  color: var(--text-primary);
-  font-weight: 600;
-}
-
-.hero-release-note a:hover {
-  color: var(--primary-color);
-}
-
 /* Buttons */
 .btn {
   display: inline-flex;
@@ -370,19 +362,23 @@ main {
 
 /* Features Grid */
 .features-section {
-  padding: 5rem 0;
+  padding: 3rem 0;
 }
 
 .section-header {
   text-align: center;
-  max-width: 600px;
+  max-width: 640px;
   margin: 0 auto 3.5rem auto;
 }
 
 .section-header h2 {
   font-size: 2.25rem;
   border: none;
-  margin-bottom: 1rem;
+  margin: 0 0 1rem;
+}
+
+.section-header-wide {
+  max-width: none;
 }
 
 .features-grid {
@@ -662,7 +658,6 @@ details.license-details summary {
   font-size: 0.9rem;
   color: var(--primary-color);
   user-select: none;
-  outline: none;
   transition: background-color 0.2s;
   list-style: none;
   display: flex;
@@ -776,11 +771,7 @@ pre.license-text {
     padding: 1.5rem 0;
   }
   
-  .hero-br {
-    display: none;
-  }
-  
-  .hero-cta {
+.hero-cta {
     flex-direction: column;
     width: 100%;
     max-width: 320px;
@@ -829,6 +820,15 @@ pre.license-text {
   
   .table-wrapper {
     margin-top: 1rem;
+  }
+
+  .features-section,
+  .metrics-section {
+    padding: 2.25rem 0;
+  }
+
+  .section-header {
+    margin-bottom: 2.25rem;
   }
   
   th, td {
@@ -1041,7 +1041,7 @@ pre.license-text {
   border: 1px solid var(--border-color);
   border-radius: 12px;
   padding: 1.5rem;
-  transition: all 0.25 ease;
+  transition: all 0.25s ease;
 }
 
 .feature-cat-card:hover {
@@ -1092,6 +1092,112 @@ pre.license-text {
   border-color: var(--primary-color);
 }
 
+
+/* Editor comparison table (How FastMD Compares). Reuses .table-wrapper for the scroll container. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.compare-table {
+  min-width: 860px;
+  font-size: 0.9rem;
+}
+
+.compare-table th,
+.compare-table td {
+  text-align: center;
+  white-space: nowrap;
+  padding: 0.85rem 0.6rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.compare-table .compare-feature {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  width: 20%;
+  min-width: 11rem;
+  text-align: left;
+  white-space: normal;
+  font-weight: 500;
+  color: var(--text-primary);
+  background-color: var(--bg-secondary);
+  box-shadow: 1px 0 0 var(--border-color);
+}
+
+.compare-table .compare-corner {
+  background-color: var(--bg-card);
+}
+
+.compare-table thead th:not(.compare-feature) {
+  width: 10%;
+}
+
+.compare-table .compare-group {
+  text-align: left;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  background-color: transparent;
+}
+
+.compare-table thead .compare-fastmd {
+  color: var(--primary-color);
+  font-weight: 700;
+  background-color: var(--primary-glow);
+  box-shadow: inset 0 -2px 0 var(--primary-color);
+}
+
+.compare-table tbody .compare-fastmd {
+  background-color: var(--primary-glow);
+}
+
+.compare-table .compare-yes {
+  color: var(--compare-yes);
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.compare-table .compare-muted {
+  color: var(--text-secondary);
+}
+
+.compare-no {
+  color: var(--compare-no);
+  font-weight: 700;
+}
+
+.compare-table .compare-no {
+  font-size: 1.05rem;
+}
+
+.compare-legend {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  line-height: 1.6;
+  margin-top: 1rem;
+  margin-bottom: 0.35rem;
+}
+
+.compare-legend a {
+  color: var(--text-secondary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.compare-legend a:hover {
+  color: var(--primary-color);
+}
 
 /* Current application captures: keyboard-accessible gallery and native dialog. */
 .gallery-hero { grid-column: 1 / -1; }

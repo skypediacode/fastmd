@@ -47,6 +47,21 @@
     "url": "https://skypediacode.github.io/fastmd/"
   }
   </script>
+
+  <!-- Software Structured Data (JSON-LD) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "FastMD",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": "Windows",
+    "description": "FastMD is a native Markdown and text editor for Windows with live preview, math, diagrams, and local exports.",
+    "url": "https://skypediacode.github.io/fastmd/",
+    "downloadUrl": "https://apps.microsoft.com/store/detail/9N4DSD4WNZ9D",
+    "author": { "@type": "Organization", "name": "Skypedia" }
+  }
+  </script>
 </head>
 <body>
   <!-- Decorative background mesh -->
@@ -61,7 +76,7 @@
         <span>FastMD</span>
       </a>
       <ul class="nav-links">
-        <li class="nav-item active"><a href="index.html">Home</a></li>
+        <li class="nav-item active"><a href="index.html" aria-current="page">Home</a></li>
         <li class="nav-item"><a href="screenshots.html">Screenshots</a></li>
         <li class="nav-item"><a href="privacy-policy.html">Privacy Policy</a></li>
         <li class="nav-item"><a href="terms.html">Terms</a></li>
@@ -102,7 +117,7 @@
             Download Store installer
           </a>
         </div>
-        <p>Microsoft Store handles installation and automatic updates. The installer above is a permanent Store launcher. <a href="https://github.com/skypediacode/fastmd/blob/main/RELEASES.md">Release information</a>.</p>
+        <p>Microsoft Store handles installation and automatic updates. The installer above is a permanent Store launcher.</p>
       </section>
 
       <!-- App Interface Preview -->
@@ -113,11 +128,165 @@
       </section>
 
 
+      <!-- Editor Comparison (source: benchmarks/editor-comparison.md) -->
+      <section class="metrics-section compare-section">
+        <div class="section-header">
+          <h2>How FastMD Compares</h2>
+          <p>FastMD combines the responsiveness of a lightweight text editor with a complete Markdown writing and document conversion toolkit.</p>
+        </div>
+        <div class="table-wrapper">
+          <table class="compare-table">
+            <caption class="sr-only">Editor comparison on Windows 11: measured performance and features</caption>
+            <thead>
+              <tr>
+                <th scope="col" class="compare-feature compare-corner">Feature</th>
+                <th scope="col" class="compare-fastmd">FastMD</th>
+                <th scope="col">Notepad</th>
+                <th scope="col">Notepad++</th>
+                <th scope="col">VS Code</th>
+                <th scope="col">Zed</th>
+                <th scope="col">MarkText</th>
+                <th scope="col">Typora</th>
+                <th scope="col">Markdown Monster</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><th scope="rowgroup" colspan="9" class="compare-group">Measured performance (lower is better)</th></tr>
+              <tr>
+                <th scope="row" class="compare-feature">Startup time</th>
+                <td class="compare-num compare-fastmd"><strong>94&nbsp;ms</strong></td>
+                <td class="compare-num">325&nbsp;ms</td>
+                <td class="compare-num">195&nbsp;ms</td>
+                <td class="compare-num">744&nbsp;ms</td>
+                <td class="compare-num">485&nbsp;ms</td>
+                <td class="compare-num">596&nbsp;ms</td>
+                <td class="compare-num">683&nbsp;ms</td>
+                <td class="compare-num">1343&nbsp;ms</td>
+              </tr>
+              <tr>
+                <th scope="row" class="compare-feature">Idle memory (no document)</th>
+                <td class="compare-num compare-fastmd"><strong>16&nbsp;MiB</strong></td>
+                <td class="compare-num">39&nbsp;MiB</td>
+                <td class="compare-num">18&nbsp;MiB</td>
+                <td class="compare-num">574&nbsp;MiB</td>
+                <td class="compare-num">63&nbsp;MiB</td>
+                <td class="compare-num">170&nbsp;MiB</td>
+                <td class="compare-num">193&nbsp;MiB</td>
+                <td class="compare-num">188&nbsp;MiB</td>
+              </tr>
+              <tr>
+                <th scope="row" class="compare-feature">Installed size</th>
+                <td class="compare-num compare-fastmd">103&nbsp;MiB</td>
+                <td class="compare-num"><strong>18&nbsp;MiB</strong></td>
+                <td class="compare-num">26&nbsp;MiB</td>
+                <td class="compare-num">1027&nbsp;MiB</td>
+                <td class="compare-num">268&nbsp;MiB</td>
+                <td class="compare-num">501&nbsp;MiB</td>
+                <td class="compare-num">392&nbsp;MiB</td>
+                <td class="compare-num">88&nbsp;MiB</td>
+              </tr>
+            </tbody>
+            <tbody>
+              <tr><th scope="rowgroup" colspan="9" class="compare-group">Features</th></tr>
+              <tr>
+                <th scope="row" class="compare-feature">Live Markdown preview</th>
+                <td class="compare-sym compare-fastmd"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+                <td class="compare-sym"><span class="compare-muted">◐<span class="sr-only"> Partial support</span></span></td>
+                <td class="compare-sym"><span class="compare-muted">EXT</span></td>
+                <td class="compare-sym"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+                <td class="compare-sym"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+                <td class="compare-sym"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+                <td class="compare-sym"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+                <td class="compare-sym"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+              </tr>
+              <tr>
+                <th scope="row" class="compare-feature">LaTeX &amp; Mermaid</th>
+                <td class="compare-sym compare-fastmd"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+                <td class="compare-sym"><span class="compare-no">✗<span class="sr-only"> No support</span></span></td>
+                <td class="compare-sym"><span class="compare-no">✗<span class="sr-only"> No support</span></span></td>
+                <td class="compare-sym"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+                <td class="compare-sym"><span class="compare-muted">◐<span class="sr-only"> Partial support</span></span></td>
+                <td class="compare-sym"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+                <td class="compare-sym"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+                <td class="compare-sym"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+              </tr>
+              <tr>
+                <th scope="row" class="compare-feature">Folder workspace</th>
+                <td class="compare-sym compare-fastmd"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+                <td class="compare-sym"><span class="compare-no">✗<span class="sr-only"> No support</span></span></td>
+                <td class="compare-sym"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+                <td class="compare-sym"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+                <td class="compare-sym"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+                <td class="compare-sym"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+                <td class="compare-sym"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+                <td class="compare-sym"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+              </tr>
+              <tr>
+                <th scope="row" class="compare-feature">Git &amp; Terminal</th>
+                <td class="compare-sym compare-fastmd"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+                <td class="compare-sym"><span class="compare-no">✗<span class="sr-only"> No support</span></span></td>
+                <td class="compare-sym"><span class="compare-muted">EXT</span></td>
+                <td class="compare-sym"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+                <td class="compare-sym"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+                <td class="compare-sym"><span class="compare-no">✗<span class="sr-only"> No support</span></span></td>
+                <td class="compare-sym"><span class="compare-no">✗<span class="sr-only"> No support</span></span></td>
+                <td class="compare-sym"><span class="compare-muted">◐<span class="sr-only"> Partial support</span></span></td>
+              </tr>
+              <tr>
+                <th scope="row" class="compare-feature">PDF &amp; Word export</th>
+                <td class="compare-sym compare-fastmd"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+                <td class="compare-sym"><span class="compare-no">✗<span class="sr-only"> No support</span></span></td>
+                <td class="compare-sym"><span class="compare-muted">EXT</span></td>
+                <td class="compare-sym"><span class="compare-muted">EXT</span></td>
+                <td class="compare-sym"><span class="compare-no">✗<span class="sr-only"> No support</span></span></td>
+                <td class="compare-sym"><span class="compare-muted">◐<span class="sr-only"> Partial support</span></span></td>
+                <td class="compare-sym"><span class="compare-muted">◐<span class="sr-only"> Partial support</span></span></td>
+                <td class="compare-sym"><span class="compare-muted">◐<span class="sr-only"> Partial support</span></span></td>
+              </tr>
+              <tr>
+                <th scope="row" class="compare-feature">Import as Markdown</th>
+                <td class="compare-sym compare-fastmd"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+                <td class="compare-sym"><span class="compare-no">✗<span class="sr-only"> No support</span></span></td>
+                <td class="compare-sym"><span class="compare-no">✗<span class="sr-only"> No support</span></span></td>
+                <td class="compare-sym"><span class="compare-muted">EXT</span></td>
+                <td class="compare-sym"><span class="compare-no">✗<span class="sr-only"> No support</span></span></td>
+                <td class="compare-sym"><span class="compare-no">✗<span class="sr-only"> No support</span></span></td>
+                <td class="compare-sym"><span class="compare-muted">EXT</span></td>
+                <td class="compare-sym"><span class="compare-no">✗<span class="sr-only"> No support</span></span></td>
+              </tr>
+              <tr>
+                <th scope="row" class="compare-feature">Direct printing</th>
+                <td class="compare-sym compare-fastmd"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+                <td class="compare-sym"><span class="compare-muted">◐<span class="sr-only"> Partial support</span></span></td>
+                <td class="compare-sym"><span class="compare-muted">◐<span class="sr-only"> Partial support</span></span></td>
+                <td class="compare-sym"><span class="compare-muted">EXT</span></td>
+                <td class="compare-sym"><span class="compare-no">✗<span class="sr-only"> No support</span></span></td>
+                <td class="compare-sym"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+                <td class="compare-sym"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+                <td class="compare-sym"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+              </tr>
+              <tr>
+                <th scope="row" class="compare-feature">Free to use</th>
+                <td class="compare-sym compare-fastmd"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+                <td class="compare-sym"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+                <td class="compare-sym"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+                <td class="compare-sym"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+                <td class="compare-sym"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+                <td class="compare-sym"><span class="compare-yes">✓<span class="sr-only"> Built-in</span></span></td>
+                <td class="compare-sym"><span class="compare-no">✗<span class="sr-only"> No support</span></span></td>
+                <td class="compare-sym"><span class="compare-no">✗<span class="sr-only"> No support</span></span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="compare-legend">✓ Built-in · ◐ Partial support · EXT Extension or external tool required · <span class="compare-no">✗</span> No support · <a href="https://github.com/skypediacode/fastmd/blob/main/benchmarks/editor-comparison-methodology.md">Benchmark methodology &amp; tested versions</a></p>
+      </section>
+
       <!-- All-In-One Feature Directory (Instant Scannable Index) -->
       <section class="features-section">
-        <div class="section-header">
-          <h2>All-in-One Markdown &amp; Writing Toolkit</h2>
-          <p>Everything you need in a single lightweight desktop editor. Scan below to find any feature instantly.</p>
+        <div class="section-header section-header-wide">
+          <h2>All-in-One Markdown Toolkit</h2>
+          <p>Everything you need in one lightweight editor. Scan to find any feature.</p>
         </div>
 
         <div class="all-features-grid">
@@ -224,7 +393,7 @@
       <section class="features-section">
         <div class="section-header">
           <h2>Why Choose FastMD?</h2>
-          <p>Built for writers, students, researchers, and developers who need blistering speed, powerful scientific notation, mouse-free productivity, and distraction-free writing.</p>
+          <p>Fast, distraction-free writing for writers, students, researchers, and developers.</p>
         </div>
         
         <div class="features-grid">
@@ -237,7 +406,7 @@
               </svg>
             </div>
             <h3>Native Editor, Focused Writing</h3>
-            <p>The C++20 and Qt Widgets editor keeps typing native. The shared WebView2 preview starts on demand, while large-document conversion runs in the background.</p>
+            <p>A native editor that stays quick. The preview loads only when you open it.</p>
           </div>
 
           <!-- Card 2 -->
@@ -250,7 +419,7 @@
               </svg>
             </div>
             <h3>1-Click Math &amp; Chemistry Toolbars</h3>
-            <p>No need to memorize complex LaTeX syntax! Insert KaTeX math equations (matrices, integrals, Greek symbols) and <code>mhchem</code> chemical formulas (<code>\ce{H2O}</code>, reactions) with 1-click visual toolbar previews.</p>
+            <p>No LaTeX to memorize. Insert math and chemistry formulas from visual toolbars, with previews.</p>
           </div>
 
           <!-- Card 3 -->
@@ -262,7 +431,7 @@
               </svg>
             </div>
             <h3>Command Palette &amp; Synonym Search (F1)</h3>
-            <p>Press <code>F1</code> to search any command by name or smart synonym (e.g. typing <code>pdf</code>, <code>wrap</code>, <code>h1</code>, or <code>table</code>). Execute any menu action instantly without touching the mouse.</p>
+            <p>Press <code>F1</code> and type a command or synonym, such as <code>pdf</code>, <code>wrap</code> or <code>table</code>. Run any menu action without the mouse.</p>
           </div>
 
           <!-- Card 4 -->
@@ -275,7 +444,7 @@
               </svg>
             </div>
             <h3>Line-Level Bi-Directional Sync</h3>
-            <p>Never lose your place. Double-click any rendered line, heading, or callout in the live preview to jump directly to its source line in the editor. Preview checkboxes update source text interactively.</p>
+            <p>Double-click any line in the preview to jump to its source. Checkboxes in the preview update the source text.</p>
           </div>
 
           <!-- Card 5 -->
@@ -288,7 +457,7 @@
               </svg>
             </div>
             <h3>Mode-Aware Printing &amp; Page Setup</h3>
-            <p>High-fidelity printing (<code>Ctrl+P</code>) that adapts to active mode (Markdown vs Code), customizable paper size/margins (Page Setup), page break controls (<code>Ctrl+Enter</code>), and PDF exports with clickable heading bookmarks.</p>
+            <p>Print with <code>Ctrl+P</code> or export PDFs with clickable heading bookmarks. Set paper size, margins and page breaks.</p>
           </div>
 
           <!-- Card 6 -->
@@ -303,7 +472,7 @@
               </svg>
             </div>
             <h3>Mind Maps &amp; Local Documents</h3>
-            <p>Press <code>F10</code> to explore an interactive mind map and jump back to its source. Documents and preview assets stay local; Microsoft Store handles installation and updates.</p>
+            <p>Press <code>F10</code> to explore a mind map and jump back to its source. Your documents stay on your computer.</p>
           </div>
 
         </div>
@@ -317,7 +486,7 @@
         </div>
         <div class="table-wrapper">
           <table>
-            <thead><tr><th>Part of FastMD</th><th>How it works</th></tr></thead>
+            <thead><tr><th scope="col">Part of FastMD</th><th scope="col">How it works</th></tr></thead>
             <tbody>
               <tr><td>Editor and interface</td><td>Native C++20 and Qt 6 Widgets</td></tr>
               <tr><td>Markdown preview</td><td>Shared Microsoft Edge WebView2 runtime, created on demand</td></tr>

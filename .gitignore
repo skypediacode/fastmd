@@ -85,3 +85,4 @@ CMakeLists_test.txt
 note.md
 ms_store.md
 test-ocr.pdf
+benchmarks/results/raw-*.json
