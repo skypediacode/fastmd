@@ -407,12 +407,22 @@ your back.
 
 ## 14. Import, export and printing
 
-**File ▸ Import as Markdown…** (`Ctrl+Shift+I`) converts DOCX, ODT, RTF, EPUB, CSV and
+**File ▸ Import as Markdown ▸ From File…** (`Ctrl+Shift+I`) converts DOCX, ODT, RTF, EPUB, CSV and
 PDF into Markdown. Scanned PDF pages are read with the text recognition built
 into Windows, so nothing leaves your PC; accuracy depends on the scan and on the
 languages installed in Windows. The result is written next to the original
 (`Report.docx` → `Report.md`, never overwriting an existing file) and opens as
 an ordinary document. Embedded images become alt text rather than files.
+
+**File ▸ Import as Markdown ▸ From URL…** opens a web page in a new, unsaved
+Markdown tab. Paste an HTTP or HTTPS address and press Enter. Clear **Extract
+main content** to keep navigation and other page sections. The source link
+includes the original query string, so check it before sharing. Images remain
+remote links and previewing them can contact their hosts.
+
+FastMD reads the returned HTML (up to 8 MiB) without running page scripts
+or using your browser login. Dynamic and restricted pages can be incomplete.
+Cancel stops an import without changing your documents.
 
 **Export** — all offline, all matching what the preview shows:
 
@@ -447,7 +457,7 @@ in the Command Palette (`F1`).
 - **Preview in Browser** opens a temporary, interactive rendering for checking
   the current document. **Export HTML** writes a permanent, self-contained
   file instead.
-- **Import as Markdown** creates a neighbouring `.md` copy of a supported
+- **Import as Markdown ▸ From File** creates a neighbouring `.md` copy of a supported
   document; it does not modify the original. **Export As** is for the less
   common output formats, while the direct PDF, DOCX and HTML commands are the
   quickest route to those formats.

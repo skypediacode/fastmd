@@ -5,6 +5,7 @@
 //! being recognized, then exactly one result object, last. This binary is built outside FastMD's
 //! CMake build, by scripts/sync-bundled-tools.ps1.
 
+mod web;
 mod layout;
 mod ocr;
 
@@ -57,6 +58,12 @@ fn report_progress(done: usize, total: usize) {
 }
 
 fn main() {
+    if let Some(mode @ ("--web-main" | "--web-full")) = env::args().nth(1).as_deref() {
+        if web::run(mode == "--web-main").is_err() {
+            std::process::exit(1);
+        }
+        return;
+    }
     let input = PathBuf::from(argument("--input"));
     let output = PathBuf::from(argument("--output"));
     if !input.is_file() {

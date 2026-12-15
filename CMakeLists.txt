@@ -186,6 +186,7 @@ set(SOURCES
     src/MainWindowTextIO.cpp
     src/MainWindowFile.cpp
     src/ImportManager.cpp
+    src/UrlImportDialog.cpp
     src/MainWindowExport.cpp
     src/MainWindowSession.cpp
     src/MainWindowSpellCheck.cpp
@@ -337,6 +338,13 @@ if(WIN32)
 endif()
 
 option(FASTMD_BUILD_TESTS "Build FastMD focused regression tests" OFF)
+if(FASTMD_BUILD_TESTS)
+    add_executable(UrlImportTest tests/UrlImportTest.cpp src/UrlImportDialog.cpp
+        src/ApplicationTheme.cpp src/ImportManager.cpp src/WorkspaceFileOps.cpp src/ImageFormats.cpp)
+    target_include_directories(UrlImportTest PRIVATE src)
+    target_link_libraries(UrlImportTest PRIVATE Qt6::Widgets Qt6::Network dwmapi shell32 ole32)
+endif()
+
 if(FASTMD_BUILD_TESTS)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     qt_add_executable(StartPageTest tests/StartPageTest.cpp

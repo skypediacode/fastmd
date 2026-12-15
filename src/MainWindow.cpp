@@ -1420,7 +1420,10 @@ void MainWindow::createMenus()
                                  this, &MainWindow::reopenClosedTab);
     m_actReopenClosedTab->setEnabled(false);
     file->addSeparator();
-    m_actImportMarkdown = mkAct(file, tr("Import as &Markdown…"), CommandShortcutRegistry::defaultShortcut(CommandId::FileImportMarkdown), this, &MainWindow::importAsMarkdown);
+    auto* importMenu = new AlignedMenu(tr("Import as &Markdown"), this);
+    file->addMenu(importMenu);
+    m_actImportMarkdown = mkAct(importMenu, tr("From &File…"), CommandShortcutRegistry::defaultShortcut(CommandId::FileImportMarkdown), this, &MainWindow::importAsMarkdown);
+    mkAct(importMenu, tr("From &URL…"), {}, this, &MainWindow::importFromUrl);
     m_actPreviewBrowser = mkAct(file, tr("Preview in Browser"),
                                 CommandShortcutRegistry::defaultShortcut(CommandId::FilePreviewBrowser),
                                 this, &MainWindow::doPreviewBrowser);

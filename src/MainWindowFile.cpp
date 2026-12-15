@@ -22,6 +22,7 @@
 #include "ImageFormats.h"
 #include "ImageViewer.h"
 #include "ImportManager.h"
+#include "UrlImportDialog.h"
 #include "WhatsNew.h"
 
 #include <QCoreApplication>
@@ -277,6 +278,25 @@ void MainWindow::ensureImportManager()
 }
 
 // ---------------------------------------------------------------------------
+void MainWindow::importFromUrl()
+{
+    auto* dialog = new UrlImportDialog(this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    connect(dialog, &QDialog::accepted, this, [this, dialog] {
+        leaveReadingModeForEditing(false);
+        // Supply settings to bypass the user's default plain-text scratch mode.
+        RestoredTabSettings settings = defaultTabSettingsForPath();
+        const int index = m_tabs->addNewTab(QString(), false, &settings);
+        if (TabPage* page = m_tabs->pageAt(index)) {
+            page->editor->setPlainText(dialog->markdown());
+            page->editor->document()->setModified(true);
+            m_tabs->markDirty(index, true);
+            m_tabs->setCurrentIndex(index);
+        }
+    });
+    dialog->open();
+}
+
 void MainWindow::importAsMarkdown()
 {
     ensureImportManager();

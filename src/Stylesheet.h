@@ -22,6 +22,12 @@ inline QString common()
    what lets the QSS-drawn separators be the only ones visible. */
 QStatusBar::item { border: none; }
 
+QPushButton#urlImportSubmit:disabled {
+    background: @canvas@;
+    border-color: @border@;
+    color: @disabled@;
+}
+
 /* ─── Scrollbars (thin, modern) ─────────────────────────────── */
 QScrollBar:vertical {
     background: transparent;

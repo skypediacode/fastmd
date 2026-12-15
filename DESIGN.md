@@ -8,8 +8,9 @@ This is the authoritative UI/UX reference. It records the conventions FastMD
 already follows, where they live in the code, and where future work should go.
 The source files named here own the actual values; when this document and the
 code disagree, the code wins and this document should be fixed.
-`AGENTS.md` keeps the architectural invariants (lazy construction, DPI
-pitfalls, QSS scoping traps) and is not repeated here.
+`AGENTS.md` keeps the project-wide rules; subsystem invariants are in
+`dev-docs/ARCHITECTURE.md`. Qt UI pitfalls (QSS scoping traps, DPI
+alignment, rounded-corner masks) are in §14 below.
 
 Labels used below:
 
@@ -148,7 +149,7 @@ QSS repeats them as literal px):
   content: `ThemedSplitter::setPaintsCards()`, `WorkspaceCardBackdrop`, or the
   page itself (`StartPageWidget::paintEvent`).
 - A QSS `border-radius` does not clip children. See the rounded-corner and
-  translucent-window notes in AGENTS.md (`CommandPaletteScrollBar`,
+  translucent-window notes in §14 (`CommandPaletteScrollBar`,
   `OutlinePopup`).
 - Separators are 1px `Border` lines and are used sparingly: between toolbar
   groups, menu sections and splitter dividers inside a card.
@@ -170,7 +171,8 @@ pill already define rows; ruled rows read as a legacy data table.
   `QFileSystemModel` after `ShellWarmUp`. The shared folder icon is cached in
   `IconHelper::cache().folderIcon`.
 - **KaTeX-generated PNG/SVG** artwork for Math and Chemistry notation icons
-  (see AGENTS.md). Never substitute hand-drawn approximations.
+  (see `dev-docs/ARCHITECTURE.md`, Technical decisions). Never substitute
+  hand-drawn approximations.
 - Icon sizes: 24px in the main toolbar, 18–20px in panels and lists, 16px in
   menus and compact buttons.
 
@@ -280,14 +282,13 @@ revisits them; do not copy the inverted style into lists.
 
 ## 10. Responsive layout and DPI
 
-**Established.** Most of these rules are in AGENTS.md:
+**Established.** Details are in §14:
 
 - Design in logical pixels and verify at 100%, 125%, 150% and 200%, and on a
   secondary monitor whenever you position overlays.
 - Keep stacked chrome heights even. Do not use `mapToGlobal()` for points on or
   past a widget's edge, and do not use it for overlay alignment at fractional scale.
-- Material glyph pixmaps: no `setDevicePixelRatio` on the pixmap (see Known
-  Constraints in AGENTS.md).
+- Material glyph pixmaps: no `setDevicePixelRatio` on the pixmap (§14).
 
 **Recommended.**
 
@@ -338,7 +339,7 @@ Page) follows these rules:
   Escape dismisses overlays.
 - Set `accessibleName` on icon-only buttons and on lists. Give painted rows
   `Qt::AccessibleTextRole` text that includes state ("(pinned)").
-- Dialog choices get letter shortcuts via `bindDialogKey()` (see AGENTS.md).
+- Dialog choices get letter shortcuts via `bindDialogKey()` (§14).
 - Do not convey state by colour alone: pinned is a filled glyph, not only a
   tint, and errors carry text.
 - All UI strings go through `tr()`.
@@ -365,7 +366,7 @@ UI work is not done when it builds:
 
 1. Capture the current state before changing anything.
 2. Build with `.\scripts\build.ps1`, launch, and inspect real screenshots
-   (WinApp `winapp ui screenshot`; see AGENTS.md *WinApp UI testing*).
+   (WinApp `winapp ui screenshot`; see *WinApp UI testing* below).
 3. Check light and dark themes, wide and narrow windows, Workspace shown and
    hidden, populated and empty data, long names and paths, and hover, focus,
    selected and disabled states.
@@ -379,4 +380,134 @@ UI work is not done when it builds:
    binaries do not link the app's resources (icon font, checkmark), so judge
    icons and checkboxes only in the real app.
 
+### WinApp UI testing
+
+Priority: (1) UIA semantic interaction by name/AutomationId; (2) FastMD
+keyboard shortcuts; (3) screenshots for visual checks or non-inspectable
+content; (4) coordinates as a last resort.
+
+- Keep UIA queries targeted; don't dump the whole tree.
+- Re-query after significant UI changes (selectors go stale).
+- Prefer UIA `set-value`/`get-value` for Qt edit controls.
+- UIA focus success doesn't prove Qt keyboard focus; verify before typing.
+- Screenshot only for genuinely visual properties; Preview and Terminal
+  (WebView2) usually need screenshots.
+- Leave FastMD clean; don't save temporary test content.
+
 If you learn a general rule while doing this, add it here.
+
+## 14. Qt UI implementation pitfalls
+
+**Established.** Non-obvious traps in this codebase. Read before touching
+themes, chrome, popups, combo boxes, menus or overlay positioning.
+
+### Theme switching and chrome tokens
+
+- `ApplicationTheme` is the single theme authority. `applyTheme()` sets the
+  stylesheet and `updateToolbarIcons(dark)`. System follows the Windows app
+  mode via `QStyleHints::colorScheme()`, never `SystemUsesLightTheme` or
+  `QApplication::palette()`. While System is selected, `colorSchemeChanged`
+  re-applies queued; `setTheme()` re-themes every `MainWindow`. (Known: under
+  explicit Dark on light Windows, Qt resets the frame's dark attribute;
+  cosmetic.) `ApplicationThemeSwitchTest` uses `QStyleHints::setColorScheme()`.
+- Shared QSS: `AppStyle::light()`/`dark()` both build on `AppStyle::common()`.
+- Card owners: `ThemedSplitter::setPaintsCards()` with `ThemeCard::setRole()`,
+  `WorkspaceCardBackdrop`, QSS on `#terminalPanel` (flat when detached).
+  `ThemeCard::Inset` keeps square children (incl. WebView2) off rounded
+  corners; `Inset` (4) is tied to `Radius` by a `static_assert`. Between
+  cards, `HandleStyle::Gap` is transparent with a three-dot grip and drag
+  target `ThemeCard::CardSplitterHandle`.
+- Tabs: no tab-strip surface; the row spans both cards, `ThemeCard::TabGap`
+  above the cards. No concave joins, card-edge openings, accent strokes or
+  corner widget. `TabBar::paintCurrentTab()` paints the current tab
+  (`Elevated` in Light, `Hover` in Dark, `Border`/`Active` outline, one-row
+  shadow, clipped to `TabBar::tabArea()`). Close glyphs follow the label
+  colour and share one hover fill with `+`. `kTabSpacing`,
+  `ThemeCard::TabTopMargin` (0) and `TabGap` must match the QSS margins. Tab
+  row 40px (36px box + 4px gap); the Workspace tree's column header stays
+  31px (the root header bar above it is 34px).
+- Toolbar padding is scoped to `QToolBar#mainToolbar`. The command palette
+  box shares the button height (`CommandPalette::BoxHeight`), its right edge
+  on the cards' right edge. No "on selection" icon variants for rows.
+- Opaque top-levels show square corners: make them translucent and paint
+  `PE_Widget` (`OutlinePopup`).
+
+### Windows, popups and native handles
+
+- Never `setWindowFlags()` on a visible widget (AGENTS.md Rule 11). Keep
+  `Qt::UI_AnimateMenu`/`UI_FadeMenu`/`UI_FadeTooltip`/`UI_AnimateTooltip`
+  disabled in `main.cpp` to avoid popup flicker.
+- **Native promotion strands the cursor:** the first WebView2 host's
+  `winId()` turns the alien tree into native children, and a hovered widget's
+  cursor can stick on the top-level. `NativeWindowCursorSync::schedule()`
+  (`src/NativeWindowCursorSync.h`) must follow every such `winId()`. Don't
+  patch with `setCursor()`.
+- **Rounded corners don't clip children:** give a child reaching a rounded
+  corner a matching mask, applied after final show/layout and refreshed on
+  resize, `Polish` and `StyleChange` (reference: `CommandPaletteScrollBar`).
+
+### QSS and widget traps
+
+- **QSS never reaches the subtree of a widget with a custom `QStyle`**
+  (including internal scrollbars); resetting a child's style doesn't help.
+  Paint the look directly, as `FastScrollBar` (`src/FastScrollBar.h`) does
+  for `WorkspaceTreeView`.
+- **Bare `QToolButton { min-height: 28px }` in `AppStyle` is global.**
+  Status-bar `QToolButton` rules need `min-height: 0px` (otherwise the bar
+  grows 28 → 40px). `sizeHint()` overrides and `setFixedHeight()` don't work
+  (QSS applies at polish). Check generic type rules first when sizing looks
+  wrong.
+- **`QWidgetAction` in a `QMenu`:** disabling the carrier greys the widget,
+  and popup widgets never get `hasFocus()`. Use the `MenuCommandBar` pattern
+  (`src/MenuCommandBar.*`): keep the action enabled, drive navigation from a
+  menu event filter (hand Up/Down back with `setActiveAction()`), paint the
+  highlight from an owned index.
+- **Tree rows hosting a widget** take their height from that widget: the Fix
+  All table is tuned through the combo's own QSS (`min-height` for the 32px
+  box, `margin: 0px 0px 8px 0px` for the gap; keep the margin below so text
+  and combo align).
+- **One dropdown class:** `CompactComboBox` (`src/CompactComboBox.h`,
+  `QComboBox#compactCombo`, fixed-height delegate, painted chevron,
+  `::down-arrow { image: none; }`). No bare or locally restyled `QComboBox`.
+  `showPopup()` caps at `maxVisibleItems()`. Long lists use
+  `SearchableComboBox` (lazy `Qt::Popup` child with a search field over a
+  filter proxy, `SetNoConstraint`). `SearchableComboBoxTest`
+  (`FASTMD_TEST_NATIVE=1` for the Windows platform).
+- **Material Icons:** `QFont::setPixelSize` on a `QPixmap` painter is
+  physical pixels; never `setDevicePixelRatio` on that pixmap.
+
+### DPI and pixel alignment
+
+- **`mapToGlobal()` is only reliable for points inside the widget** (edge
+  points may resolve to the neighbouring screen). Map the top-left and add
+  `width()`/`height()`.
+- **Fractional-DPI alignment:** don't locate an anchor sub-rectangle with
+  `mapToGlobal()` (double rounding). Use
+  `anchor->window()->geometry().topLeft() + anchor->mapTo(anchor->window(), local)`
+  (`updateGeometryForAnchor()`). Windows are quantized to whole logical
+  pixels, so `SetWindowPos` can't fix sub-pixel offsets; instead
+  `anchorSubPixelOffset()` measures the gap (both positions as Win32 screen
+  coordinates; `logicalTop * dpr` is wrong off the primary monitor) and the
+  search row draws pixmaps at fractional coordinates.
+- Text that must share a baseline with a `QLineEdit` uses its formula
+  `y + (height - fm.height() + 1) / 2 + fm.ascent()`
+  (`CommandPalette::textBaseline()`), never a nudge constant.
+- **Diagnosing "shifts a pixel when it opens":** measure, don't guess.
+  Screenshot the same crop in both states from a per-monitor-DPI-aware
+  process (`SetThreadDpiAwarenessContext(-4)`), compare per-row dark pixel
+  counts, column-limited to the magnifier pixmap. Known causes:
+  `mapToGlobal()` anchors, different centering formulas plus nudges, an
+  odd-height widget above, sub-pixel window residual, mismatched fonts.
+  Verify at two scale factors and on a secondary monitor.
+
+### Dialog keyboard shortcuts
+
+- Choice dialogs get unmodified letter shortcuts per clear action (initials,
+  e.g. `S`/`D`/`C`; distinct obvious mnemonics on collisions, e.g. `A` Close
+  All, `C` Cancel). Bind with `bindDialogKey()` (`src/ThemedMessageBox.h`),
+  which sets the button's `&` mnemonic (or a ` (&X)` suffix) with a visible
+  underline; no extra `QShortcut`. Keep default/cancel behavior; none on
+  informational dialogs; never a key that could trigger the wrong destructive
+  action.
+- `themedMessageBox()` already binds `Y`/`N`; custom `ThemedMessageBox`es use
+  `bindDialogKey()`.

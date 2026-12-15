@@ -8,6 +8,10 @@ publish = false
 
 [dependencies]
 anydoc = "=0.2.5"
+dom_smoothie = "=0.20.0"
+dom_query = "=0.30.0"
+url = "=2.5.2"
+encoding_rs = "0.8"
 
 # AnyDoc's own PDF backend, named directly for its per-page API. Keep it
 # unpinned: it must resolve to the copy the pinned AnyDoc uses.

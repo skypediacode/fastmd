@@ -154,6 +154,7 @@ private slots:
     void newWindow();
     void openFile();
     void importAsMarkdown();
+    void importFromUrl();
     // Insert > Content from File: text files go in verbatim, converter formats
     // through the same AnyDoc pipeline as Import, but into the caret.
     void insertContentFromFile();

@@ -31,6 +31,18 @@ ships them beside the executable. The reference documents in
 Pandoc's own data files, which is why Help ▸ Licenses keeps a separate
 "Pandoc reference documents" (GPL-2.0-or-later) entry.
 
+### URL import
+
+AnyDoc 0.2.5 has no HTML reader. The same wrapper runs a separate offline
+path using dom_smoothie (Readability extraction), dom_query (HTML5 parsing and Markdown), url (link resolution)
+and encoding_rs (character sets). Rebuild both targets after wrapper edits
+with the sync commands below and `-Force`. Run `cargo test --locked` inside
+`tools/anydoc-wrapper`. Qt Network handles HTTP and HTTPS in FastMD, with
+a 30-second deadline for each of download and conversion. The helper reads
+the final URL and charset on two lines followed by raw HTML on stdin in
+`--web-main` or `--web-full` mode. Stdout is UTF-8 Markdown. Exit 2 indicates
+a size limit. The file protocol is unchanged.
+
 ### Why AnyDoc is not downloaded like Weavon
 
 AnyDoc *does* have a GitHub releases page, and it looks like it should work the
