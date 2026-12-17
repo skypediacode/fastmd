@@ -42,6 +42,16 @@ single-`$` delimiter: it would pair the literal dollars again.
 
 `$5 and a$` still reads as math; escape such a dollar as `\$`.
 
+## Imported web pages
+
+FastMD reads all four delimiter styles but writes portable `$...$` and
+`$$...$$` when importing a web page (File ▸ Import as Markdown ▸ From URL).
+The helper keeps the page's TeX verbatim and changes only the delimiters; see
+*URL import* in `dev-docs/BUNDLED_TOOLS.md`. Math that exists only after page
+scripts run, math images, and MathML without a TeX annotation are not
+recovered. TeX that KaTeX does not support (such as `array{*{20}{c}}`) is
+imported unchanged and still fails to render.
+
 ## Literal content and compatibility trade-offs
 
 - Standard delimiters and dollar math retain their existing TeX semantics.

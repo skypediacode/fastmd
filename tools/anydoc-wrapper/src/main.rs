@@ -5,6 +5,7 @@
 //! being recognized, then exactly one result object, last. This binary is built outside FastMD's
 //! CMake build, by scripts/sync-bundled-tools.ps1.
 
+mod math;
 mod web;
 mod layout;
 mod ocr;

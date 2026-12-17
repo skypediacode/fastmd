@@ -1,5 +1,10 @@
 # FastMD Changelog
 
+## [Unreleased]
+
+### Fixed
+- Import as Markdown ▸ From URL keeps math intact. TeX from MathJax, KaTeX and MathML pages is written as portable `$...$` and `$$...$$` instead of being corrupted by extra backslashes.
+
 ## [3.8.5] - 2026-12-15
 
 ### Added

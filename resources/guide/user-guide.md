@@ -424,6 +424,12 @@ FastMD reads the returned HTML (up to 8 MiB) without running page scripts
 or using your browser login. Dynamic and restricted pages can be incomplete.
 Cancel stops an import without changing your documents.
 
+Math on the page is kept as its original TeX and written with the portable
+`$...$` (inline) and `$$...$$` (display) delimiters that most Markdown editors
+and converters read. This works for MathJax and KaTeX pages and for MathML that
+carries its TeX source. Math drawn as images, or produced only by page scripts,
+cannot be recovered.
+
 **Export** — all offline, all matching what the preview shows:
 
 | Format | Shortcut |

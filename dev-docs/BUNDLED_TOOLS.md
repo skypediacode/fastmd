@@ -43,6 +43,25 @@ the final URL and charset on two lines followed by raw HTML on stdin in
 `--web-main` or `--web-full` mode. Stdout is UTF-8 Markdown. Exit 2 indicates
 a size limit. The file protocol is unchanged.
 
+Math is protected before anything can escape or remove it (`src/math.rs`).
+Right after parsing, each expression is replaced by an alphanumeric
+placeholder whose prefix does not occur in the page or URL, so it survives
+script and hidden-node removal, Readability and Markdown escaping in both
+modes. Sources: text `\(...\)`, `\[...\]`, `$$...$$` and Pandoc-rule
+`$...$` outside `pre`/`code`/`kbd`/`samp`/`textarea` (partner delimiter in the
+same text node); `script[type^="math/tex"]` (`mode=display` is display; the
+`.MathJax*` typeset copies are then removed); KaTeX `.katex-display`/`.katex`
+and `<math>` with an `application/x-tex` (or `TeX`) annotation, replacing the
+whole node so the visible copy is not duplicated. One linear scan after
+serialization writes `$tex$`, or `$$`/tex/`$$` on their own lines (keeping
+quote and list indentation) when display math stands alone. The TeX is copied
+verbatim; inline math is trimmed and kept on one line, and display math drops
+whitespace-only lines. A payload containing `$`, ending in `\`, or (inline)
+followed by a digit falls back to unescaped `\(...\)`/`\[...\]`. MathML
+without TeX, AsciiMath scripts and math images keep the generic conversion.
+Delimiters split across elements and `|` inside math in table cells are not
+handled.
+
 The crate notices are in `resources/licenses/anydoc-helper-crates.txt`. They
 are shown in Help ▸ Third-Party Licenses and packaged beside the helper as
 `THIRD_PARTY_LICENSES.txt`. Regenerate them whenever `tools/anydoc-wrapper/Cargo.lock`
