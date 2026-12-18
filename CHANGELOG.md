@@ -1,14 +1,14 @@
 # FastMD Changelog
 
-## [Unreleased]
+## [3.8.7] - 2026-12-18
 
 ### Added
-- Preferences ▸ General ▸ Recent Items sets how many recent files and folders FastMD remembers and how many the Start Page lists (default 12 each). Pinned items are always kept and shown.
+- Set separate history and Start Page display limits for recent files and folders. Pinned items are always kept and shown.
+- The Start Page has direct quick actions for importing a file or URL as Markdown.
 
 ### Changed
-- The Start Page has five quick actions: New File, Open File, Open Folder, Import File and Import URL. They fit one row, three plus two, or one per row as space allows.
-- Preferences is reorganized into General, Files, Editor and Typography tabs. Folders, file opening, export and file associations now share the Files tab; Markdown and Auto Save & Recovery have their own Editor sections. The dialog is shorter, and Restore Defaults... moved to the footer, available from every tab.
-- The Preferences dialog is wider. Auto Save delay sits beside Enable Auto Save, and Manage Windows language settings sits beside the spelling language.
+- Reorganized Preferences into General, Files, Editor and Typography tabs, with related controls grouped and Restore Defaults available from every tab.
+- Adjusted the Preferences layout and width, and made Start Page quick actions adapt to available space.
 
 ## [3.8.6] - 2026-12-17
 
