@@ -822,8 +822,6 @@ private:
     QAction*      m_actOpenFolder = nullptr;
     QAction*      m_actImportMarkdown = nullptr;
     QAction*      m_actImportUrl = nullptr;
-    // File > Import as Markdown, also the Start Page Import button's dropdown.
-    QMenu*        m_importMenu = nullptr;
     QAction*      m_actZoomIn = nullptr;
     QAction*      m_actZoomOut = nullptr;
     QAction*      m_actResetZoom = nullptr;

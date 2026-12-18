@@ -10,10 +10,10 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QListWidget>
-#include <QMenu>
 #include <QToolButton>
 #include <QSignalSpy>
 #include <QtTest>
+#include <algorithm>
 
 class StartPageTest : public QObject {
     Q_OBJECT
@@ -123,129 +123,130 @@ private slots:
         newFile.setShortcut(QKeySequence(Qt::CTRL | Qt::Key_N));
         QAction openFile(QStringLiteral("&Open..."));
         QAction openFolder(QStringLiteral("Open &Folder..."));
-        QAction importMarkdown(QStringLiteral("Import as &Markdown..."));
-        StartPageWidget page(&files, &folders, {&newFile, &openFile, &openFolder, &importMarkdown});
+        QAction importFile(QStringLiteral("From &File…"));
+        importFile.setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I));
+        QAction importUrl(QStringLiteral("From &URL…"));
+        importUrl.setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_U));
+        StartPageWidget page(&files, &folders, {&newFile, &openFile, &openFolder, &importFile, &importUrl});
         page.resize(1100, 650);
         page.show();
 
         const auto buttons = quickActions(page);
-        QCOMPARE(buttons.size(), 4);
+        QCOMPARE(buttons.size(), 5);
         const QStringList names{QStringLiteral("New File"), QStringLiteral("Open File"),
-                                QStringLiteral("Open Folder"), QStringLiteral("Import as Markdown")};
-        for (int i = 0; i < 4; ++i)
+                                QStringLiteral("Open Folder"), QStringLiteral("Import File"),
+                                QStringLiteral("Import URL")};
+        for (int i = 0; i < 5; ++i)
             QCOMPARE(buttons.at(i)->accessibleName(), names.at(i));
-        QCOMPARE(buttons.at(0)->accessibleDescription(),
-                 QKeySequence(Qt::CTRL | Qt::Key_N).toString(QKeySequence::NativeText));
-        QVERIFY(buttons.at(3)->accessibleDescription().isEmpty());
+        const auto keys = [](const QAction& action) {
+            return action.shortcut().toString(QKeySequence::NativeText);
+        };
+        QCOMPARE(buttons.at(0)->accessibleDescription(), keys(newFile));
+        QVERIFY(buttons.at(1)->accessibleDescription().isEmpty());
         // The shortcut lives in the tooltip, not on the button face.
-        QCOMPARE(buttons.at(0)->toolTip(), QStringLiteral("New File (%1)")
-                     .arg(QKeySequence(Qt::CTRL | Qt::Key_N).toString(QKeySequence::NativeText)));
-        QVERIFY(buttons.at(3)->toolTip().isEmpty());
+        QCOMPARE(buttons.at(0)->toolTip(), QStringLiteral("New File (%1)").arg(keys(newFile)));
+        QVERIFY(buttons.at(1)->toolTip().isEmpty());
+        QCOMPARE(buttons.at(3)->toolTip(), QStringLiteral("Import File as Markdown (%1)").arg(keys(importFile)));
+        QCOMPARE(buttons.at(4)->toolTip(), QStringLiteral("Import URL as Markdown (%1)").arg(keys(importUrl)));
 
         QSignalSpy newSpy(&newFile, &QAction::triggered);
         QSignalSpy openSpy(&openFile, &QAction::triggered);
         QSignalSpy folderSpy(&openFolder, &QAction::triggered);
-        QSignalSpy importSpy(&importMarkdown, &QAction::triggered);
+        QSignalSpy fileSpy(&importFile, &QAction::triggered);
+        QSignalSpy urlSpy(&importUrl, &QAction::triggered);
         buttons.at(0)->click();
         buttons.at(1)->click();
         QTest::keyClick(buttons.at(2), Qt::Key_Return);
         QTest::keyClick(buttons.at(3), Qt::Key_Space);
+        buttons.at(4)->click();
         QCOMPARE(newSpy.size(), 1);
         QCOMPARE(openSpy.size(), 1);
         QCOMPARE(folderSpy.size(), 1);
-        QCOMPARE(importSpy.size(), 1);
-        importMarkdown.setEnabled(false);
-        QVERIFY(!buttons.at(3)->isEnabled());
-        importMarkdown.setEnabled(true);
+        QCOMPARE(fileSpy.size(), 1);
+        QCOMPARE(urlSpy.size(), 1);
+        importUrl.setEnabled(false);
+        QVERIFY(!buttons.at(4)->isEnabled());
         QVERIFY(buttons.at(3)->isEnabled());
+        importUrl.setEnabled(true);
+        QVERIFY(buttons.at(4)->isEnabled());
     }
 
-    void importButtonOpensImportMenu()
+    void actionColumnsFollowNaturalWidth()
     {
-        RecentHistory files(12);
-        RecentHistory folders(12);
-        QAction newFile, openFile, openFolder;
-        QMenu importMenu;
-        QAction* fromFile = importMenu.addAction(QStringLiteral("From &File…"));
-        fromFile->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I));
-        QAction* fromUrl = importMenu.addAction(QStringLiteral("From &URL…"));
-        fromUrl->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_U));
-        StartPageWidget page(&files, &folders, {&newFile, &openFile, &openFolder, fromFile, &importMenu});
-        page.resize(1100, 650);
-        page.show();
-        QVERIFY(QTest::qWaitForWindowExposed(&page));
-
-        auto* button = quickActions(page).at(3);
-        const QString fileKeys = fromFile->shortcut().toString(QKeySequence::NativeText);
-        const QString urlKeys = fromUrl->shortcut().toString(QKeySequence::NativeText);
-        QCOMPARE(button->toolTip(), QStringLiteral("From File (%1)\nFrom URL (%2)").arg(fileKeys, urlKeys));
-        QCOMPARE(button->accessibleDescription(), fileKeys + QStringLiteral(", ") + urlKeys);
-
-        // The button opens the menu, anchored below it, and triggers nothing.
-        QSignalSpy fileSpy(fromFile, &QAction::triggered);
-        QSignalSpy urlSpy(fromUrl, &QAction::triggered);
-        button->click();
-        QTRY_VERIFY(importMenu.isVisible());
-        QCOMPARE(importMenu.pos(), button->mapToGlobal(QPoint(0, button->height())));
-        QVERIFY(fileSpy.isEmpty());
-        QVERIFY(urlSpy.isEmpty());
-        QTest::keyClick(&importMenu, Qt::Key_Escape);
-        QTRY_VERIFY(!importMenu.isVisible());
-
-        // Enabled while any item is.
-        fromFile->setEnabled(false);
-        QVERIFY(button->isEnabled());
-        fromUrl->setEnabled(false);
-        QVERIFY(!button->isEnabled());
-        fromUrl->setEnabled(true);
-        QVERIFY(button->isEnabled());
+        // Five 100px buttons with 10px gaps: 540 for one row, 320 for three.
+        QCOMPARE(StartPageWidget::actionColumnsFor(540, 100, 10, 5), 5);
+        QCOMPARE(StartPageWidget::actionColumnsFor(539, 100, 10, 5), 3);
+        QCOMPARE(StartPageWidget::actionColumnsFor(320, 100, 10, 5), 3);
+        QCOMPARE(StartPageWidget::actionColumnsFor(319, 100, 10, 5), 1);
+        QCOMPARE(StartPageWidget::actionColumnsFor(430, 100, 10, 4), 4);
+        QCOMPARE(StartPageWidget::actionColumnsFor(210, 100, 10, 4), 2);
+        QCOMPARE(StartPageWidget::actionColumnsFor(209, 100, 10, 4), 1);
+        QCOMPARE(StartPageWidget::actionColumnsFor(10, 100, 10, 1), 1);
     }
 
-    void quickActionsLayOutInFourTwoOrOneColumn()
+    void quickActionsLayOutInFiveThreeTwoOrOneColumn()
     {
         RecentHistory files(12);
         RecentHistory folders(12);
         files.initialize({QStringLiteral("C:/missing/notes.md")}, {});
         folders.initialize({QStringLiteral("C:/missing/folder")}, {});
-        QAction newFile, openFile, openFolder, importMarkdown;
+        QAction newFile, openFile, openFolder, importFile, importUrl;
         newFile.setShortcut(QKeySequence(Qt::CTRL | Qt::Key_N));
-        StartPageWidget page(&files, &folders, {&newFile, &openFile, &openFolder, &importMarkdown});
+        StartPageWidget page(&files, &folders, {&newFile, &openFile, &openFolder, &importFile, &importUrl});
         page.resize(1100, 650);
         page.show();
         const auto buttons = quickActions(page);
+        QCOMPARE(buttons.size(), 5);
         auto* list = page.findChildren<QListWidget*>().constFirst();
         auto* scroll = page.findChild<QScrollArea*>();
 
-        // Number of buttons sharing the first row.
         const auto columns = [&] {
             int count = 0;
             for (auto* button : buttons)
                 count += button->y() == buttons.at(0)->y();
             return count;
         };
+        const auto rightOf = [&](const QAbstractButton* button) {
+            return button->mapTo(&page, QPoint(button->width(), 0)).x();
+        };
+        // Equal widths within each row, one height, and every row spanning the
+        // row-highlight edges of the content below.
         const auto equalAndAligned = [&] {
-            for (auto* button : buttons) {
-                if (qAbs(button->width() - buttons.at(0)->width()) > 1
-                    || button->height() != buttons.at(0)->height())
-                    return false;
-            }
-            const auto* last = buttons.at(columns() - 1);
-            const int left = buttons.at(0)->mapTo(&page, QPoint()).x() - list->mapTo(&page, QPoint()).x();
-            const int right = last->mapTo(&page, QPoint(last->width(), 0)).x();
             const bool stacked = scroll->viewport()->width() < 760;
             const auto lists = page.findChildren<QListWidget*>();
             const auto* edge = stacked ? list : lists.at(1);
-            return left == ThemeCard::RowInset
-                && right == edge->mapTo(&page, QPoint(edge->width(), 0)).x() - ThemeCard::RowInset;
+            const int left = list->mapTo(&page, QPoint()).x() + ThemeCard::RowInset;
+            const int right = edge->mapTo(&page, QPoint(edge->width(), 0)).x() - ThemeCard::RowInset;
+            for (auto* button : buttons) {
+                if (button->height() != buttons.at(0)->height())
+                    return false;
+                for (auto* other : buttons) {
+                    if (other->y() == button->y() && qAbs(other->width() - button->width()) > 1)
+                        return false;
+                }
+                const bool rowStart = std::none_of(buttons.cbegin(), buttons.cend(), [&](auto* other) {
+                    return other->y() == button->y() && other->x() < button->x();
+                });
+                const bool rowEnd = std::none_of(buttons.cbegin(), buttons.cend(), [&](auto* other) {
+                    return other->y() == button->y() && other->x() > button->x();
+                });
+                if (rowStart && button->mapTo(&page, QPoint()).x() != left)
+                    return false;
+                if (rowEnd && qAbs(rightOf(button) - right) > 1)
+                    return false;
+            }
+            return true;
         };
 
-        QTRY_COMPARE(columns(), 4);
+        QTRY_COMPARE(columns(), 5);
         QTRY_VERIFY(equalAndAligned());
         page.resize(600, 650);
-        QTRY_COMPARE(columns(), 2);
+        QTRY_COMPARE(columns(), 3);
         QTRY_VERIFY(equalAndAligned());
-        QCOMPARE(buttons.at(2)->x(), buttons.at(0)->x());
-        QCOMPARE(buttons.at(3)->y(), buttons.at(2)->y());
+        QCOMPARE(buttons.at(3)->x(), buttons.at(0)->x());
+        QCOMPARE(buttons.at(4)->y(), buttons.at(3)->y());
+        QVERIFY(buttons.at(3)->y() > buttons.at(0)->y());
+        QCOMPARE(rightOf(buttons.at(4)), rightOf(buttons.at(2)));
         page.resize(320, 650);
         QTRY_COMPARE(columns(), 1);
         QTRY_VERIFY(equalAndAligned());
@@ -254,17 +255,16 @@ private slots:
         // Zoom moves the breakpoints: the same width holds fewer columns.
         page.resize(1100, 650);
         page.setZoomPercent(200);
-        QTRY_COMPARE(columns(), 2);
+        QTRY_VERIFY(columns() < 5);
+        QTRY_VERIFY(equalAndAligned());
         page.setZoomPercent(50);
-        QTRY_COMPARE(columns(), 4);
+        QTRY_COMPARE(columns(), 5);
 
         // Narrowest window at the largest zoom: labels wrap, nothing overflows.
         page.setZoomPercent(200);
         page.resize(320, 650);
         QTRY_COMPARE(columns(), 1);
-        // Import as Markdown cannot fit on one line, so it wraps inside the
-        // zoomed minimum height instead of widening past the card.
-        QTRY_VERIFY(buttons.at(3)->sizeHint().width() > buttons.at(3)->width());
+        QTRY_VERIFY(buttons.at(2)->sizeHint().width() > buttons.at(2)->width());
         QTRY_VERIFY(buttons.at(0)->height() >= 2 * singleLine);
         QTRY_VERIFY(equalAndAligned());
         QVERIFY(scroll->widget()->width() <= scroll->viewport()->width());
@@ -276,6 +276,95 @@ private slots:
         page.setZoomPercent(100);
         page.resize(1100, 650);
         QTRY_VERIFY(!startup->text().contains(QLatin1Char('\n')));
+        QTRY_COMPARE(columns(), 5);
+    }
+
+    void historyLimitTrimsOnlyUnpinned()
+    {
+        RecentHistory files(RecentHistory::DefaultLimit);
+        QStringList paths;
+        for (int i = 0; i < 6; ++i)
+            paths.append(QStringLiteral("C:/n%1.md").arg(i));
+        files.initialize(paths, {});
+        files.setPinned(QStringLiteral("C:/n5.md"), true);
+        QSignalSpy changed(&files, &RecentHistory::changed);
+        files.setLimits(2, 2);
+        QCOMPARE(changed.size(), 1);
+        // The oldest unpinned entries go; the pinned one stays whatever its age.
+        QCOMPARE(files.paths(), (QStringList{QStringLiteral("C:/n5.md"), QStringLiteral("C:/n0.md"),
+                                             QStringLiteral("C:/n1.md")}));
+        files.setLimits(2, 2);
+        QCOMPARE(changed.size(), 1);
+        // Raising the limit does not bring trimmed entries back.
+        files.setLimits(10, 10);
+        QCOMPARE(files.paths().size(), 3);
+        files.add(QStringLiteral("C:/new.md"));
+        QCOMPARE(files.paths().size(), 4);
+    }
+
+    void startPageLimitHidesWithoutDeleting()
+    {
+        RecentHistory files(RecentHistory::DefaultLimit);
+        RecentHistory folders(RecentHistory::DefaultLimit);
+        QStringList paths;
+        for (int i = 0; i < 8; ++i)
+            paths.append(QStringLiteral("C:/missing/n%1.md").arg(i));
+        files.initialize(paths, {});
+        files.setPinned(QStringLiteral("C:/missing/n7.md"), true);
+        files.setPinned(QStringLiteral("C:/missing/n6.md"), true);
+        StartPageWidget page(&files, &folders);
+        page.resize(1000, 650);
+        page.show();
+        auto* fileList = page.findChildren<QListWidget*>().constFirst();
+        QCOMPARE(fileList->count(), 8);
+
+        files.setLimits(RecentHistory::DefaultLimit, 3);
+        // Both pinned entries plus the three most recent unpinned ones.
+        QCOMPARE(fileList->count(), 5);
+        QVERIFY(fileList->item(0)->data(Qt::UserRole + 3).toBool());
+        QVERIFY(fileList->item(1)->data(Qt::UserRole + 3).toBool());
+        QCOMPARE(fileList->item(2)->data(Qt::UserRole).toString(), QStringLiteral("C:/missing/n0.md"));
+        QCOMPARE(fileList->item(4)->data(Qt::UserRole).toString(), QStringLiteral("C:/missing/n2.md"));
+        QCOMPARE(files.paths().size(), 8);
+        QCOMPARE(files.displayEntries().size(), 5);
+
+        // Removing a shown entry reveals the next hidden one.
+        files.remove(QStringLiteral("C:/missing/n0.md"));
+        QCOMPARE(fileList->count(), 5);
+        QCOMPARE(fileList->item(4)->data(Qt::UserRole).toString(), QStringLiteral("C:/missing/n3.md"));
+        files.setLimits(RecentHistory::DefaultLimit, RecentHistory::DefaultLimit);
+        QCOMPARE(fileList->count(), 7);
+    }
+
+    void limitsAreClampedAndPersisted()
+    {
+        QCOMPARE(RecentHistory::DefaultLimit, 12);
+        QCOMPARE(RecentHistory::boundedLimit(0), RecentHistory::MinimumLimit);
+        QCOMPARE(RecentHistory::boundedLimit(999), RecentHistory::MaximumLimit);
+        QCOMPARE(RecentHistory::boundedDisplayLimit(30, 10), 10);
+        QCOMPARE(RecentHistory::boundedDisplayLimit(-5, 10), RecentHistory::MinimumLimit);
+        QCOMPARE(RecentHistory::boundedDisplayLimit(20, 999), 20);
+
+        RecentHistory files(RecentHistory::DefaultLimit);
+        files.setLimits(5, 40);
+        QCOMPARE(files.limit(), 5);
+        QCOMPARE(files.displayLimit(), 5);
+        files.setLimits(0, 0);
+        QCOMPARE(files.limit(), RecentHistory::MinimumLimit);
+
+        // Before the saved list is loaded, a limit change must not announce an
+        // empty list (that would persist it over the saved one).
+        RecentHistory fresh(RecentHistory::DefaultLimit);
+        QSignalSpy changed(&fresh, &RecentHistory::changed);
+        fresh.setLimits(3, 2);
+        QVERIFY(changed.isEmpty());
+        fresh.initialize({QStringLiteral("C:/a.md"), QStringLiteral("C:/b.md"),
+                          QStringLiteral("C:/c.md"), QStringLiteral("C:/d.md")}, {});
+        QCOMPARE(fresh.paths().size(), 3);
+
+        for (const char* key : {"recent/filesLimit", "recent/filesStartPageLimit",
+                                "recent/foldersLimit", "recent/foldersStartPageLimit"})
+            QVERIFY2(StartupSettings::preloads(QString::fromLatin1(key)), key);
     }
 
     void zoomScalesPageAndWheelZooms()

@@ -1424,7 +1424,6 @@ void MainWindow::createMenus()
     file->addMenu(importMenu);
     m_actImportMarkdown = mkAct(importMenu, tr("From &File…"), CommandShortcutRegistry::defaultShortcut(CommandId::FileImportMarkdown), this, &MainWindow::importAsMarkdown);
     m_actImportUrl = mkAct(importMenu, tr("From &URL…"), CommandShortcutRegistry::defaultShortcut(CommandId::FileImportUrl), this, &MainWindow::importFromUrl);
-    m_importMenu = importMenu;
     m_actPreviewBrowser = mkAct(file, tr("Preview in Browser"),
                                 CommandShortcutRegistry::defaultShortcut(CommandId::FilePreviewBrowser),
                                 this, &MainWindow::doPreviewBrowser);

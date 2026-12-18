@@ -1,4 +1,5 @@
 #include "PreferencesDialog.h"
+#include "RecentHistory.h"
 #include <QDesktopServices>
 #include <QUrl>
 #include "CompactComboBox.h"
@@ -40,6 +41,8 @@
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QRadioButton>
+#include <QScreen>
+#include <QSpinBox>
 
 #ifdef Q_OS_WIN
 #ifndef NOMINMAX
@@ -291,6 +294,24 @@ PreferencesDialog::PreferencesDialog(QWidget* parent)
     connect(buttonBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
 }
 
+// Sized on first show, once styled and filled in by MainWindow, and before
+// QDialog centres it: about 15% wider than the layout needs, so rows pairing
+// a control with a right-aligned one breathe, but never larger than the screen.
+void PreferencesDialog::setVisible(bool visible)
+{
+    if (visible && !m_sized) {
+        m_sized = true;
+        ensurePolished();
+        const QSize natural = sizeHint();
+        QSize size(qRound(natural.width() * 1.15), natural.height());
+        const QWidget* anchor = parentWidget() ? parentWidget() : this;
+        if (const QScreen* display = anchor->screen())
+            size = size.boundedTo(display->availableGeometry().size());
+        resize(size.expandedTo(minimumSize()));
+    }
+    QDialog::setVisible(visible);
+}
+
 bool PreferencesDialog::restoreSessionOnStartup() const
 {
     return m_restoreSessionCheckbox->isChecked();
@@ -469,6 +490,22 @@ void PreferencesDialog::setRenderSingleLineBreaksEnabled(bool enable)
     m_renderSingleLineBreaksCheckbox->setChecked(enable);
 }
 
+PreferencesDialog::RecentLimits PreferencesDialog::recentLimits() const
+{
+    return { m_recentFilesLimitSpin->value(), m_recentFilesStartPageSpin->value(),
+             m_recentFoldersLimitSpin->value(), m_recentFoldersStartPageSpin->value() };
+}
+
+void PreferencesDialog::setRecentLimits(const RecentLimits& limits)
+{
+    m_recentFilesLimitSpin->setValue(RecentHistory::boundedLimit(limits.files));
+    m_recentFilesStartPageSpin->setValue(
+        RecentHistory::boundedDisplayLimit(limits.filesStartPage, limits.files));
+    m_recentFoldersLimitSpin->setValue(RecentHistory::boundedLimit(limits.folders));
+    m_recentFoldersStartPageSpin->setValue(
+        RecentHistory::boundedDisplayLimit(limits.foldersStartPage, limits.folders));
+}
+
 bool PreferencesDialog::autoSaveEnabled() const { return m_autoSaveCheckbox->isChecked(); }
 void PreferencesDialog::setAutoSaveEnabled(bool enable) { m_autoSaveCheckbox->setChecked(enable); }
 int PreferencesDialog::autoSaveDelayMs() const
@@ -602,6 +639,45 @@ void PreferencesDialog::setupGeneralTab(QWidget* tab)
     filesGroup->addWidget(m_showExportSuccessDialogCheckbox);
 
     layout->addLayout(filesGroup);
+
+    // Recent Items section
+    auto* recentGroup = new QVBoxLayout();
+    recentGroup->setSpacing(6);
+    auto* recentTitle = new QLabel(tr("Recent Items"), tab);
+    recentTitle->setFont(titleFont);
+    recentGroup->addWidget(recentTitle);
+    auto* recentGrid = new QGridLayout();
+    recentGrid->setHorizontalSpacing(24);
+    recentGrid->setVerticalSpacing(6);
+    recentGrid->addWidget(new QLabel(tr("History limit"), tab), 0, 1, Qt::AlignLeft | Qt::AlignBottom);
+    recentGrid->addWidget(new QLabel(tr("Start Page limit"), tab), 0, 2, Qt::AlignLeft | Qt::AlignBottom);
+    const auto addLimitRow = [&](int row, const QString& label, const QString& kind,
+                                 QSpinBox*& history, QSpinBox*& startPage) {
+        auto* text = new QLabel(label, tab);
+        recentGrid->addWidget(text, row, 0, Qt::AlignLeft | Qt::AlignVCenter);
+        history = new QSpinBox(tab);
+        history->setRange(RecentHistory::MinimumLimit, RecentHistory::MaximumLimit);
+        history->setValue(RecentHistory::DefaultLimit);
+        history->setFixedWidth(80);
+        history->setAccessibleName(tr("%1 history limit").arg(kind));
+        history->setToolTip(tr("Most unpinned %1 FastMD remembers. Pinned items are always kept.").arg(kind));
+        text->setBuddy(history);
+        startPage = new QSpinBox(tab);
+        startPage->setRange(RecentHistory::MinimumLimit, RecentHistory::DefaultLimit);
+        startPage->setValue(RecentHistory::DefaultLimit);
+        startPage->setFixedWidth(80);
+        startPage->setAccessibleName(tr("%1 Start Page limit").arg(kind));
+        startPage->setToolTip(tr("Most unpinned %1 the Start Page lists. Pinned items are always shown.").arg(kind));
+        // QSpinBox clamps its value when the maximum drops below it.
+        connect(history, &QSpinBox::valueChanged, startPage, &QSpinBox::setMaximum);
+        recentGrid->addWidget(history, row, 1, Qt::AlignLeft | Qt::AlignVCenter);
+        recentGrid->addWidget(startPage, row, 2, Qt::AlignLeft | Qt::AlignVCenter);
+    };
+    addLimitRow(1, tr("Recent Files"), tr("recent files"), m_recentFilesLimitSpin, m_recentFilesStartPageSpin);
+    addLimitRow(2, tr("Recent Folders"), tr("recent folders"), m_recentFoldersLimitSpin, m_recentFoldersStartPageSpin);
+    recentGrid->setColumnStretch(3, 1);
+    recentGroup->addLayout(recentGrid);
+    layout->addLayout(recentGroup);
 
     // Application Reset section
     auto* resetGroup = new QVBoxLayout();
@@ -792,9 +868,10 @@ void PreferencesDialog::setupEditorTab(QWidget* tab)
     autoSaveTitle->setFont(titleFont);
     autoSaveGroup->addWidget(autoSaveTitle);
     m_autoSaveCheckbox = new QCheckBox(tr("Enable Auto Save"), tab);
-    autoSaveGroup->addWidget(m_autoSaveCheckbox);
     auto* delayRow = new QHBoxLayout();
     delayRow->setAlignment(Qt::AlignVCenter);
+    delayRow->addWidget(m_autoSaveCheckbox, 0, Qt::AlignVCenter);
+    delayRow->addStretch();
     auto* delayLabel = new QLabel(tr("Auto Save delay:"), tab);
     delayLabel->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     delayRow->addWidget(delayLabel, 0, Qt::AlignVCenter);
@@ -815,8 +892,8 @@ void PreferencesDialog::setupEditorTab(QWidget* tab)
     m_autoSaveDelayCombo->addItem(tr("10 minutes"), 10 * 60 * 1000);
     m_autoSaveDelayCombo->addItem(tr("15 minutes"), 15 * 60 * 1000);
     m_autoSaveDelayCombo->addItem(tr("30 minutes"), 30 * 60 * 1000);
+    delayLabel->setBuddy(m_autoSaveDelayCombo);
     delayRow->addWidget(m_autoSaveDelayCombo, 0, Qt::AlignVCenter);
-    delayRow->addStretch();
     autoSaveGroup->addLayout(delayRow);
     m_crashRecoveryCheckbox = new QCheckBox(tr("Enable Crash Recovery"), tab);
     m_crashRecoveryCheckbox->setToolTip(tr("Keep private recovery snapshots for unexpected shutdowns."));
@@ -847,28 +924,27 @@ void PreferencesDialog::setupEditorTab(QWidget* tab)
     m_spellLanguageCombo->setProperty("preferencesCombo", true);
     m_spellLanguageCombo->setMinimumWidth(220);
     m_spellLanguageCombo->setFixedHeight(32);
+    m_spellLanguageLabel->setBuddy(m_spellLanguageCombo);
     spellRow->addWidget(m_spellLanguageCombo, 0, Qt::AlignVCenter);
-    spellRow->addStretch();
-    spellGroup->addLayout(spellRow);
 
-    // Shown instead of the language row when Windows has no spelling data
-    // installed at all, so the dialog never presents an empty dropdown.
+    // Shown instead of the language controls when Windows has no spelling data
+    // installed at all, so the dialog never presents an empty dropdown. The
+    // Manage button stays on the row either way.
     m_spellUnavailableLabel = new QLabel(
         tr("No spell-check languages are installed in Windows."), tab);
     m_spellUnavailableLabel->setObjectName(QStringLiteral("spellUnavailableLabel"));
     m_spellUnavailableLabel->setWordWrap(true);
     m_spellUnavailableLabel->setVisible(false);
-    spellGroup->addWidget(m_spellUnavailableLabel);
-
-    auto* manageRow = new QHBoxLayout();
+    spellRow->addWidget(m_spellUnavailableLabel, 1, Qt::AlignVCenter);
+    spellRow->addStretch();
+    spellRow->addSpacing(12);
     m_spellManageButton = new QPushButton(tr("Manage Windows language settings..."), tab);
     m_spellManageButton->setObjectName(QStringLiteral("spellManageButton"));
     connect(m_spellManageButton, &QPushButton::clicked, this, []() {
         QDesktopServices::openUrl(QUrl(QStringLiteral("ms-settings:regionlanguage")));
     });
-    manageRow->addWidget(m_spellManageButton);
-    manageRow->addStretch();
-    spellGroup->addLayout(manageRow);
+    spellRow->addWidget(m_spellManageButton, 0, Qt::AlignRight | Qt::AlignVCenter);
+    spellGroup->addLayout(spellRow);
 
     connect(m_spellCheckCheckbox, &QCheckBox::toggled, this, [this]() { updateSpellCheckUi(); });
     layout->addLayout(spellGroup);

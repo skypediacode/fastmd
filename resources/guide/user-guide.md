@@ -697,15 +697,22 @@ remain. Turn off **Show Home tab** in **Preferences ▸ General ▸ Tabs** to
 restore the regular, closable Start Page tab and the last-tab preference.
 This setting is independent of startup.
 
-The buttons along the top start a new file, open a file or folder, or import;
-hover one to see its shortcut. **Import as Markdown** opens a small menu with
-**From File…** (`Ctrl+Shift+I`) and **From URL…** (`Ctrl+Shift+U`); both
-shortcuts also work directly from anywhere in FastMD.
+The five buttons along the top are **New File**, **Open File**, **Open Folder**,
+**Import File** (`Ctrl+Shift+I`) and **Import URL** (`Ctrl+Shift+U`); hover one
+to see its shortcut. They sit in one row when the page is wide, in rows of
+three and two when it is narrower, and one per row in a narrow or zoomed page.
 
 Open a recent file to resume editing, or open a recent folder to switch
 workspaces. Right-click an entry to pin or remove it. Each **Clear** button
 keeps pinned entries in its list. Change **Show Start Page on startup** on
 the page or in **Preferences ▸ General ▸ Startup**.
+
+**Preferences ▸ General ▸ Recent Items** sets how many recent files and folders
+FastMD remembers (**History limit**, 1–50, default 12) and how many the Start
+Page lists (**Start Page limit**, up to the history limit, default 12). Both
+count unpinned items only: pinned items are always kept and always shown.
+Lowering a history limit forgets the oldest unpinned items; lowering a Start
+Page limit only hides them.
 
 - Theme (Light / Dark / System) — also View ▸ Theme.
 - Default editor font size, and whether the current line is highlighted.

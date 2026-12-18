@@ -6,6 +6,7 @@ namespace {
 
 constexpr const char* kStartupKeys[] = {
     "geometry", "recentFiles", "recentFilesMetadata", "workspace/recentFoldersMetadata",
+    "recent/filesLimit", "recent/filesStartPageLimit", "recent/foldersLimit", "recent/foldersStartPageLimit",
     "showStartPageOnStartup", "showHomeTab", "startPage/zoom", "theme", "previewVisible", "wordWrapEnabled",
     "workspaceTreeVisible", "notepadMode", "mathToolbarVisible", "chemistryToolbarVisible",
     "restoreSessionOnStartup", "closeAppOnLastTabClose", "autoSave/enabled",

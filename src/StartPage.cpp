@@ -23,7 +23,6 @@
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QPointer>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSignalBlocker>
@@ -59,8 +58,6 @@ constexpr int kActionPadY = 11;
 constexpr int kActionIconSize = 22;
 constexpr int kActionIconGap = 8;
 constexpr int kActionLabelSize = 14;
-constexpr int kActionChevronSize = 16;
-constexpr int kActionChevronGap = 4;
 
 // Every Start Page dimension above is a 100% value; zoom multiplies them all,
 // so text, icons, rows and spacing keep their proportions at any level.
@@ -271,25 +268,21 @@ public:
         const QString current = currentItem() ? currentItem()->data(Path).toString() : QString();
         const int previousRow = currentRow();
         clear();
-        for (bool pinned : {true, false}) {
-            for (const auto& entry : m_history->entries()) {
-                if (entry.pinned != pinned)
-                    continue;
-                const QFileInfo info(entry.path);
-                const QString title = info.fileName().isEmpty() ? entry.path : info.fileName();
-                const QString nativePath = QDir::toNativeSeparators(entry.path);
-                auto* item = new QListWidgetItem(title, this);
-                item->setData(Path, entry.path);
-                item->setData(Kind, int(m_folders ? ItemKind::Folder : fileKind(info.suffix())));
-                item->setData(Accessed, entry.accessed);
-                item->setData(Pinned, entry.pinned);
-                item->setStatusTip(info.fileName().isEmpty() ? QString() : QDir::toNativeSeparators(info.path()));
-                item->setToolTip(nativePath.toHtmlEscaped().prepend(QStringLiteral("<qt>")).append(QStringLiteral("</qt>")));
-                item->setData(Qt::AccessibleTextRole, entry.pinned
-                    ? StartPageWidget::tr("%1 (pinned)").arg(nativePath) : nativePath);
-                if (entry.path == current)
-                    setCurrentItem(item);
-            }
+        for (const auto& entry : m_history->displayEntries()) {
+            const QFileInfo info(entry.path);
+            const QString title = info.fileName().isEmpty() ? entry.path : info.fileName();
+            const QString nativePath = QDir::toNativeSeparators(entry.path);
+            auto* item = new QListWidgetItem(title, this);
+            item->setData(Path, entry.path);
+            item->setData(Kind, int(m_folders ? ItemKind::Folder : fileKind(info.suffix())));
+            item->setData(Accessed, entry.accessed);
+            item->setData(Pinned, entry.pinned);
+            item->setStatusTip(info.fileName().isEmpty() ? QString() : QDir::toNativeSeparators(info.path()));
+            item->setToolTip(nativePath.toHtmlEscaped().prepend(QStringLiteral("<qt>")).append(QStringLiteral("</qt>")));
+            item->setData(Qt::AccessibleTextRole, entry.pinned
+                ? StartPageWidget::tr("%1 (pinned)").arg(nativePath) : nativePath);
+            if (entry.path == current)
+                setCurrentItem(item);
         }
         if (currentRow() < 0 && previousRow >= 0 && count() > 0)
             setCurrentRow(qMin(previousRow, count() - 1));
@@ -440,13 +433,12 @@ private:
 
 // A Start Page quick action: icon and label centred together, the shortcut in
 // the tooltip. Painted rather than styled because the global QToolButton QSS
-// would impose toolbar metrics. The button only triggers an existing QAction,
-// or pops up an existing menu (with a chevron after the label).
+// would impose toolbar metrics. The button only triggers an existing QAction.
 class QuickActionButton final : public QAbstractButton {
 public:
-    QuickActionButton(QAction* action, QMenu* menu, const QString& label, QChar glyph, bool accent,
-                      QWidget* parent)
-        : QAbstractButton(parent), m_action(action), m_menu(menu), m_glyph(glyph), m_accent(accent)
+    QuickActionButton(QAction* action, const QString& label, const QString& tipLabel, QChar glyph,
+                      bool accent, QWidget* parent)
+        : QAbstractButton(parent), m_action(action), m_tipLabel(tipLabel), m_glyph(glyph), m_accent(accent)
     {
         setObjectName(QStringLiteral("startPageAction"));
         setText(label);
@@ -458,14 +450,8 @@ public:
         setAccessibleName(label);
         // The grid shares the width equally, whatever each label measures.
         setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-        if (m_menu) {
-            connect(this, &QAbstractButton::clicked, this, &QuickActionButton::openMenu);
-            for (QAction* item : m_menu->actions())
-                connect(item, &QAction::changed, this, &QuickActionButton::syncAction);
-        } else {
-            connect(this, &QAbstractButton::clicked, action, &QAction::trigger);
-            connect(action, &QAction::changed, this, &QuickActionButton::syncAction);
-        }
+        connect(this, &QAbstractButton::clicked, action, &QAction::trigger);
+        connect(action, &QAction::changed, this, &QuickActionButton::syncAction);
         syncAction();
     }
 
@@ -488,7 +474,7 @@ public:
         }
     }
 
-    // Width that keeps the icon, label and chevron on one line.
+    // Width that keeps the icon and label on one line.
     int naturalWidth() const
     {
         // Fractional advances, rounded up, so the label never wraps at the
@@ -554,12 +540,6 @@ protected:
         painter.setPen(textColor);
         painter.drawText(QRect(labelLeft, top, label.width(), label.height()),
                          Qt::AlignCenter | Qt::TextWordWrap, text());
-        if (m_menu) {
-            const int chevron = px(kActionChevronSize);
-            const QRect chevronBox(labelLeft + label.width() + px(kActionChevronGap),
-                                   middle - chevron / 2, chevron, chevron);
-            IconHelper::materialIcon(QChar(0xe5cf), secondary).paint(&painter, chevronBox);
-        }
     }
 
     void keyPressEvent(QKeyEvent* event) override
@@ -625,13 +605,10 @@ private:
         m_hoverFade->start();
     }
 
-    // Icon, gaps and chevron around the label.
+    // Icon and gap before the label.
     int decorationWidth() const
     {
-        int width = px(kActionIconSize) + px(kActionIconGap);
-        if (m_menu)
-            width += px(kActionChevronGap) + px(kActionChevronSize);
-        return width;
+        return px(kActionIconSize) + px(kActionIconGap);
     }
 
     // The label's box at the given button width: one line when it fits,
@@ -655,62 +632,18 @@ private:
         return face;
     }
 
-    void openMenu()
-    {
-        if (!m_menu)
-            return;
-        m_menu->popup(mapToGlobal(QPoint(0, height())));
-        // Mouse clicks never focus the button, so focus means the keyboard
-        // opened it: start on the first item, as a menu bar does.
-        if (hasFocus()) {
-            for (QAction* item : m_menu->actions()) {
-                if (item->isEnabled() && !item->isSeparator()) {
-                    m_menu->setActiveAction(item);
-                    break;
-                }
-            }
-        }
-    }
-
-    // "Open File (Ctrl+O)"; a menu lists each item with its own shortcut.
+    // "Open File (Ctrl+O)"; Import buttons name what they import as.
     void syncAction()
     {
-        const auto shortcutOf = [](const QAction* action) {
-            return action->shortcut().toString(QKeySequence::NativeText);
-        };
-        QStringList tips;
-        QStringList shortcuts;
-        bool enabled = false;
-        if (m_menu) {
-            for (QAction* item : m_menu->actions()) {
-                if (item->isSeparator() || item->menu())
-                    continue;
-                enabled = enabled || item->isEnabled();
-                QString name = item->text().trimmed();
-                name.remove(QLatin1Char('&'));
-                name.remove(QChar(0x2026));
-                name.remove(QStringLiteral("..."));
-                const QString keys = shortcutOf(item);
-                tips.append(keys.isEmpty() ? name : StartPageWidget::tr("%1 (%2)").arg(name, keys));
-                if (!keys.isEmpty())
-                    shortcuts.append(keys);
-            }
-        } else {
-            enabled = m_action->isEnabled();
-            const QString keys = shortcutOf(m_action);
-            if (!keys.isEmpty()) {
-                tips.append(StartPageWidget::tr("%1 (%2)").arg(text(), keys));
-                shortcuts.append(keys);
-            }
-        }
-        setEnabled(enabled);
-        setToolTip(tips.join(QLatin1Char('\n')));
-        setAccessibleDescription(shortcuts.join(QStringLiteral(", ")));
+        const QString keys = m_action->shortcut().toString(QKeySequence::NativeText);
+        setEnabled(m_action->isEnabled());
+        setToolTip(keys.isEmpty() ? QString() : StartPageWidget::tr("%1 (%2)").arg(m_tipLabel, keys));
+        setAccessibleDescription(keys);
         update();
     }
 
     QAction* m_action;
-    QPointer<QMenu> m_menu;
+    QString m_tipLabel;
     QChar m_glyph;
     bool m_accent;
     double m_scale = 1.0;
@@ -764,16 +697,17 @@ StartPageWidget::StartPageWidget(RecentHistory* files, RecentHistory* folders,
     m_actions = new QWidget(m_content);
     m_actionsLayout = new QGridLayout(m_actions);
     m_actionsLayout->setContentsMargins(ThemeCard::RowInset, 0, ThemeCard::RowInset, 0);
-    const struct { QAction* action; QMenu* menu; QString label; QChar glyph; bool accent; } quick[] = {
-        {actions.newFile, nullptr, tr("New File"), QChar(0xe89c), true},
-        {actions.openFile, nullptr, tr("Open File"), QChar(0xeaf3), false},
-        {actions.openFolder, nullptr, tr("Open Folder"), QChar(0xe2c8), false},
-        {actions.importMarkdown, actions.importMenu, tr("Import as Markdown"), QChar(0xe168), false},
+    const struct { QAction* action; QString label; QString tip; QChar glyph; bool accent; } quick[] = {
+        {actions.newFile, tr("New File"), tr("New File"), QChar(0xe89c), true},
+        {actions.openFile, tr("Open File"), tr("Open File"), QChar(0xeaf3), false},
+        {actions.openFolder, tr("Open Folder"), tr("Open Folder"), QChar(0xe2c8), false},
+        {actions.importFile, tr("Import File"), tr("Import File as Markdown"), QChar(0xe9fc), false},
+        {actions.importUrl, tr("Import URL"), tr("Import URL as Markdown"), QChar(0xe157), false},
     };
     for (const auto& entry : quick) {
-        if (!entry.action && !entry.menu)
+        if (!entry.action)
             continue;
-        auto* button = new QuickActionButton(entry.action, entry.menu, entry.label, entry.glyph,
+        auto* button = new QuickActionButton(entry.action, entry.label, entry.tip, entry.glyph,
                                              entry.accent, m_actions);
         m_buttons.append(button);
     }
@@ -977,6 +911,18 @@ void StartPageWidget::updateLayout()
     wrapHeadings(contentWidth);
 }
 
+int StartPageWidget::actionColumnsFor(int width, int natural, int spacing, int count)
+{
+    const auto fits = [&](int columns) { return columns * natural + (columns - 1) * spacing <= width; };
+    if (count <= 1 || fits(count))
+        return qMax(1, count);
+    // Five buttons fall back to three over two rather than leaving one alone.
+    const int split = (count + 1) / 2;
+    if (count > 3 && fits(split))
+        return split;
+    return 1;
+}
+
 void StartPageWidget::layoutActions(int width)
 {
     if (m_buttons.isEmpty())
@@ -986,19 +932,30 @@ void StartPageWidget::layoutActions(int width)
         natural = qMax(natural, button->naturalWidth());
     const int spacing = m_actionsLayout->horizontalSpacing();
     const int count = int(m_buttons.size());
-    // All in one row, else two per row, else one: never a lone fourth button.
-    int columns = count;
-    while (columns > 1 && columns * natural + (columns - 1) * spacing > width)
-        columns = columns > 2 ? 2 : 1;
+    const int columns = actionColumnsFor(width, natural, spacing, count);
 
+    // A split layout uses a grid of columns * (count - columns) cells so that
+    // both rows span the full width: each first-row button takes (count -
+    // columns) cells and each second-row button takes columns cells.
+    const bool split = columns > 1 && columns < count;
+    const int lower = count - columns;
+    const int gridColumns = split ? columns * lower : columns;
     if (columns != m_actionColumns) {
         for (QuickActionButton* button : std::as_const(m_buttons))
             m_actionsLayout->removeWidget(button);
-        for (int column = 0; column < count; ++column)
-            m_actionsLayout->setColumnStretch(column, column < columns ? 1 : 0);
-        for (int i = 0; i < count; ++i)
-            m_actionsLayout->addWidget(m_buttons.at(i), i / columns, i % columns);
+        const int stretchColumns = qMax(gridColumns, m_actionGridColumns);
+        for (int column = 0; column < stretchColumns; ++column)
+            m_actionsLayout->setColumnStretch(column, column < gridColumns ? 1 : 0);
+        for (int i = 0; i < count; ++i) {
+            if (!split)
+                m_actionsLayout->addWidget(m_buttons.at(i), i / columns, i % columns);
+            else if (i < columns)
+                m_actionsLayout->addWidget(m_buttons.at(i), 0, i * lower, 1, lower);
+            else
+                m_actionsLayout->addWidget(m_buttons.at(i), 1, (i - columns) * columns, 1, columns);
+        }
         m_actionColumns = columns;
+        m_actionGridColumns = gridColumns;
     }
 
     const int cell = (width - (columns - 1) * spacing) / columns;

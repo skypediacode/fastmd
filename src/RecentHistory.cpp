@@ -3,9 +3,49 @@
 #include <QDir>
 #include <algorithm>
 
-RecentHistory::RecentHistory(int limit, QObject* parent)
-    : QObject(parent), m_limit(limit)
+int RecentHistory::boundedLimit(int limit)
 {
+    return qBound(MinimumLimit, limit, MaximumLimit);
+}
+
+int RecentHistory::boundedDisplayLimit(int displayLimit, int limit)
+{
+    return qBound(MinimumLimit, displayLimit, boundedLimit(limit));
+}
+
+RecentHistory::RecentHistory(int limit, QObject* parent)
+    : QObject(parent), m_limit(limit), m_displayLimit(limit)
+{
+}
+
+void RecentHistory::setLimits(int limit, int displayLimit)
+{
+    limit = boundedLimit(limit);
+    displayLimit = boundedDisplayLimit(displayLimit, limit);
+    if (limit == m_limit && displayLimit == m_displayLimit)
+        return;
+    m_limit = limit;
+    m_displayLimit = displayLimit;
+    const qsizetype before = m_entries.size();
+    trim();
+    // Before initialize() nothing shows the list, and a change signal would
+    // persist it while it is still empty.
+    if (m_initialized || m_entries.size() != before)
+        emit changed();
+}
+
+QList<RecentHistory::Entry> RecentHistory::displayEntries() const
+{
+    QList<Entry> result;
+    int unpinned = 0;
+    for (bool pinned : {true, false}) {
+        for (const Entry& entry : m_entries) {
+            if (entry.pinned != pinned || (!pinned && ++unpinned > m_displayLimit))
+                continue;
+            result.append(entry);
+        }
+    }
+    return result;
 }
 
 QString RecentHistory::normalized(const QString& path)

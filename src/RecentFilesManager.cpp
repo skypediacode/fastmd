@@ -19,7 +19,7 @@ RecentFilesManager::RecentFilesManager(AlignedMenu* menu, QObject* parent)
     : QObject(parent), m_menu(menu)
 {
     static auto* history = [] {
-        auto* sharedHistory = new RecentHistory(12, QCoreApplication::instance());
+        auto* sharedHistory = new RecentHistory(RecentHistory::DefaultLimit, QCoreApplication::instance());
         connect(sharedHistory, &RecentHistory::changed, sharedHistory, [sharedHistory] {
             QSettings settings;
             settings.setValue(QStringLiteral("recentFiles"), sharedHistory->paths());

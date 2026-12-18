@@ -22,6 +22,7 @@
 #include "DocumentModel.h"
 #include "OutlinePopup.h"
 #include "RecentFilesManager.h"
+#include "RecentFoldersManager.h"
 #include "WorkspacePanelController.h"
 #include "WorkspaceFileOps.h"
 #include "ThemedMessageBox.h"
@@ -271,6 +272,10 @@ void MainWindow::showPreferences(std::optional<PreferencesTargets::Id> target)
     dlg.setHighlightCurrentLineEnabled(m_highlightCurrentLineEnabled);
     dlg.setSmoothScrollingEnabled(m_smoothScrollingEnabled);
     dlg.setRenderSingleLineBreaksEnabled(m_renderSingleLineBreaks);
+    RecentHistory* recentFiles = m_recentFilesMgr->history();
+    RecentHistory* recentFolders = m_workspacePanelCtrl->recentFoldersManager()->history();
+    dlg.setRecentLimits({ recentFiles->limit(), recentFiles->displayLimit(),
+                          recentFolders->limit(), recentFolders->displayLimit() });
     // Opening Preferences is one of the three surfaces allowed to trigger the
     // installed-language enumeration.
     ensureSpellCheckResolved();
@@ -313,6 +318,11 @@ void MainWindow::showPreferences(std::optional<PreferencesTargets::Id> target)
         m_tabs->setSmoothScrollingEnabled(m_smoothScrollingEnabled);
         for (QTimer* timer : m_autoSaveTimers)
             timer->setInterval(m_autoSaveDelayMs);
+        // The histories are shared by every window; their change signal
+        // refreshes each Start Page and recent menu.
+        const PreferencesDialog::RecentLimits limits = dlg.recentLimits();
+        recentFiles->setLimits(limits.files, limits.filesStartPage);
+        recentFolders->setLimits(limits.folders, limits.foldersStartPage);
         // applySpellCheckState() persists on its own, so this must run before
         // the writeSettings() below rather than being folded into it.
         applySpellCheckState(dlg.spellCheckEnabled(), dlg.spellCheckLanguage());

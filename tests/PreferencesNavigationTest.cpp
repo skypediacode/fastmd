@@ -20,8 +20,10 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScreen>
 #include <QSet>
 #include <QSettings>
+#include <QSpinBox>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -285,6 +287,78 @@ void disabledTargetsFallBackToTheirParentSetting()
     }
 }
 
+void recentLimitsAndLayout()
+{
+    PreferencesDialog dialog;
+    dialog.setAvailableSpellLanguages({ { QStringLiteral("en-US"), QStringLiteral("English") } });
+    dialog.show();
+    settle();
+    const int natural = dialog.sizeHint().width();
+    std::printf("  Preferences natural width %d, opened at %d x %d\n", natural, dialog.width(), dialog.height());
+    // 15% wider than the layout needs, unless the screen is narrower.
+    const int available = dialog.screen()->availableGeometry().width();
+    CHECK(qAbs(dialog.width() - qMin(qRound(natural * 1.15), available)) <= 1);
+    CHECK(dialog.height() <= dialog.screen()->availableGeometry().height());
+
+    const auto spin = [&dialog](const char* name) {
+        for (QSpinBox* box : dialog.findChildren<QSpinBox*>())
+            if (box->accessibleName() == QLatin1StringView(name))
+                return box;
+        return static_cast<QSpinBox*>(nullptr);
+    };
+    QSpinBox* filesHistory = spin("recent files history limit");
+    QSpinBox* filesStart = spin("recent files Start Page limit");
+    QSpinBox* foldersHistory = spin("recent folders history limit");
+    QSpinBox* foldersStart = spin("recent folders Start Page limit");
+    CHECK(filesHistory && filesStart && foldersHistory && foldersStart);
+    if (!filesHistory || !filesStart || !foldersHistory || !foldersStart)
+        return;
+    CHECK(filesHistory->value() == 12 && filesStart->value() == 12);
+    CHECK(filesHistory->minimum() == 1 && filesHistory->maximum() == 50);
+
+    dialog.setRecentLimits({ 80, 90, 6, 9 });
+    PreferencesDialog::RecentLimits limits = dialog.recentLimits();
+    CHECK(limits.files == 50 && limits.filesStartPage == 50);
+    CHECK(limits.folders == 6 && limits.foldersStartPage == 6);
+    // Lowering a history limit pulls its Start Page limit down with it, and
+    // the Start Page limit cannot be raised past it.
+    filesHistory->setValue(4);
+    CHECK(filesStart->value() == 4);
+    filesStart->setValue(20);
+    CHECK(filesStart->value() == 4);
+    filesHistory->setValue(30);
+    CHECK(filesStart->value() == 4);
+    filesStart->setValue(20);
+    CHECK(filesStart->value() == 20);
+    CHECK(foldersStart->maximum() == 6);
+
+    // Auto Save delay shares the checkbox row, right aligned, and the Manage
+    // button shares the language row, to the right of the dropdown.
+    const auto centre = [&dialog](QWidget* w) { return w->mapTo(&dialog, w->rect().center()); };
+    const auto rightEdge = [&dialog](QWidget* w) { return w->mapTo(&dialog, QPoint(w->width(), 0)).x(); };
+    QWidget* autoSave = dialog.targetWidgets(Id::AutoSave).first();
+    QWidget* delay = dialog.targetWidgets(Id::AutoSaveDelay).first();
+    QList<QWidget*> spell = dialog.targetWidgets(Id::SpellCheck);
+    QWidget* manage = spell.last();
+    QComboBox* language = nullptr;
+    for (QComboBox* combo : dialog.findChildren<QComboBox*>())
+        if (combo->findData(QStringLiteral("en-US")) >= 0)
+            language = combo;
+    QTabWidget* tabs = dialog.findChild<QTabWidget*>();
+    tabs->setCurrentIndex(1);
+    settle();
+    CHECK(qAbs(centre(autoSave).y() - centre(delay).y()) <= 1);
+    CHECK(centre(delay).x() > centre(autoSave).x());
+    CHECK(language && qAbs(centre(language).y() - centre(manage).y()) <= 1);
+    CHECK(language && rightEdge(language) < manage->mapTo(&dialog, QPoint()).x());
+    CHECK(qAbs(rightEdge(delay) - rightEdge(manage)) <= 1);
+    dialog.setAutoSaveEnabled(false);
+    CHECK(!delay->isEnabled());
+    dialog.setAutoSaveEnabled(true);
+    CHECK(delay->isEnabled());
+    dialog.reject();
+}
+
 // Runs `inspect` against the modal Preferences the command opened, then closes
 // it with `button`. A watchdog closes it regardless so a failure cannot hang.
 void runWithDialog(const std::function<void()>& run,
@@ -535,6 +609,7 @@ int main(int argc, char* argv[])
     revealFocusesTheControlWithoutChangingIt();
     disabledTargetsFallBackToTheirParentSetting();
     paletteOpensPreferencesOnTheControl();
+    recentLimitsAndLayout();
 
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

@@ -1,5 +1,14 @@
 # FastMD Changelog
 
+## [Unreleased]
+
+### Added
+- Preferences ▸ General ▸ Recent Items sets how many recent files and folders FastMD remembers and how many the Start Page lists (default 12 each). Pinned items are always kept and shown.
+
+### Changed
+- The Start Page has five quick actions: New File, Open File, Open Folder, Import File and Import URL. They fit one row, three plus two, or one per row as space allows.
+- The Preferences dialog is wider. Auto Save delay sits beside Enable Auto Save, and Manage Windows language settings sits beside the spelling language.
+
 ## [3.8.6] - 2026-12-17
 
 ### Fixed

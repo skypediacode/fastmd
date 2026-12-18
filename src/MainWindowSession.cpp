@@ -494,6 +494,10 @@ void MainWindow::readSettings()
 {
     const StartupSettings& s = m_startupSettings;
     restoreGeometry(s.value(QStringLiteral("geometry")).toByteArray());
+    // Limits first: initializing trims to the history limit.
+    m_recentFilesMgr->history()->setLimits(
+        s.value(QStringLiteral("recent/filesLimit"), RecentHistory::DefaultLimit).toInt(),
+        s.value(QStringLiteral("recent/filesStartPageLimit"), RecentHistory::DefaultLimit).toInt());
     m_recentFilesMgr->setFiles(s.value(QStringLiteral("recentFiles")).toStringList(),
                                s.value(QStringLiteral("recentFilesMetadata")).toMap());
     m_tabs->setHomeTabVisible(s.value(QStringLiteral("showHomeTab"), true).toBool());
@@ -574,6 +578,9 @@ void MainWindow::readSettings()
     m_lastOpenFolder    = s.value(QStringLiteral("lastOpenFolder")).toString();
     m_lastExportFolder  = s.value(QStringLiteral("lastExportFolder")).toString();
 
+    m_workspacePanelCtrl->recentFoldersManager()->history()->setLimits(
+        s.value(QStringLiteral("recent/foldersLimit"), RecentHistory::DefaultLimit).toInt(),
+        s.value(QStringLiteral("recent/foldersStartPageLimit"), RecentHistory::DefaultLimit).toInt());
     m_workspacePanelCtrl->recentFoldersManager()->setFolders(
         s.value(QStringLiteral("workspace/recentFolders")).toStringList(),
         s.value(QStringLiteral("workspace/recentFoldersMetadata")).toMap());
@@ -758,6 +765,12 @@ void MainWindow::writeSettings()
     s.setValue(QStringLiteral("autoSave/enabled"), m_autoSaveEnabled);
     s.setValue(QStringLiteral("autoSave/delayMs"), m_autoSaveDelayMs);
     s.setValue(QStringLiteral("autoSave/crashRecovery"), m_crashRecoveryEnabled);
+    const RecentHistory* recentFiles = m_recentFilesMgr->history();
+    const RecentHistory* recentFolders = m_workspacePanelCtrl->recentFoldersManager()->history();
+    s.setValue(QStringLiteral("recent/filesLimit"), recentFiles->limit());
+    s.setValue(QStringLiteral("recent/filesStartPageLimit"), recentFiles->displayLimit());
+    s.setValue(QStringLiteral("recent/foldersLimit"), recentFolders->limit());
+    s.setValue(QStringLiteral("recent/foldersStartPageLimit"), recentFolders->displayLimit());
     s.setValue(QStringLiteral("files/openPdfExternally"), m_openPdfExternally);
     s.setValue(QStringLiteral("files/openHtmlExternally"), m_openHtmlExternally);
     s.setValue(QStringLiteral("files/openImagesExternally"), m_openImagesExternally);

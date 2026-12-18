@@ -9,7 +9,6 @@ class QCheckBox;
 class QGridLayout;
 class QHBoxLayout;
 class QLabel;
-class QMenu;
 class QScrollArea;
 class QToolButton;
 class QVBoxLayout;
@@ -21,15 +20,13 @@ class RecentList;
 }
 
 // Existing application actions the page offers as quick-action buttons. The
-// page only triggers them; any of them may be null. With importMenu set, the
-// Import button pops up that menu (File ▸ Import as Markdown) instead of
-// triggering importMarkdown.
+// page only triggers them; any of them may be null.
 struct StartPageActions {
     QAction* newFile = nullptr;
     QAction* openFile = nullptr;
     QAction* openFolder = nullptr;
-    QAction* importMarkdown = nullptr;
-    QMenu* importMenu = nullptr;
+    QAction* importFile = nullptr;
+    QAction* importUrl = nullptr;
 };
 
 // The Start Page is a document-area surface: it paints the same bordered
@@ -43,6 +40,9 @@ public:
     static constexpr int ZoomStep = 10;
     static int normalizedZoom(int percent);
     static int steppedZoom(int percent, int steps);
+    // Quick-action columns for a content width: all in one row, else an even
+    // split over two rows (3 + 2 for five), else one per row.
+    static int actionColumnsFor(int width, int natural, int spacing, int count);
 
     StartPageWidget(RecentHistory* files, RecentHistory* folders,
                     const StartPageActions& actions = {}, QWidget* parent = nullptr);
@@ -92,6 +92,7 @@ private:
     QList<StartPageDetail::QuickActionButton*> m_buttons;
     QList<Section> m_sectionParts;
     int m_actionColumns = 0;
+    int m_actionGridColumns = 0;
     int m_zoom = DefaultZoom;
     double m_scale = 1.0;
     int m_wheelRemainder = 0;

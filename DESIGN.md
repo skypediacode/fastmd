@@ -208,17 +208,15 @@ pill already define rows; ruled rows read as a legacy data table.
   change geometry. Text buttons inside content (the Start Page's Clear) are
   12px `TextSecondary` with a `RowHover` fill on hover.
 - **Quick actions in a content page** (the Start Page's New File / Open File /
-  Open Folder / Import as Markdown) are painted buttons that only trigger the
-  existing `QAction`s and mirror their enabled state. They have equal size and
-  together span the content width, edge to edge with the row highlights below.
+  Open Folder / Import File / Import URL) are painted buttons that only trigger
+  the existing `QAction`s and mirror their enabled state. Buttons in a row have
+  equal size, and every row spans the content width, edge to edge with the row
+  highlights below.
   Each is one centred group: a 22px outlined Material glyph, 8px gap, then a
   14px semibold label that wraps at word boundaries when narrow. Shortcuts are
   not painted; they live in the tooltip (`Open File (Ctrl+O)`) and the
-  accessible description. A button that opens a menu (Import as Markdown) adds a
-  16px `TextSecondary` `expand_more` chevron 4px after the label, pops up the
-  application's existing menu (here File ▸ Import as Markdown) anchored to its
-  bottom-left edge, lists each item's shortcut in its tooltip, and is enabled
-  while any item is. 64px tall at 100%, `ButtonRadius`, 1px `Border` outline; at
+  accessible description; the tooltip may name the action more fully
+  (`Import URL as Markdown (Ctrl+Shift+U)`). 64px tall at 100%, `ButtonRadius`, 1px `Border` outline; at
   most one gets the accent treatment (soft `Accent` tint, accent glyph). They
   take focus from Tab only, so the `Accent` focus border never lingers after a
   click; opening the menu from the keyboard highlights its first item.
@@ -304,7 +302,9 @@ revisits them; do not copy the inverted style into lists.
   uses two columns from 760px of viewport, stacked below that, with side
   margins that shrink before rows do.
 - An action grid uses as many columns as its widest item's measured width
-  allows, dropping from four to two to one so no item is ever orphaned. Measuring
+  allows: all in one row, else an even two-row split (five buttons go 3 + 2 on
+  a six-cell grid so both rows share one width), else one column, so no item
+  is ever orphaned. Measuring
   the content covers zoom without more breakpoints.
 - Fixed captions (action labels, headings, checkbox text) wrap rather than clip
   when a zoomed page is very narrow. Inside a fixed-height scrolled page, insert

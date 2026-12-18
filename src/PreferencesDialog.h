@@ -14,6 +14,7 @@ class QLineEdit;
 class QPushButton;
 class QTabWidget;
 class QRadioButton;
+class QSpinBox;
 
 class PreferencesDialog : public QDialog {
     Q_OBJECT
@@ -27,6 +28,8 @@ public:
     void revealTarget(PreferencesTargets::Id target);
     // The controls `target` leads to, the preferred one first.
     QList<QWidget*> targetWidgets(PreferencesTargets::Id target) const;
+
+    void setVisible(bool visible) override;
 
     bool    restoreSessionOnStartup() const;
     void    setRestoreSessionOnStartup(bool enable);
@@ -84,6 +87,17 @@ public:
     QString printFontFamily() const;
     void setPrintFontFamily(const QString& family);
 
+    // Recent Items: history and Start Page limits, in unpinned entries. The
+    // dialog keeps each Start Page limit within its history limit.
+    struct RecentLimits {
+        int files;
+        int filesStartPage;
+        int folders;
+        int foldersStartPage;
+    };
+    RecentLimits recentLimits() const;
+    void setRecentLimits(const RecentLimits& limits);
+
     // Document Spacing: the three presets the dialog offers (see DocumentSpacing.h).
     DocumentSpacing::Settings documentSpacing() const;
     void setDocumentSpacing(const DocumentSpacing::Settings& spacing);
@@ -105,6 +119,7 @@ private slots:
 
 private:
     QTabWidget*  m_tabWidget = nullptr;
+    bool         m_sized = false;
     QCheckBox*   m_restoreSessionCheckbox = nullptr;
     QCheckBox*   m_showHomeTabCheckbox = nullptr;
     QCheckBox*   m_showStartPageCheckbox = nullptr;
@@ -116,6 +131,10 @@ private:
     QCheckBox*   m_openHtmlExternallyCheckbox = nullptr;
     QCheckBox*   m_openImagesExternallyCheckbox = nullptr;
     QCheckBox*   m_showExportSuccessDialogCheckbox = nullptr;
+    QSpinBox*    m_recentFilesLimitSpin = nullptr;
+    QSpinBox*    m_recentFilesStartPageSpin = nullptr;
+    QSpinBox*    m_recentFoldersLimitSpin = nullptr;
+    QSpinBox*    m_recentFoldersStartPageSpin = nullptr;
     QRadioButton* m_defaultModeMarkdownRadio = nullptr;
     QRadioButton* m_defaultModePlainTextRadio = nullptr;
     QCheckBox*   m_highlightCurrentLineCheckbox = nullptr;
