@@ -1,5 +1,10 @@
 # FastMD Changelog
 
+## [3.8.8] - 2026-12-18
+
+### Changed
+- The Workspace document filter now includes LaTeX (.tex) and Typst (.typ, .typst) source files.
+
 ## [3.8.7] - 2026-12-18
 
 ### Added
