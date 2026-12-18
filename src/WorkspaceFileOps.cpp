@@ -259,7 +259,8 @@ const QStringList& exportExtensionList()
         // PreviewWidget::saveMindMapSvgAs) -- no longer covered by
         // imageExtensionList() below now that .svg has its own WebView2
         // viewer mode (EditorMode::Svg) instead of being a raster image.
-        QStringLiteral("pdf"), QStringLiteral("docx"), QStringLiteral("html"), QStringLiteral("svg")
+        QStringLiteral("pdf"), QStringLiteral("docx"), QStringLiteral("html"), QStringLiteral("svg"),
+        QStringLiteral("tex"), QStringLiteral("typ"), QStringLiteral("typst")
     };
     return kExtensions;
 }

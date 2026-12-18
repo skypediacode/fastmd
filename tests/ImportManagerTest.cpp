@@ -84,6 +84,19 @@ int main(int argc, char** argv)
                       QStringLiteral("'%1' must be inserted as raw text").arg(suffix));
     }
 
+    for (const QString& name : { QStringLiteral("a.tex"), QStringLiteral("B.TEX"), QStringLiteral("c.typ"),
+                                 QStringLiteral("D.Typ"), QStringLiteral("e.typst"), QStringLiteral("F.TYPST"),
+                                 QStringLiteral("g.md"), QStringLiteral("h.pdf"), QStringLiteral("i.docx"),
+                                 QStringLiteral("j.png") }) {
+        ok &= require(WorkspaceFileOps::isVisibleFile(name),
+                      QStringLiteral("'%1' must stay visible under the file filter").arg(name));
+    }
+    ok &= require(!WorkspaceFileOps::isVisibleFile(QStringLiteral("k.texx"))
+                      && !WorkspaceFileOps::isVisibleFile(QStringLiteral("tex")),
+                  QStringLiteral("near-miss extensions must not be visible"));
+    ok &= require(WorkspaceFileOps::visibleFileNameFilters().contains(QStringLiteral("*.typst")),
+                  QStringLiteral("name filters must include *.typst"));
+
     // A scratch destination is unique, does not exist yet (the converter refuses
     // an existing output), and removeTemporary() takes its folder with it.
     const QString scratch = ImportManager::temporaryDestinationFor(QStringLiteral("C:/docs/Report.docx"));
