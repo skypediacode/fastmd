@@ -298,15 +298,14 @@ PreferencesDialog::PreferencesDialog(QWidget* parent)
 }
 
 // Sized on first show, once styled and filled in by MainWindow, and before
-// QDialog centres it: about 8% wider than the layout needs, so rows pairing
-// a control with a right-aligned one breathe, but never larger than the screen.
+// QDialog centres it: at its natural size, never larger than the screen.
 void PreferencesDialog::setVisible(bool visible)
 {
     if (visible && !m_sized) {
         m_sized = true;
         ensurePolished();
         const QSize natural = sizeHint();
-        QSize size(qRound(natural.width() * 1.08), natural.height());
+        QSize size(natural.width(), natural.height());
         const QWidget* anchor = parentWidget() ? parentWidget() : this;
         if (const QScreen* display = anchor->screen())
             size = size.boundedTo(display->availableGeometry().size());
@@ -754,7 +753,7 @@ void PreferencesDialog::setupFilesTab(QWidget* tab)
 
     auto* assocGroup = addGroup(tr("File Associations"));
     auto* description = new QLabel(
-        tr("Adds FastMD to Open With in Windows. Windows keeps control of each file type's default app."), tab);
+        tr("Adds FastMD to Open With for this Windows account. Windows keeps control of each file type's default app."), tab);
     description->setWordWrap(true);
     description->setProperty("secondaryText", true);
     assocGroup->addWidget(description);
@@ -768,6 +767,7 @@ void PreferencesDialog::setupFilesTab(QWidget* tab)
         QString errorMessage;
         if (associateExtensions(markdownTextAssociationExtensions(), &errorMessage)) {
             if (m_fileAssociationStatusLabel) {
+                m_fileAssociationStatusLabel->setVisible(true);
                 m_fileAssociationStatusLabel->setText(tr(
                     "FastMD is now available in Open With for .md, .markdown, .mdown, .mkd, .txt, and .text on this Windows account."));
             }
@@ -793,6 +793,7 @@ void PreferencesDialog::setupFilesTab(QWidget* tab)
         QString errorMessage;
         if (associateExtensions(extensions, &errorMessage)) {
             if (m_fileAssociationStatusLabel) {
+                m_fileAssociationStatusLabel->setVisible(true);
                 m_fileAssociationStatusLabel->setText(tr(
                     "FastMD is now available in Open With for %1 supported text file types on this Windows account.")
                         .arg(extensions.size()));
@@ -860,7 +861,7 @@ void PreferencesDialog::setupEditorTab(QWidget* tab)
         "Disable this for standard CommonMark/GitHub-style paragraph rendering."));
     markdownGroup->addWidget(m_renderSingleLineBreaksCheckbox);
 
-    auto* autoSaveGroup = addGroup(tr("Auto Save && Recovery"));
+    auto* autoSaveGroup = addGroup(tr("Auto Save & Recovery"));
     m_autoSaveCheckbox = new QCheckBox(tr("Enable Auto Save"), tab);
     auto* delayRow = new QHBoxLayout();
     delayRow->setAlignment(Qt::AlignVCenter);
@@ -1130,8 +1131,8 @@ void PreferencesDialog::updateFileAssociationUi()
     if (m_associateAllSupportedButton)
         m_associateAllSupportedButton->setEnabled(true);
     if (m_fileAssociationStatusLabel) {
-        m_fileAssociationStatusLabel->setText(tr(
-            "Registers FastMD as an available app in Open With on this Windows account."));
+        m_fileAssociationStatusLabel->clear();
+        m_fileAssociationStatusLabel->setVisible(false);
     }
 #else
     if (m_associateMarkdownTextButton)
@@ -1139,6 +1140,7 @@ void PreferencesDialog::updateFileAssociationUi()
     if (m_associateAllSupportedButton)
         m_associateAllSupportedButton->setEnabled(false);
     if (m_fileAssociationStatusLabel) {
+        m_fileAssociationStatusLabel->setVisible(true);
         m_fileAssociationStatusLabel->setText(tr(
             "File associations are not supported on this platform yet."));
     }
