@@ -806,6 +806,7 @@ QTreeWidget#goToOutlineTree::branch:has-children:!leaf { image: none; }
 /* ─── Fix All Misspellings dialog (light) ───────────────────── */
 QLabel#fixAllIntro { color: #555555; font-size: 13px; font-family: "Segoe UI"; }
 QLabel#spellUnavailableLabel { color: #8a6d3b; }
+QLabel[secondaryText="true"] { color: #555555; }
 QTreeWidget#fixAllTree {
     background: #ffffff; color: #222222;
     border: 1px solid #d8d8d8; border-radius: 4px;
@@ -1777,6 +1778,7 @@ QTreeWidget#goToOutlineTree::branch:has-children:!leaf { image: none; }
 /* ─── Fix All Misspellings dialog (dark) ────────────────────── */
 QLabel#fixAllIntro { color: @textSecondary@; font-size: 13px; font-family: "Segoe UI"; }
 QLabel#spellUnavailableLabel { color: #d7ba7d; }
+QLabel[secondaryText="true"] { color: @textSecondary@; }
 QTreeWidget#fixAllTree {
     background: @editor@; color: @text@;
     border: 1px solid @border@; border-radius: 4px;

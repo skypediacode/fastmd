@@ -104,7 +104,7 @@ public:
 
 private:
     void setupGeneralTab(QWidget* tab);
-    void setupFileAssociationTab(QWidget* tab);
+    void setupFilesTab(QWidget* tab);
     void setupEditorTab(QWidget* tab);
     void setupFontsTab(QWidget* tab);
     void updateSpellCheckUi();

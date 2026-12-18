@@ -7,6 +7,7 @@
 
 ### Changed
 - The Start Page has five quick actions: New File, Open File, Open Folder, Import File and Import URL. They fit one row, three plus two, or one per row as space allows.
+- Preferences is reorganized into General, Files, Editor and Typography tabs. Folders, file opening, export and file associations now share the Files tab; Markdown and Auto Save & Recovery have their own Editor sections. The dialog is shorter, and Restore Defaults... moved to the footer, available from every tab.
 - The Preferences dialog is wider. Auto Save delay sits beside Enable Auto Save, and Manage Windows language settings sits beside the spelling language.
 
 ## [3.8.6] - 2026-12-17

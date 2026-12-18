@@ -216,6 +216,10 @@ PreferencesDialog::PreferencesDialog(QWidget* parent)
     setupGeneralTab(generalTab);
     m_tabWidget->addTab(generalTab, tr("General"));
 
+    auto* filesTab = new QWidget(m_tabWidget);
+    setupFilesTab(filesTab);
+    m_tabWidget->addTab(filesTab, tr("Files"));
+
     auto* editorTab = new QWidget(m_tabWidget);
     setupEditorTab(editorTab);
     m_tabWidget->addTab(editorTab, tr("Editor"));
@@ -224,13 +228,12 @@ PreferencesDialog::PreferencesDialog(QWidget* parent)
     setupFontsTab(fontsTab);
     m_tabWidget->addTab(fontsTab, tr("Typography"));
 
-    auto* fileAssocTab = new QWidget(m_tabWidget);
-    setupFileAssociationTab(fileAssocTab);
-    m_tabWidget->addTab(fileAssocTab, tr("File Associations"));
-
     mainLayout->addWidget(m_tabWidget);
 
     auto* buttonBox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+    auto* resetButton = buttonBox->addButton(tr("Restore Defaults..."), QDialogButtonBox::ResetRole);
+    resetButton->setAutoDefault(false);
+    connect(resetButton, &QPushButton::clicked, this, &PreferencesDialog::onResetApplicationSettings);
     mainLayout->addWidget(buttonBox);
 
     QSettings s;
@@ -529,7 +532,7 @@ void PreferencesDialog::setupGeneralTab(QWidget* tab)
 {
     auto* layout = new QVBoxLayout(tab);
     layout->setContentsMargins(12, 12, 12, 12);
-    layout->setSpacing(16);
+    layout->setSpacing(12);
 
     QFont titleFont;
     titleFont.setBold(true);
@@ -558,87 +561,6 @@ void PreferencesDialog::setupGeneralTab(QWidget* tab)
     m_closeAppOnLastTabCloseCheckbox->setToolTip(tr("Applies when the Home tab is hidden. If unchecked, closing the last tab opens a new document."));
     tabsGroup->addWidget(m_closeAppOnLastTabCloseCheckbox);
     layout->addLayout(tabsGroup);
-
-    // Terminal section
-    auto* terminalGroup = new QVBoxLayout();
-    terminalGroup->setSpacing(6);
-    auto* terminalTitle = new QLabel(tr("Terminal"), tab);
-    terminalTitle->setFont(titleFont);
-    terminalGroup->addWidget(terminalTitle);
-    m_confirmCloseAllTerminalsCheckbox = new QCheckBox(
-        tr("Confirm before closing all terminal sessions"), tab);
-    terminalGroup->addWidget(m_confirmCloseAllTerminalsCheckbox);
-    layout->addLayout(terminalGroup);
-
-    // Files section
-    auto* filesGroup = new QVBoxLayout();
-    filesGroup->setSpacing(6);
-    auto* filesTitle = new QLabel(tr("Files"), tab);
-    filesTitle->setFont(titleFont);
-    filesGroup->addWidget(filesTitle);
-
-    auto* folderGroup = new QVBoxLayout();
-    folderGroup->setSpacing(6);
-
-    auto* homeFolderLabel = new QLabel(tr("Home folder:"), tab);
-    folderGroup->addWidget(homeFolderLabel);
-
-    auto* homeFolderRow = new QHBoxLayout();
-    homeFolderRow->setSpacing(6);
-    m_homeFolderEdit = new QLineEdit(tab);
-    m_homeFolderEdit->setPlaceholderText(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
-    homeFolderRow->addWidget(m_homeFolderEdit);
-
-    auto* homeBrowseButton = new QPushButton(tr("Browse…"), tab);
-    homeBrowseButton->setFixedWidth(80);
-    connect(homeBrowseButton, &QPushButton::clicked, this, [this]() {
-        const QString current = homeFolder();
-        const QString chosen = QFileDialog::getExistingDirectory(
-            this, tr("Select Home Folder"), current,
-            QFileDialog::ShowDirsOnly | QFileDialog::DontResolveSymlinks);
-        if (!chosen.isEmpty())
-            m_homeFolderEdit->setText(QDir::toNativeSeparators(chosen));
-    });
-    homeFolderRow->addWidget(homeBrowseButton);
-    folderGroup->addLayout(homeFolderRow);
-
-    auto* folderLabel = new QLabel(tr("Default save folder:"), tab);
-    folderGroup->addWidget(folderLabel);
-
-    auto* folderRow = new QHBoxLayout();
-    folderRow->setSpacing(6);
-    m_defaultSaveFolderEdit = new QLineEdit(tab);
-    m_defaultSaveFolderEdit->setPlaceholderText(tr("(not set — remembers last used location)"));
-    folderRow->addWidget(m_defaultSaveFolderEdit);
-
-    auto* browseButton = new QPushButton(tr("Browse…"), tab);
-    browseButton->setFixedWidth(80);
-    connect(browseButton, &QPushButton::clicked, this, [this]() {
-        const QString current = m_defaultSaveFolderEdit->text().trimmed();
-        const QString chosen = QFileDialog::getExistingDirectory(
-            this, tr("Select Default Save Folder"),
-            current.isEmpty() ? QDir::homePath() : current,
-            QFileDialog::ShowDirsOnly | QFileDialog::DontResolveSymlinks);
-        if (!chosen.isEmpty())
-            m_defaultSaveFolderEdit->setText(QDir::toNativeSeparators(chosen));
-    });
-    folderRow->addWidget(browseButton);
-    folderGroup->addLayout(folderRow);
-    filesGroup->addLayout(folderGroup);
-
-    m_openPdfExternallyCheckbox = new QCheckBox(tr("Open PDF files in the default system application"), tab);
-    filesGroup->addWidget(m_openPdfExternallyCheckbox);
-    m_openHtmlExternallyCheckbox = new QCheckBox(tr("Open HTML files in the default system application"), tab);
-    filesGroup->addWidget(m_openHtmlExternallyCheckbox);
-    m_openImagesExternallyCheckbox = new QCheckBox(tr("Open image files in the default system application"), tab);
-    filesGroup->addWidget(m_openImagesExternallyCheckbox);
-    m_showExportSuccessDialogCheckbox = new QCheckBox(
-        tr("Show a dialog after exporting a file"), tab);
-    m_showExportSuccessDialogCheckbox->setToolTip(
-        tr("Lets you open the exported file or its folder when an export finishes."));
-    filesGroup->addWidget(m_showExportSuccessDialogCheckbox);
-
-    layout->addLayout(filesGroup);
 
     // Recent Items section
     auto* recentGroup = new QVBoxLayout();
@@ -691,18 +613,16 @@ void PreferencesDialog::setupGeneralTab(QWidget* tab)
     recentGroup->addLayout(recentGrid);
     layout->addLayout(recentGroup);
 
-    // Application Reset section
-    auto* resetGroup = new QVBoxLayout();
-    resetGroup->setSpacing(6);
-    auto* resetTitle = new QLabel(tr("Application"), tab);
-    resetTitle->setFont(titleFont);
-    resetGroup->addWidget(resetTitle);
-    
-    auto* resetButton = new QPushButton(tr("Restore Default Application Settings..."), tab);
-    resetButton->setFixedWidth(260);
-    connect(resetButton, &QPushButton::clicked, this, &PreferencesDialog::onResetApplicationSettings);
-    resetGroup->addWidget(resetButton);
-    layout->addLayout(resetGroup);
+    // Terminal section
+    auto* terminalGroup = new QVBoxLayout();
+    terminalGroup->setSpacing(6);
+    auto* terminalTitle = new QLabel(tr("Terminal"), tab);
+    terminalTitle->setFont(titleFont);
+    terminalGroup->addWidget(terminalTitle);
+    m_confirmCloseAllTerminalsCheckbox = new QCheckBox(
+        tr("Confirm before closing all terminal sessions"), tab);
+    terminalGroup->addWidget(m_confirmCloseAllTerminalsCheckbox);
+    layout->addLayout(terminalGroup);
 
     layout->addStretch();
 }
@@ -711,8 +631,8 @@ void PreferencesDialog::onResetApplicationSettings()
 {
     ThemedMessageBox box(this);
     box.setIcon(QMessageBox::Warning);
-    box.setWindowTitle(tr("Restore Default Application Settings"));
-    box.setText(tr("This will reset all FastMD settings to their default values.\n"
+    box.setWindowTitle(tr("Restore Defaults"));
+    box.setText(tr("This will reset ALL FastMD application settings, on every tab, to their default values, not just those on the active tab.\n"
                    "Your document files will NOT be modified or deleted.\n\n"
                    "The following will be reset, including but not limited to:\n"
                    "- Preferences\n"
@@ -753,31 +673,97 @@ void PreferencesDialog::onResetApplicationSettings()
     }
 }
 
-void PreferencesDialog::setupFileAssociationTab(QWidget* tab)
+void PreferencesDialog::setupFilesTab(QWidget* tab)
 {
     auto* layout = new QVBoxLayout(tab);
     layout->setContentsMargins(12, 12, 12, 12);
-    layout->setSpacing(10);
+    layout->setSpacing(12);
 
-    auto* sectionTitle = new QLabel(tr("File Associations"), tab);
-    QFont titleFont = sectionTitle->font();
+    QFont titleFont;
     titleFont.setBold(true);
-    sectionTitle->setFont(titleFont);
-    layout->addWidget(sectionTitle);
+    const auto addGroup = [&](const QString& heading) {
+        auto* group = new QVBoxLayout();
+        group->setSpacing(6);
+        auto* label = new QLabel(heading, tab);
+        label->setFont(titleFont);
+        group->addWidget(label);
+        layout->addLayout(group);
+        return group;
+    };
 
+    auto* folderGroup = addGroup(tr("Default Folders"));
+    auto* homeFolderLabel = new QLabel(tr("Home folder:"), tab);
+    folderGroup->addWidget(homeFolderLabel);
+
+    auto* homeFolderRow = new QHBoxLayout();
+    homeFolderRow->setSpacing(6);
+    m_homeFolderEdit = new QLineEdit(tab);
+    m_homeFolderEdit->setPlaceholderText(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
+    homeFolderRow->addWidget(m_homeFolderEdit);
+
+    auto* homeBrowseButton = new QPushButton(tr("Browse…"), tab);
+    homeBrowseButton->setFixedWidth(80);
+    connect(homeBrowseButton, &QPushButton::clicked, this, [this]() {
+        const QString current = homeFolder();
+        const QString chosen = QFileDialog::getExistingDirectory(
+            this, tr("Select Home Folder"), current,
+            QFileDialog::ShowDirsOnly | QFileDialog::DontResolveSymlinks);
+        if (!chosen.isEmpty())
+            m_homeFolderEdit->setText(QDir::toNativeSeparators(chosen));
+    });
+    homeFolderRow->addWidget(homeBrowseButton);
+    folderGroup->addLayout(homeFolderRow);
+
+    auto* folderLabel = new QLabel(tr("Default save folder:"), tab);
+    folderGroup->addWidget(folderLabel);
+
+    auto* folderRow = new QHBoxLayout();
+    folderRow->setSpacing(6);
+    m_defaultSaveFolderEdit = new QLineEdit(tab);
+    m_defaultSaveFolderEdit->setPlaceholderText(tr("(not set — remembers last used location)"));
+    folderRow->addWidget(m_defaultSaveFolderEdit);
+
+    auto* browseButton = new QPushButton(tr("Browse…"), tab);
+    browseButton->setFixedWidth(80);
+    connect(browseButton, &QPushButton::clicked, this, [this]() {
+        const QString current = m_defaultSaveFolderEdit->text().trimmed();
+        const QString chosen = QFileDialog::getExistingDirectory(
+            this, tr("Select Default Save Folder"),
+            current.isEmpty() ? QDir::homePath() : current,
+            QFileDialog::ShowDirsOnly | QFileDialog::DontResolveSymlinks);
+        if (!chosen.isEmpty())
+            m_defaultSaveFolderEdit->setText(QDir::toNativeSeparators(chosen));
+    });
+    folderRow->addWidget(browseButton);
+    folderGroup->addLayout(folderRow);
+
+    auto* openGroup = addGroup(tr("File Opening"));
+    m_openPdfExternallyCheckbox = new QCheckBox(tr("Open PDF files in the default system application"), tab);
+    openGroup->addWidget(m_openPdfExternallyCheckbox);
+    m_openHtmlExternallyCheckbox = new QCheckBox(tr("Open HTML files in the default system application"), tab);
+    openGroup->addWidget(m_openHtmlExternallyCheckbox);
+    m_openImagesExternallyCheckbox = new QCheckBox(tr("Open image files in the default system application"), tab);
+    openGroup->addWidget(m_openImagesExternallyCheckbox);
+
+    auto* exportGroup = addGroup(tr("Export"));
+    m_showExportSuccessDialogCheckbox = new QCheckBox(
+        tr("Show a dialog after exporting a file"), tab);
+    m_showExportSuccessDialogCheckbox->setToolTip(
+        tr("Lets you open the exported file or its folder when an export finishes."));
+    exportGroup->addWidget(m_showExportSuccessDialogCheckbox);
+
+    auto* assocGroup = addGroup(tr("File Associations"));
     auto* description = new QLabel(
-        tr("Register FastMD with Windows as an available app in Open With. "
-           "Windows keeps control of which app actually opens each file type by default."), tab);
+        tr("Adds FastMD to Open With in Windows. Windows keeps control of each file type's default app."), tab);
     description->setWordWrap(true);
-    layout->addWidget(description);
+    description->setProperty("secondaryText", true);
+    assocGroup->addWidget(description);
 
-    auto* narrowDescription = new QLabel(
-        tr(".md, .markdown, .mdown, .mkd, .txt, and .text"), tab);
-    narrowDescription->setWordWrap(true);
-    layout->addWidget(narrowDescription);
-
-    m_associateMarkdownTextButton = new QPushButton(
-        tr("Associate Markdown and Text Files with FastMD"), tab);
+    auto* buttonRow = new QHBoxLayout();
+    buttonRow->setSpacing(8);
+    m_associateMarkdownTextButton = new QPushButton(tr("Markdown and Text Files"), tab);
+    m_associateMarkdownTextButton->setToolTip(
+        tr(".md, .markdown, .mdown, .mkd, .txt, and .text"));
     connect(m_associateMarkdownTextButton, &QPushButton::clicked, this, [this]() {
         QString errorMessage;
         if (associateExtensions(markdownTextAssociationExtensions(), &errorMessage)) {
@@ -791,16 +777,11 @@ void PreferencesDialog::setupFileAssociationTab(QWidget* tab)
         themedWarning(this, tr("File Associations"),
             tr("FastMD could not be registered for file associations.\n%1").arg(errorMessage));
     });
-    layout->addWidget(m_associateMarkdownTextButton);
+    buttonRow->addWidget(m_associateMarkdownTextButton);
 
-    auto* broadDescription = new QLabel(
-        tr("Registers every extension advertised by installed FastMD syntax definitions "
-           "(C++, Python, JavaScript, JSON, and hundreds of others)."), tab);
-    broadDescription->setWordWrap(true);
-    layout->addWidget(broadDescription);
-
-    m_associateAllSupportedButton = new QPushButton(
-        tr("Associate All Supported Text Files with FastMD"), tab);
+    m_associateAllSupportedButton = new QPushButton(tr("All Supported Text Files"), tab);
+    m_associateAllSupportedButton->setToolTip(
+        tr("Every extension advertised by installed syntax definitions (C++, Python, JavaScript, JSON, and hundreds more)."));
     connect(m_associateAllSupportedButton, &QPushButton::clicked, this, [this]() {
         QStringList extensions = markdownTextAssociationExtensions();
         for (const QString& ext : SyntaxDefinitionResolver::associableExtensions()) {
@@ -822,11 +803,14 @@ void PreferencesDialog::setupFileAssociationTab(QWidget* tab)
         themedWarning(this, tr("File Associations"),
             tr("FastMD could not be registered for file associations.\n%1").arg(errorMessage));
     });
-    layout->addWidget(m_associateAllSupportedButton);
+    buttonRow->addWidget(m_associateAllSupportedButton);
+    buttonRow->addStretch();
+    assocGroup->addLayout(buttonRow);
 
     m_fileAssociationStatusLabel = new QLabel(tab);
     m_fileAssociationStatusLabel->setWordWrap(true);
-    layout->addWidget(m_fileAssociationStatusLabel);
+    m_fileAssociationStatusLabel->setProperty("secondaryText", true);
+    assocGroup->addWidget(m_fileAssociationStatusLabel);
 
     layout->addStretch();
 }
@@ -835,50 +819,48 @@ void PreferencesDialog::setupEditorTab(QWidget* tab)
 {
     auto* layout = new QVBoxLayout(tab);
     layout->setContentsMargins(12, 12, 12, 12);
-    layout->setSpacing(10);
+    layout->setSpacing(12);
     QFont titleFont;
     titleFont.setBold(true);
-    auto* title = new QLabel(tr("Editor"), tab);
-    title->setFont(titleFont);
-    layout->addWidget(title);
+    const auto addGroup = [&](const QString& heading) {
+        auto* group = new QVBoxLayout();
+        group->setSpacing(6);
+        auto* label = new QLabel(heading, tab);
+        label->setFont(titleFont);
+        group->addWidget(label);
+        layout->addLayout(group);
+        return group;
+    };
 
+    auto* editingGroup = addGroup(tr("Editing"));
     m_highlightCurrentLineCheckbox = new QCheckBox(tr("Highlight current line"), tab);
-    layout->addWidget(m_highlightCurrentLineCheckbox);
+    editingGroup->addWidget(m_highlightCurrentLineCheckbox);
 
     m_smoothScrollingCheckbox = new QCheckBox(tr("Smooth scrolling"), tab);
     m_smoothScrollingCheckbox->setToolTip(
         tr("Animate mouse wheel scrolling in the editor and Markdown preview."));
-    layout->addWidget(m_smoothScrollingCheckbox);
+    editingGroup->addWidget(m_smoothScrollingCheckbox);
 
+    auto* modeRow = new QHBoxLayout();
+    modeRow->setSpacing(24);
+    auto* defaultModeLabel = new QLabel(tr("Default editor mode:"), tab);
+    modeRow->addWidget(defaultModeLabel);
+    m_defaultModeMarkdownRadio = new QRadioButton(tr("Markdown"), tab);
+    m_defaultModePlainTextRadio = new QRadioButton(tr("Code/Text"), tab);
+    modeRow->addWidget(m_defaultModeMarkdownRadio);
+    modeRow->addWidget(m_defaultModePlainTextRadio);
+    modeRow->addStretch();
+    editingGroup->addLayout(modeRow);
+
+    auto* markdownGroup = addGroup(tr("Markdown"));
     m_renderSingleLineBreaksCheckbox = new QCheckBox(
         tr("Render single line breaks as visible line breaks"), tab);
     m_renderSingleLineBreaksCheckbox->setToolTip(tr(
         "Display a single newline inside a paragraph as a visible line break. "
         "Disable this for standard CommonMark/GitHub-style paragraph rendering."));
-    layout->addWidget(m_renderSingleLineBreaksCheckbox);
+    markdownGroup->addWidget(m_renderSingleLineBreaksCheckbox);
 
-    layout->addSpacing(6);
-    auto* defaultModeGroup = new QVBoxLayout();
-    defaultModeGroup->setSpacing(6);
-    auto* defaultModeLabel = new QLabel(tr("Default editor mode:"), tab);
-    defaultModeGroup->addWidget(defaultModeLabel);
-
-    auto* radioLayout = new QHBoxLayout();
-    radioLayout->setSpacing(24);
-    m_defaultModeMarkdownRadio = new QRadioButton(tr("Markdown"), tab);
-    m_defaultModePlainTextRadio = new QRadioButton(tr("Code/Text"), tab);
-    radioLayout->addWidget(m_defaultModeMarkdownRadio);
-    radioLayout->addWidget(m_defaultModePlainTextRadio);
-    radioLayout->addStretch();
-
-    defaultModeGroup->addLayout(radioLayout);
-    layout->addLayout(defaultModeGroup);
-
-    auto* autoSaveGroup = new QVBoxLayout();
-    autoSaveGroup->setSpacing(6);
-    auto* autoSaveTitle = new QLabel(tr("Auto Save"), tab);
-    autoSaveTitle->setFont(titleFont);
-    autoSaveGroup->addWidget(autoSaveTitle);
+    auto* autoSaveGroup = addGroup(tr("Auto Save && Recovery"));
     m_autoSaveCheckbox = new QCheckBox(tr("Enable Auto Save"), tab);
     auto* delayRow = new QHBoxLayout();
     delayRow->setAlignment(Qt::AlignVCenter);
@@ -913,13 +895,8 @@ void PreferencesDialog::setupEditorTab(QWidget* tab)
     connect(m_autoSaveCheckbox, &QCheckBox::toggled,
             m_autoSaveDelayCombo, &QWidget::setEnabled);
     m_autoSaveDelayCombo->setEnabled(m_autoSaveCheckbox->isChecked());
-    layout->addLayout(autoSaveGroup);
 
-    auto* spellGroup = new QVBoxLayout();
-    spellGroup->setSpacing(6);
-    auto* spellTitle = new QLabel(tr("Spell Check"), tab);
-    spellTitle->setFont(titleFont);
-    spellGroup->addWidget(spellTitle);
+    auto* spellGroup = addGroup(tr("Spell Check"));
 
     m_spellCheckCheckbox = new QCheckBox(tr("Enable spell checking"), tab);
     m_spellCheckCheckbox->setToolTip(tr(
@@ -959,7 +936,6 @@ void PreferencesDialog::setupEditorTab(QWidget* tab)
     spellGroup->addLayout(spellRow);
 
     connect(m_spellCheckCheckbox, &QCheckBox::toggled, this, [this]() { updateSpellCheckUi(); });
-    layout->addLayout(spellGroup);
 
     updateSpellCheckUi();
     layout->addStretch();
@@ -969,7 +945,7 @@ void PreferencesDialog::setupFontsTab(QWidget* tab)
 {
     auto* layout = new QVBoxLayout(tab);
     layout->setContentsMargins(12, 12, 12, 12);
-    layout->setSpacing(10);
+    layout->setSpacing(12);
     QFont titleFont;
     titleFont.setBold(true);
     auto* title = new QLabel(tr("Fonts"), tab);
@@ -1007,6 +983,7 @@ void PreferencesDialog::setupFontsTab(QWidget* tab)
         "and diagrams keep their own fonts. Vietnamese letters a font does not have "
         "are drawn from Segoe UI. Choose Default to restore the original font."), tab);
     note->setWordWrap(true);
+    note->setProperty("secondaryText", true);
     layout->addWidget(note);
 
     layout->addSpacing(6);
@@ -1063,6 +1040,7 @@ void PreferencesDialog::setupFontsTab(QWidget* tab)
         "Applies to Preview, Browser Preview, HTML export, Markdown Print and PDF. "
         "The Editor, Plain Text printing and DOCX, EPUB, ODT, RTF and LaTeX exports are unaffected."), tab);
     spacingNote->setWordWrap(true);
+    spacingNote->setProperty("secondaryText", true);
     layout->addWidget(spacingNote);
 
     layout->addStretch();

@@ -67,13 +67,15 @@ QString expectedTab(Id id)
     case Id::RestoreSession:
     case Id::CloseAppOnLastTab:
     case Id::ConfirmCloseAllTerminals:
+        return QStringLiteral("General");
     case Id::HomeFolder:
     case Id::DefaultSaveFolder:
     case Id::OpenPdfExternally:
     case Id::OpenHtmlExternally:
     case Id::OpenImagesExternally:
     case Id::ShowExportSuccessDialog:
-        return QStringLiteral("General");
+    case Id::FileAssociations:
+        return QStringLiteral("Files");
     case Id::HighlightCurrentLine:
     case Id::SmoothScrolling:
     case Id::RenderSingleLineBreaks:
@@ -90,8 +92,6 @@ QString expectedTab(Id id)
     case Id::ParagraphSpacing:
     case Id::ListSpacing:
         return QStringLiteral("Typography");
-    case Id::FileAssociations:
-        return QStringLiteral("File Associations");
     case Id::Count:
         break;
     }
@@ -345,7 +345,7 @@ void recentLimitsAndLayout()
         if (combo->findData(QStringLiteral("en-US")) >= 0)
             language = combo;
     QTabWidget* tabs = dialog.findChild<QTabWidget*>();
-    tabs->setCurrentIndex(1);
+    tabs->setCurrentIndex(2);
     settle();
     CHECK(qAbs(centre(autoSave).y() - centre(delay).y()) <= 1);
     CHECK(centre(delay).x() > centre(autoSave).x());
