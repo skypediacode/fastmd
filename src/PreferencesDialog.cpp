@@ -295,7 +295,7 @@ PreferencesDialog::PreferencesDialog(QWidget* parent)
 }
 
 // Sized on first show, once styled and filled in by MainWindow, and before
-// QDialog centres it: about 15% wider than the layout needs, so rows pairing
+// QDialog centres it: about 8% wider than the layout needs, so rows pairing
 // a control with a right-aligned one breathe, but never larger than the screen.
 void PreferencesDialog::setVisible(bool visible)
 {
@@ -303,7 +303,7 @@ void PreferencesDialog::setVisible(bool visible)
         m_sized = true;
         ensurePolished();
         const QSize natural = sizeHint();
-        QSize size(qRound(natural.width() * 1.15), natural.height());
+        QSize size(qRound(natural.width() * 1.08), natural.height());
         const QWidget* anchor = parentWidget() ? parentWidget() : this;
         if (const QScreen* display = anchor->screen())
             size = size.boundedTo(display->availableGeometry().size());
@@ -649,33 +649,45 @@ void PreferencesDialog::setupGeneralTab(QWidget* tab)
     auto* recentGrid = new QGridLayout();
     recentGrid->setHorizontalSpacing(24);
     recentGrid->setVerticalSpacing(6);
-    recentGrid->addWidget(new QLabel(tr("History limit"), tab), 0, 1, Qt::AlignLeft | Qt::AlignBottom);
-    recentGrid->addWidget(new QLabel(tr("Start Page limit"), tab), 0, 2, Qt::AlignLeft | Qt::AlignBottom);
-    const auto addLimitRow = [&](int row, const QString& label, const QString& kind,
-                                 QSpinBox*& history, QSpinBox*& startPage) {
-        auto* text = new QLabel(label, tab);
-        recentGrid->addWidget(text, row, 0, Qt::AlignLeft | Qt::AlignVCenter);
+    QList<QLabel*> limitLabels;
+    const auto addLimitColumn = [&](int firstCol, const QString& heading, const QString& kind,
+                                    QSpinBox*& history, QSpinBox*& startPage) {
+        auto* title = new QLabel(heading, tab);
+        recentGrid->addWidget(title, 0, firstCol, 1, 2, Qt::AlignLeft | Qt::AlignVCenter);
+        auto* historyText = new QLabel(tr("History limit:"), tab);
+        auto* startText = new QLabel(tr("Start Page limit:"), tab);
+        limitLabels << historyText << startText;
         history = new QSpinBox(tab);
         history->setRange(RecentHistory::MinimumLimit, RecentHistory::MaximumLimit);
         history->setValue(RecentHistory::DefaultLimit);
         history->setFixedWidth(80);
         history->setAccessibleName(tr("%1 history limit").arg(kind));
         history->setToolTip(tr("Most unpinned %1 FastMD remembers. Pinned items are always kept.").arg(kind));
-        text->setBuddy(history);
+        historyText->setBuddy(history);
         startPage = new QSpinBox(tab);
         startPage->setRange(RecentHistory::MinimumLimit, RecentHistory::DefaultLimit);
         startPage->setValue(RecentHistory::DefaultLimit);
         startPage->setFixedWidth(80);
         startPage->setAccessibleName(tr("%1 Start Page limit").arg(kind));
         startPage->setToolTip(tr("Most unpinned %1 the Start Page lists. Pinned items are always shown.").arg(kind));
+        startText->setBuddy(startPage);
         // QSpinBox clamps its value when the maximum drops below it.
         connect(history, &QSpinBox::valueChanged, startPage, &QSpinBox::setMaximum);
-        recentGrid->addWidget(history, row, 1, Qt::AlignLeft | Qt::AlignVCenter);
-        recentGrid->addWidget(startPage, row, 2, Qt::AlignLeft | Qt::AlignVCenter);
+        recentGrid->addWidget(historyText, 1, firstCol, Qt::AlignLeft | Qt::AlignVCenter);
+        recentGrid->addWidget(history, 1, firstCol + 1, Qt::AlignLeft | Qt::AlignVCenter);
+        recentGrid->addWidget(startText, 2, firstCol, Qt::AlignLeft | Qt::AlignVCenter);
+        recentGrid->addWidget(startPage, 2, firstCol + 1, Qt::AlignLeft | Qt::AlignVCenter);
     };
-    addLimitRow(1, tr("Recent Files"), tr("recent files"), m_recentFilesLimitSpin, m_recentFilesStartPageSpin);
-    addLimitRow(2, tr("Recent Folders"), tr("recent folders"), m_recentFoldersLimitSpin, m_recentFoldersStartPageSpin);
-    recentGrid->setColumnStretch(3, 1);
+    addLimitColumn(0, tr("Recent Files"), tr("recent files"), m_recentFilesLimitSpin, m_recentFilesStartPageSpin);
+    addLimitColumn(3, tr("Recent Folders"), tr("recent folders"), m_recentFoldersLimitSpin, m_recentFoldersStartPageSpin);
+    int limitLabelWidth = 0;
+    for (const QLabel* l : std::as_const(limitLabels))
+        limitLabelWidth = qMax(limitLabelWidth, l->sizeHint().width());
+    for (QLabel* l : std::as_const(limitLabels))
+        l->setMinimumWidth(limitLabelWidth);
+    recentGrid->setColumnStretch(2, 1);
+    recentGrid->setColumnStretch(5, 1);
+    recentGrid->setColumnMinimumWidth(2, 24);
     recentGroup->addLayout(recentGrid);
     layout->addLayout(recentGroup);
 

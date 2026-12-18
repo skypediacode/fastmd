@@ -295,9 +295,9 @@ void recentLimitsAndLayout()
     settle();
     const int natural = dialog.sizeHint().width();
     std::printf("  Preferences natural width %d, opened at %d x %d\n", natural, dialog.width(), dialog.height());
-    // 15% wider than the layout needs, unless the screen is narrower.
+    // 8% wider than the layout needs, unless the screen is narrower.
     const int available = dialog.screen()->availableGeometry().width();
-    CHECK(qAbs(dialog.width() - qMin(qRound(natural * 1.15), available)) <= 1);
+    CHECK(qAbs(dialog.width() - qMin(qRound(natural * 1.08), available)) <= 1);
     CHECK(dialog.height() <= dialog.screen()->availableGeometry().height());
 
     const auto spin = [&dialog](const char* name) {
