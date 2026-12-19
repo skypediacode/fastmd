@@ -414,6 +414,10 @@ function convert(tex)
     end
   end
 
+  if name == "alignedat" then
+    -- {n} is the column-pair count, not content.
+    body = body:gsub("^%s*{%s*%d+%s*}", "", 1)
+  end
   local rows = rows_of(body)
   if not rows then return nil end
   local code
@@ -428,7 +432,7 @@ function convert(tex)
     local delim = MATRIX[name] or result.delim
     local al = ""
     if name == "__mat" and result.align and result.align ~= "c" then
-      al = ", align: " .. (result.align == "l" and "left" or "right")
+      al = ", align: #" .. (result.align == "l" and "left" or "right")
     end
     local d = delim == "none" and "#none" or delim
     code = "mat(delim: " .. d .. al .. ", " .. join_rows(rows, ", ", "; ") .. ")"

@@ -7,6 +7,9 @@
 - File > Export As > Typst (.typ) writes a standalone Typst source file (not compiled), with native math, tables, images and page breaks.
 - File > Export As > Other Formats... exports to any format Weavon supports for documents (AsciiDoc, Org Mode, reStructuredText, DocBook, JATS, MediaWiki, Textile, Djot, GitHub Markdown, OPML, Texinfo, ConTeXt, FictionBook, ICML, Jira, flat ODT and the Export As formats). The format comes from the typed file extension (any case, with common aliases) or from the selected file type. Unknown, ambiguous and mismatched extensions ask instead of guessing.
 
+### Fixed
+- Professional PDF export no longer fails with "unknown variable: left" on LaTeX `array` environments with left or right column alignment (for example `\left[\begin{array}{l} ... \end{array}\right.`). `alignedat{n}` no longer prints its column count.
+
 ## [3.8.8] - 2026-12-18
 
 ### Changed

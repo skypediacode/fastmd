@@ -482,6 +482,31 @@ void md2pdfRegressionCases(const QString& dir)
     if (r.exitCode != 0)
         std::printf("  %s\n", qPrintable(r.err));
 
+    // Array column alignment is a code value in math mode (`#left`); the bare
+    // identifier fails with "unknown variable: left".
+    body = typstBody(QStringLiteral(
+        "L $\\left[\\begin{array}{l} x = 0 \\implies y = 2 \\\\ x = 2 \\implies y = -2 \\end{array}\\right.$ end.\n\n"
+        "$$\\left(\\begin{array}{r} 1 \\\\ 22 \\end{array}\\right)$$\n\n"
+        "$$\\left[\\begin{array}{c} 1 \\\\ 22 \\end{array}\\right]$$\n\n"
+        "$$\\begin{array}{lcr} a & b & c \\\\ 1 & 2 & 3 \\end{array}$$\n\n"
+        "$$\\left[\\begin{array}{l} x \\\\ \\left(\\begin{array}{r} 1 \\\\ 22 \\end{array}\\right) \\end{array}\\right.$$\n\n"
+        "$$\\begin{cases} \\left[\\begin{array}{r} 1 \\\\ 2 \\end{array}\\right. \\\\ y \\end{cases}$$\n\n"
+        "$$\\begin{alignedat}{2} a&=b&c&=d \\\\ e&=f&g&=h \\end{alignedat}$$\n\n"
+        "Text align: left and align: right stay, as does `align: left` code.\n"));
+    CHECK(body.contains(QStringLiteral("$display(mat(delim: \"[\", align: #left, x = 0 arrow.r.double.long y = 2; ")));
+    CHECK(body.contains(QStringLiteral("$ mat(delim: \"(\", align: #right, 1; 22) $")));
+    CHECK(body.contains(QStringLiteral("$ mat(delim: \"[\", 1; 22) $")));
+    CHECK(body.contains(QStringLiteral("mat(delim: #none, align: #left, a, b, c; 1, 2, 3)")));
+    CHECK(body.contains(QStringLiteral("mat(delim: \"[\", align: #left, x; mat(delim: \"(\", align: #right, 1; 22))")));
+    CHECK(body.contains(QStringLiteral("cases(mat(delim: \"[\", align: #right, 1; 2), y)")));
+    CHECK(body.contains(QStringLiteral("$ a & = b & c & = d \\ e & = f & g & = h $")));
+    CHECK(body.contains(QStringLiteral("Text align: left and align: right stay, as does `align: left` code.")));
+    CHECK(!QRegularExpression(QStringLiteral(R"(align: (left|right|center)[,)])")).match(body).hasMatch());
+    r = compileTyp(buildTyp(dir, QStringLiteral("array-align"), body));
+    CHECK(r.exitCode == 0);
+    if (r.exitCode != 0)
+        std::printf("  %s\n", qPrintable(r.err));
+
     // Decimal comma.
     body = typstBody(QStringLiteral("Giá $0{,}9(x+1)$ và $$y=1\\,512{,}5$$ và $a,b$."));
     CHECK(body.contains(QStringLiteral("0\",\"9")));
@@ -581,6 +606,29 @@ QString sampleMarkdown(bool images = true)
                 rows += QStringLiteral("| %1 | Dòng số %1 của bảng dài, tiếp tục sang trang sau |\n").arg(i);
             return rows;
         }(), imageLines);
+}
+
+// Opt-in: FASTMD_TYPST_TEST_DOC=<file.md> FASTMD_TYPST_TEST_OUT=<dir> runs a real
+// document through the Professional PDF pipeline and leaves the .typ/.pdf there.
+void realDocumentExport(const QString& markdownPath, const QString& outDir)
+{
+    QDir().mkpath(outDir);
+    TypstExport::Job job;
+    job.markdown = readText(markdownPath);
+    job.documentPath = markdownPath;
+    job.pdfPath = outDir + QStringLiteral("/Real.pdf");
+    job.compilerPath = g_typst;
+    job.templateText = builtInTemplate();
+    job.settings = defaultSettings();
+    job.settings.lang = TypstExport::documentLanguage(job.markdown);
+    QString error;
+    QStringList warnings;
+    const bool ok = TypstExport::run(job, &error, &warnings);
+    CHECK(ok);
+    if (!ok)
+        std::printf("  real document: %s\n", qPrintable(error));
+    CHECK(QFileInfo(outDir + QStringLiteral("/Real.pdf")).size() > 1000);
+    CHECK(QFileInfo(outDir + QStringLiteral("/Real.typ")).isFile());
 }
 
 void fullExport(const QString& scratchPath, const QString& keep)
@@ -771,6 +819,8 @@ int main(int argc, char* argv[])
         QDir().mkpath(dir);
         md2pdfRegressionCases(dir);
         fullExport(scratch.path(), qEnvironmentVariable("FASTMD_TYPST_TEST_KEEP"));
+        if (qEnvironmentVariableIsSet("FASTMD_TYPST_TEST_DOC") && qEnvironmentVariableIsSet("FASTMD_TYPST_TEST_OUT"))
+            realDocumentExport(qEnvironmentVariable("FASTMD_TYPST_TEST_DOC"), qEnvironmentVariable("FASTMD_TYPST_TEST_OUT"));
     }
 
     std::printf("%d checks, %d failures, %d skipped\n", checks, failures, skipped);
