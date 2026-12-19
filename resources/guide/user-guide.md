@@ -437,7 +437,8 @@ cannot be recovered.
 | PDF | `Ctrl+Shift+P` |
 | DOCX | `Ctrl+Shift+D` |
 | HTML (single self-contained file) | File ▸ Export HTML… |
-| EPUB, Plain Text, RTF, ODT, LaTeX | File ▸ Export As |
+| EPUB, Plain Text, RTF, ODT, LaTeX, Typst | File ▸ Export As |
+| AsciiDoc, Org Mode, reStructuredText, DocBook and more | File ▸ Export As ▸ Other Formats… |
 | Mind map (HTML / PDF / DOCX / SVG) | Right-click the mind map |
 
 `Ctrl+Alt+P` opens the document in your browser; `Ctrl+P` prints it.
@@ -467,6 +468,25 @@ in the Command Palette (`F1`).
   document; it does not modify the original. **Export As** is for the less
   common output formats, while the direct PDF, DOCX and HTML commands are the
   quickest route to those formats.
+- **Export As ▸ Typst (.typ)** writes a standalone Typst source file. FastMD does
+  not compile it; run the Typst compiler yourself to get a PDF.
+- **Export As ▸ Other Formats…** opens a Save As dialog. Leave **All Files
+  (\*.\*)** selected and type a file name with the extension you want (the
+  extension is case-insensitive), or pick a format from the list; a name without
+  an extension then gets that format's extension. Supported formats and
+  extensions: Word `.docx`; EPUB `.epub`; Plain Text `.txt`, `.text`; Rich Text
+  `.rtf`; OpenDocument `.odt`, flat `.fodt`; LaTeX `.tex`, `.latex`; Typst
+  `.typ`, `.typst`; AsciiDoc `.adoc`, `.asciidoc`, `.asc`; reStructuredText
+  `.rst`; Org Mode `.org`; MediaWiki `.mediawiki`, `.wiki`; Textile `.textile`;
+  Djot `.dj`, `.djot`; GitHub Markdown `.md`, `.markdown`; DocBook `.dbk`,
+  `.docbook`; JATS `.jats`; both DocBook and JATS use `.xml`; OPML `.opml`;
+  Texinfo `.texi`, `.texinfo`, `.txi`; ConTeXt `.ctx`, `.context`; FictionBook
+  `.fb2`; InDesign `.icml`; Jira `.jira`.
+  FastMD never guesses: an unknown extension, or one shared by several formats
+  such as `.xml`, asks you to choose a format; a name whose extension disagrees
+  with the selected format asks which of the two you meant. `.html` and `.pdf`
+  names point you to **Export HTML** and **Export PDF**. Math, tables and images
+  convert only as far as the target format supports them.
 - **Page Setup** affects printed pages and PDF export, not the editor or live
   preview. **Reopen Closed Tab** can restore an unsaved scratch document too.
 

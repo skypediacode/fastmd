@@ -127,6 +127,8 @@ const QHash<QString, QStringList>& titleAliases()
         { QStringLiteral("rich text (.rtf)"),  { QStringLiteral("rtf"), QStringLiteral("export") } },
         { QStringLiteral("opendocument (.odt)"), { QStringLiteral("odt"), QStringLiteral("libreoffice"), QStringLiteral("export") } },
         { QStringLiteral("latex (.tex)"),      { QStringLiteral("latex"), QStringLiteral("tex"), QStringLiteral("export") } },
+        { QStringLiteral("typst (.typ)"),      { QStringLiteral("typst"), QStringLiteral("typ"), QStringLiteral("export") } },
+        { QStringLiteral("other formats"),     { QStringLiteral("export"), QStringLiteral("asciidoc"), QStringLiteral("org"), QStringLiteral("rst"), QStringLiteral("docbook"), QStringLiteral("mediawiki") } },
         { QStringLiteral("print"),             { QStringLiteral("printer"), QStringLiteral("hardcopy") } },
         { QStringLiteral("page setup"),        { QStringLiteral("margins"), QStringLiteral("paper"), QStringLiteral("layout") } },
         { QStringLiteral("preferences"),       { QStringLiteral("settings"), QStringLiteral("options"), QStringLiteral("configuration") } },

@@ -1438,6 +1438,8 @@ void MainWindow::createMenus()
     mkAct(exportAsMenu, tr("&Rich Text (.rtf)…"),   {}, this, &MainWindow::doExportRtf);
     mkAct(exportAsMenu, tr("&OpenDocument (.odt)…"),{}, this, &MainWindow::doExportOdt);
     mkAct(exportAsMenu, tr("&LaTeX (.tex)…"),       {}, this, &MainWindow::doExportLatex);
+    mkAct(exportAsMenu, tr("&Typst (.typ)…"),       {}, this, &MainWindow::doExportTypst);
+    mkAct(exportAsMenu, tr("Other &Formats…"),      {}, this, &MainWindow::doExportOtherFormats);
 
     file->addSeparator();
     mkAct(file, tr("Page Set&up…"), {}, this, &MainWindow::editPdfPageSetup);

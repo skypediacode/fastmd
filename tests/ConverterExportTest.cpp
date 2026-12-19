@@ -11,6 +11,7 @@
 #include "BundledToolVersions.h"
 #include "AppShutdown.h"
 #include "ExportManager.h"
+#include "ExportFormats.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -44,17 +45,12 @@ QList<Format> formats()
 {
     return {
         { "DOCX", ".docx", "", {} },
-        { "EPUB", ".epub", "", { QStringLiteral("--epub-title-page=false") } },
+        { "EPUB", ".epub", "", ExportFormats::byId(QStringLiteral("epub"))->args },
         { "ODT", ".odt", "", {} },
-        { "RTF", ".rtf", "", { QStringLiteral("--standalone") } },
-        { "LaTeX", ".tex", "", { QStringLiteral("--standalone"),
-              QStringLiteral("-V"), QStringLiteral("mainfont=Segoe UI"),
-              QStringLiteral("-V"), QStringLiteral("monofont=Consolas"),
-              QStringLiteral("-V"), QStringLiteral("colorlinks=true"),
-              QStringLiteral("-V"), QStringLiteral("linkcolor=FastMDLink"),
-              QStringLiteral("-V"), QStringLiteral("urlcolor=FastMDLink"),
-              QStringLiteral("-V"), QStringLiteral("toccolor=FastMDLink") } },
+        { "RTF", ".rtf", "", ExportFormats::byId(QStringLiteral("rtf"))->args },
+        { "LaTeX", ".tex", "", ExportFormats::byId(QStringLiteral("latex"))->args },
         { "TXT", ".txt", "plain", {} },
+        { "Typst", ".typ", "typst", ExportFormats::byId(QStringLiteral("typst"))->args },
     };
 }
 
@@ -185,6 +181,15 @@ private slots:
     void largeDocument();
     void timedDocument();
     void cancelledRtfPreservesDestination();
+    void typstExport();
+    void registryMatchesBundledConverter();
+    void registryFormatsWriteTheirOwnFormat();
+    void extensionResolution_data();
+    void extensionResolution();
+    void formatSelectionResolution_data();
+    void formatSelectionResolution();
+    void conflictResolution();
+    void failedConversionKeepsDestination();
 
 private:
     bool exportTo(const QString& label, const QString& markdown, const QString& docPath,
@@ -419,10 +424,236 @@ void ConverterExportTest::allFormatsThroughPipeline()
         QVERIFY(txt.contains(QStringLiteral("MARKER_FOOTNOTE")));
     }
 
+    // Typst: standalone source, native math/table/image, page break.
+    {
+        const QString typ = QString::fromUtf8(readFile(m_outDir + QStringLiteral("/Kết quả Typst.typ")));
+        checkOrder(QStringLiteral("Typst"), QString(typ).replace(QStringLiteral("\\_"), QStringLiteral("_")));
+        QVERIFY(typ.contains(QStringLiteral("#show: doc =>")) || typ.contains(QStringLiteral("#let conf(")));
+        QVERIFY(typ.contains(QStringLiteral("= Tiêu đề chính")));
+        QVERIFY(typ.contains(QStringLiteral("Xin chào thế giới")));
+        QVERIFY(typ.contains(QStringLiteral("$a^2 + b^2 = c^2$")));
+        QVERIFY(typ.contains(QStringLiteral("integral_0^1")) || typ.contains(QStringLiteral("int_0^1")));
+        QVERIFY(typ.contains(QStringLiteral("#table(")));
+        QVERIFY(typ.contains(QStringLiteral("#pagebreak()")));
+        QVERIFY(typ.contains(QStringLiteral("image(\"red.png\"")));
+        QVERIFY(typ.contains(QStringLiteral("#footnote[")));
+    }
+
     // Temporary inputs are cleaned up.
     const QStringList leftovers = QDir(m_docDir).entryList({ QStringLiteral(".fastmd_export_*") },
                                                            QDir::Files | QDir::Hidden);
     QVERIFY2(leftovers.isEmpty(), qPrintable(leftovers.join(QLatin1Char(','))));
+}
+
+void ConverterExportTest::typstExport()
+{
+    const QString out = m_outDir + QStringLiteral("/dedicated.typ");
+    QVERIFY(exportTo(QStringLiteral("Typst"), fixtureMarkdown(), m_docPath, out));
+    const QByteArray raw = readFile(out);
+    QVERIFY(raw.size() > 0);
+    // Source text, not a compiled document.
+    QVERIFY(!raw.startsWith("%PDF"));
+    QVERIFY(!raw.startsWith("PK"));
+    assertNoPrivatePaths(QStringLiteral("Typst"), out);
+}
+
+void ConverterExportTest::registryMatchesBundledConverter()
+{
+    QProcess p;
+    p.start(ExportManager::converterExecutablePath(),
+            { QStringLiteral("--compat=pandoc"), QStringLiteral("--list-output-formats") });
+    QVERIFY(p.waitForFinished(10000));
+    const QStringList writers = QString::fromUtf8(p.readAllStandardOutput()).split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+    QSet<QString> ids;
+    for (const ExportFormats::Format& f : ExportFormats::all()) {
+        QVERIFY2(!ids.contains(f.id), qPrintable(f.id));
+        ids.insert(f.id);
+        QVERIFY2(writers.contains(f.writer), qPrintable(f.id + QStringLiteral(": unknown writer ") + f.writer));
+        QVERIFY(!f.extensions.isEmpty());
+        for (const QString& ext : f.extensions)
+            QCOMPARE(ext, ext.toLower());
+    }
+    // PDF and HTML keep their dedicated commands.
+    QVERIFY(!ExportFormats::byId(QStringLiteral("pdf")));
+    QVERIFY(!ExportFormats::byId(QStringLiteral("html")));
+}
+
+// Every registry format must write its own format: check the content, not
+// the extension.
+void ConverterExportTest::registryFormatsWriteTheirOwnFormat()
+{
+    const QString markdown = QStringLiteral(
+        "# Tiêu đề MARKERH\n\nBody text MARKER_BODY with $x^2$.\n\n"
+        "| A | B |\n|---|---|\n| 1 | 2 |\n");
+    const QHash<QString, QByteArray> signature = {
+        { QStringLiteral("epub"), "application/epub+zip" },
+        { QStringLiteral("plain"), "MARKER_BODY" },
+        { QStringLiteral("rtf"), "{\\rtf1" },
+        { QStringLiteral("odt"), "application/vnd.oasis.opendocument.text" },
+        { QStringLiteral("latex"), "\\documentclass" },
+        { QStringLiteral("typst"), "= Tiêu đề MARKERH" },
+        { QStringLiteral("docx"), "<w:document" },
+        { QStringLiteral("fodt"), "<office:document " },
+        { QStringLiteral("asciidoc"), "== Tiêu đề MARKERH" },
+        { QStringLiteral("rst"), "==========" },
+        { QStringLiteral("org"), "* Tiêu đề MARKERH" },
+        { QStringLiteral("mediawiki"), "= Tiêu đề MARKERH =" },
+        { QStringLiteral("textile"), "h1(#" },
+        { QStringLiteral("djot"), "# Tiêu đề MARKERH" },
+        { QStringLiteral("gfm"), "# Tiêu đề MARKERH" },
+        { QStringLiteral("docbook"), "http://docbook.org/ns/docbook" },
+        { QStringLiteral("jats"), "JATS" },
+        { QStringLiteral("opml"), "<opml" },
+        { QStringLiteral("texinfo"), "\\input texinfo" },
+        { QStringLiteral("context"), "\\starttext" },
+        { QStringLiteral("fb2"), "<FictionBook" },
+        { QStringLiteral("icml"), "<Document " },
+        { QStringLiteral("jira"), "h1." },
+    };
+    for (const ExportFormats::Format& f : ExportFormats::all()) {
+        QVERIFY2(signature.contains(f.id), qPrintable(f.id + QStringLiteral(": no content signature")));
+        const QString out = m_outDir + QStringLiteral("/registry-") + f.id + QLatin1Char('.') + f.extensions.first();
+        QVERIFY2(ExportManager::exportViaConverter(markdown, out, QString(), f.writer, f.label, f.args),
+                 qPrintable(f.id));
+        QByteArray content = readFile(out);
+        if (content.startsWith("PK")) {
+            const auto zip = readZip(out);
+            content.clear();
+            for (auto it = zip.cbegin(); it != zip.cend(); ++it)
+                if (!it.key().contains(QLatin1Char('/')) || it.key() == QStringLiteral("word/document.xml"))
+                    content += it.value();
+        }
+        QVERIFY2(content.contains(signature.value(f.id)),
+                 qPrintable(f.id + QStringLiteral(": missing ") + QString::fromUtf8(signature.value(f.id))));
+        // Not the Markdown source, and no leftover converter staging.
+        if (f.id != QStringLiteral("gfm"))
+            QVERIFY2(!content.contains("|---|"), qPrintable(f.id));
+    }
+    QVERIFY(QDir(m_outDir).entryList({ QStringLiteral(".fastmd-export-*") },
+                                     QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty());
+}
+
+void ConverterExportTest::extensionResolution_data()
+{
+    using S = ExportFormats::Resolution::Status;
+    QTest::addColumn<QString>("path");
+    QTest::addColumn<int>("status");
+    QTest::addColumn<QString>("formatId");
+    QTest::addColumn<QString>("expectedPath");
+
+    QTest::newRow("typ") << "C:/out/a.typ" << int(S::Ok) << "typst" << "C:/out/a.typ";
+    QTest::newRow("typst alias") << "C:/out/a.typst" << int(S::Ok) << "typst" << "C:/out/a.typst";
+    QTest::newRow("uppercase") << "C:/out/A.TYP" << int(S::Ok) << "typst" << "C:/out/A.TYP";
+    QTest::newRow("mixed case") << "C:/out/A.Org" << int(S::Ok) << "org" << "C:/out/A.Org";
+    QTest::newRow("latex alias") << "C:/out/a.latex" << int(S::Ok) << "latex" << "C:/out/a.latex";
+    QTest::newRow("text alias") << "C:/out/a.TEXT" << int(S::Ok) << "plain" << "C:/out/a.TEXT";
+    QTest::newRow("adoc alias") << "C:/out/a.adoc" << int(S::Ok) << "asciidoc" << "C:/out/a.adoc";
+    QTest::newRow("md") << "C:/out/a.md" << int(S::Ok) << "gfm" << "C:/out/a.md";
+    QTest::newRow("dotted name") << "C:/out/v1.2.org" << int(S::Ok) << "org" << "C:/out/v1.2.org";
+    QTest::newRow("no extension") << "C:/out/a" << int(S::NeedFormat) << "" << "";
+    QTest::newRow("trailing dot") << "C:/out/a." << int(S::NeedFormat) << "" << "";
+    QTest::newRow("unsupported") << "C:/out/a.xyz" << int(S::Unsupported) << "" << "";
+    QTest::newRow("ambiguous xml") << "C:/out/a.xml" << int(S::Ambiguous) << "" << "";
+    QTest::newRow("ambiguous XML upper") << "C:/out/a.XML" << int(S::Ambiguous) << "" << "";
+    QTest::newRow("html is dedicated") << "C:/out/a.html" << int(S::Dedicated) << "" << "";
+    QTest::newRow("pdf is dedicated") << "C:/out/a.PDF" << int(S::Dedicated) << "" << "";
+}
+
+void ConverterExportTest::extensionResolution()
+{
+    QFETCH(QString, path);
+    QFETCH(int, status);
+    QFETCH(QString, formatId);
+    QFETCH(QString, expectedPath);
+    // "All Files": only the extension decides.
+    const auto r = ExportFormats::resolve(path, nullptr);
+    QCOMPARE(int(r.status), status);
+    if (status == int(ExportFormats::Resolution::Status::Ok)) {
+        QVERIFY(r.format);
+        QCOMPARE(r.format->id, formatId);
+        QCOMPARE(r.path, expectedPath);
+    } else {
+        QVERIFY(!r.format);
+        QVERIFY(r.path.isEmpty());
+        QVERIFY(!ExportFormats::describeFailure(r).isEmpty());
+    }
+    if (status == int(ExportFormats::Resolution::Status::Ambiguous))
+        QVERIFY(r.candidates.size() > 1);
+}
+
+void ConverterExportTest::formatSelectionResolution_data()
+{
+    using S = ExportFormats::Resolution::Status;
+    QTest::addColumn<QString>("selectedId");
+    QTest::addColumn<QString>("path");
+    QTest::addColumn<int>("status");
+    QTest::addColumn<QString>("expectedPath");
+
+    QTest::newRow("append default") << "typst" << "C:/out/a" << int(S::Ok) << "C:/out/a.typ";
+    QTest::newRow("append default, dotted") << "org" << "C:/out/Report 1.2" << int(S::Ok) << "C:/out/Report 1.2.org";
+    QTest::newRow("unknown ext appended") << "rst" << "C:/out/a.final" << int(S::Ok) << "C:/out/a.final.rst";
+    QTest::newRow("matching ext") << "typst" << "C:/out/a.typ" << int(S::Ok) << "C:/out/a.typ";
+    QTest::newRow("alias matches") << "typst" << "C:/out/a.TYPST" << int(S::Ok) << "C:/out/a.TYPST";
+    QTest::newRow("shared ext, selected wins") << "jats" << "C:/out/a.xml" << int(S::Ok) << "C:/out/a.xml";
+    QTest::newRow("conflict") << "typst" << "C:/out/a.odt" << int(S::Conflict) << "";
+    QTest::newRow("conflict upper") << "typst" << "C:/out/a.DOCX" << int(S::Conflict) << "";
+    QTest::newRow("conflict ambiguous ext") << "typst" << "C:/out/a.xml" << int(S::Conflict) << "";
+    QTest::newRow("html redirected") << "typst" << "C:/out/a.html" << int(S::Dedicated) << "";
+}
+
+void ConverterExportTest::formatSelectionResolution()
+{
+    QFETCH(QString, selectedId);
+    QFETCH(QString, path);
+    QFETCH(int, status);
+    QFETCH(QString, expectedPath);
+    const ExportFormats::Format* selected = ExportFormats::byId(selectedId);
+    QVERIFY(selected);
+    const auto r = ExportFormats::resolve(path, selected);
+    QCOMPARE(int(r.status), status);
+    if (status == int(ExportFormats::Resolution::Status::Ok)) {
+        QCOMPARE(r.format, selected);
+        QCOMPARE(r.path, expectedPath);
+    } else if (status == int(ExportFormats::Resolution::Status::Conflict)) {
+        QCOMPARE(r.format, selected);
+        QVERIFY(r.path.isEmpty());
+    }
+}
+
+void ConverterExportTest::conflictResolution()
+{
+    const ExportFormats::Format* typst = ExportFormats::byId(QStringLiteral("typst"));
+    const QString path = QStringLiteral("C:/out/report.odt");
+    const auto conflict = ExportFormats::resolve(path, typst);
+    QCOMPARE(conflict.status, ExportFormats::Resolution::Status::Conflict);
+    QVERIFY(conflict.extensionFormat);
+    QCOMPARE(conflict.extensionFormat->id, QStringLiteral("odt"));
+
+    const auto asExtension = ExportFormats::resolveConflictAsExtension(conflict, path);
+    QCOMPARE(asExtension.status, ExportFormats::Resolution::Status::Ok);
+    QCOMPARE(asExtension.format->id, QStringLiteral("odt"));
+    QCOMPARE(asExtension.path, path);
+
+    const auto asSelected = ExportFormats::resolveConflictAsSelected(conflict, path);
+    QCOMPARE(asSelected.status, ExportFormats::Resolution::Status::Ok);
+    QCOMPARE(asSelected.format->id, QStringLiteral("typst"));
+    QCOMPARE(asSelected.path, QStringLiteral("C:/out/report.odt.typ"));
+
+    // An extension shared by several formats has no single "extension format".
+    QVERIFY(!ExportFormats::resolve(QStringLiteral("C:/out/a.xml"), typst).extensionFormat);
+}
+
+// A converter failure reports false and leaves an existing file untouched,
+// never replacing it with partial output.
+void ConverterExportTest::failedConversionKeepsDestination()
+{
+    const QString out = m_outDir + QStringLiteral("/keep.typ");
+    writeText(out, QStringLiteral("ORIGINAL"));
+    QVERIFY(!ExportManager::exportViaConverter(QStringLiteral("# x\n"), out, QString(),
+                                               QStringLiteral("no-such-writer"), QStringLiteral("Bogus"), {}));
+    QCOMPARE(readFile(out), QByteArray("ORIGINAL"));
+    QVERIFY(QDir(m_outDir).entryList({ QStringLiteral(".fastmd-export-*") },
+                                     QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty());
 }
 
 void ConverterExportTest::epubTitleAndPrivacy()

@@ -267,6 +267,7 @@ set(SOURCES
     src/ExportManagerPdf.cpp
     src/PdfExportHost.cpp
     src/ExportManagerConverter.cpp
+    src/ExportFormats.cpp
     src/MarkdownPreviewRenderer.cpp
     src/MathRenderer.cpp
     src/LicensesDialog.cpp

@@ -175,12 +175,18 @@ private slots:
     void doExportRtf();
     void doExportOdt();
     void doExportLatex();
+    void doExportTypst();
+    void doExportOtherFormats();
     // Shared implementation for the "Export As" submenu formats, all of which go
     // through the bundled document converter.
     void doExportViaConverter(const QString& extension, const QString& filter,
                               const QString& dialogTitle, const QString& writerFormat,
                               const QString& formatLabel, const QStringList& extraArgs = {},
                               const QString& successNote = QString());
+    // Queues one converter export of an already-resolved destination.
+    void startConverterExport(const QString& path, const QString& writerFormat,
+                              const QString& formatLabel, const QStringList& extraArgs,
+                              const QString& successNote);
     // Suggested path for an export Save dialog. Uses the current document's
     // folder + base name when saved, otherwise the tab title in the default/last
     // export folder. `extension` includes the leading dot (e.g. ".pdf").

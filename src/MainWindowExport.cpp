@@ -2,6 +2,7 @@
 #include "TabWidget.h"
 #include "MarkdownEditor.h"
 #include "ExportManager.h"
+#include "ExportFormats.h"
 #include "HeaderFooter.h"
 #include "HeaderFooterDialog.h"
 #include "DocumentModel.h"
@@ -533,6 +534,16 @@ void MainWindow::doExportViaConverter(const QString& extension, const QString& f
     QString path = QFileDialog::getSaveFileName(
         this, dialogTitle, exportInitialPath(extension), filter);
     if (path.isEmpty()) return;
+    startConverterExport(path, writerFormat, formatLabel, extraArgs, successNote);
+}
+
+// ---------------------------------------------------------------------------
+void MainWindow::startConverterExport(const QString& path, const QString& writerFormat,
+                                      const QString& formatLabel, const QStringList& extraArgs,
+                                      const QString& successNote)
+{
+    if (!m_activeEditor) return;
+    const QString markdown = m_activeEditor->toPlainText();
     m_lastExportFolder = QFileInfo(path).absolutePath();
 
     TabPage* pg = m_tabs->currentPage();
@@ -550,7 +561,7 @@ void MainWindow::doExportEpub()
     // which readers show as a nearly empty leading page.
     doExportViaConverter(QStringLiteral(".epub"), tr("EPUB (*.epub);;All Files (*)"),
                          tr("Export EPUB"), QString(), QStringLiteral("EPUB"),
-                         {QStringLiteral("--epub-title-page=false")});
+                         ExportFormats::byId(QStringLiteral("epub"))->args);
 }
 
 // ---------------------------------------------------------------------------
@@ -568,7 +579,7 @@ void MainWindow::doExportRtf()
     // output is not a valid, self-contained RTF document.
     doExportViaConverter(QStringLiteral(".rtf"), tr("Rich Text Format (*.rtf);;All Files (*)"),
                          tr("Export Rich Text"), QString(), QStringLiteral("RTF"),
-                         {QStringLiteral("--standalone")});
+                         ExportFormats::byId(QStringLiteral("rtf"))->args);
 }
 
 // ---------------------------------------------------------------------------
@@ -588,17 +599,100 @@ void MainWindow::doExportLatex()
     // \ifPDFTeX branch in the default template ignores it under pdfLaTeX); it is
     // required for Vietnamese and other non-ASCII text to render correctly,
     // since pdfLaTeX + Latin Modern cannot encode those glyphs at all.
+    const ExportFormats::Format& latex = *ExportFormats::byId(QStringLiteral("latex"));
     doExportViaConverter(QStringLiteral(".tex"), tr("LaTeX (*.tex);;All Files (*)"),
-                         tr("Export LaTeX"), QString(), QStringLiteral("LaTeX"),
-                         {QStringLiteral("--standalone"),
-                          QStringLiteral("-V"), QStringLiteral("mainfont=Segoe UI"),
-                          QStringLiteral("-V"), QStringLiteral("monofont=Consolas"),
-                          QStringLiteral("-V"), QStringLiteral("colorlinks=true"),
-                          QStringLiteral("-V"), QStringLiteral("linkcolor=FastMDLink"),
-                          QStringLiteral("-V"), QStringLiteral("urlcolor=FastMDLink"),
-                          QStringLiteral("-V"), QStringLiteral("toccolor=FastMDLink")},
-                         tr("Compile with XeLaTeX or LuaLaTeX (not pdfLaTeX) for the "
-                            "FastMD sans-serif fonts and correct Unicode/Vietnamese text."));
+                         tr("Export LaTeX"), QString(), latex.label, latex.args,
+                         QCoreApplication::translate("ExportFormats", latex.note));
+}
+
+// ---------------------------------------------------------------------------
+void MainWindow::doExportTypst()
+{
+    // A standalone .typ source (page/text setup plus the document). It is never
+    // compiled here, so no Typst runtime is involved.
+    const ExportFormats::Format& typst = *ExportFormats::byId(QStringLiteral("typst"));
+    doExportViaConverter(QStringLiteral(".typ"), tr("Typst (*.typ *.typst);;All Files (*)"),
+                         tr("Export Typst"), typst.writer, typst.label, typst.args,
+                         QCoreApplication::translate("ExportFormats", typst.note));
+}
+
+// ---------------------------------------------------------------------------
+void MainWindow::doExportOtherFormats()
+{
+    if (!m_activeEditor) return;
+    if (m_activeEditor->toPlainText().isEmpty()) return;
+
+    const QList<ExportFormats::Format>& formats = ExportFormats::all();
+    const QString allFiles = tr("All Files (*.*)");
+    QStringList filters{allFiles};
+    for (const ExportFormats::Format& f : formats) {
+        QStringList patterns;
+        for (const QString& ext : f.extensions)
+            patterns << QStringLiteral("*.") + ext;
+        filters << QStringLiteral("%1 (%2)").arg(f.displayName, patterns.join(QLatin1Char(' ')));
+    }
+    const QString filterText = filters.join(QStringLiteral(";;"));
+
+    QString initial = exportInitialPath(QString());
+    QString selectedFilter = allFiles;
+    for (;;) {
+        const QString typed = QFileDialog::getSaveFileName(
+            this, tr("Export Other Formats"), initial, filterText, &selectedFilter);
+        if (typed.isEmpty()) return;
+        initial = typed;
+
+        const int filterIndex = filters.indexOf(selectedFilter);
+        const ExportFormats::Format* selected = filterIndex > 0 ? &formats.at(filterIndex - 1) : nullptr;
+        ExportFormats::Resolution r = ExportFormats::resolve(typed, selected);
+
+        if (r.status == ExportFormats::Resolution::Status::Conflict) {
+            // "report.odt" while Typst is selected: never guess which one was meant.
+            if (!r.extensionFormat) {
+                themedWarning(this, tr("Export Failed"),
+                              tr("The extension \".%1\" does not match %2, and it is ambiguous between "
+                                 "several formats. Choose the format you want, or change the extension.")
+                                  .arg(r.extension, r.format->displayName));
+                continue;
+            }
+            const QString asSelected = typed + QLatin1Char('.') + r.format->extensions.first();
+            const auto answer = themedQuestion(
+                this, tr("Format Mismatch"),
+                tr("The file name ends in \".%1\" (%2), but %3 is selected.")
+                    .arg(r.extension, r.extensionFormat->displayName, r.format->displayName),
+                QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, QMessageBox::Cancel,
+                tr("Yes: export as %1 and keep the name.\nNo: export as %2 and save as \"%3\".")
+                    .arg(r.extensionFormat->displayName, r.format->displayName,
+                         QFileInfo(asSelected).fileName()));
+            if (answer == QMessageBox::Yes)
+                r = ExportFormats::resolveConflictAsExtension(r, typed);
+            else if (answer == QMessageBox::No)
+                r = ExportFormats::resolveConflictAsSelected(r, typed);
+            else
+                return;
+        }
+
+        if (r.status != ExportFormats::Resolution::Status::Ok || !r.format) {
+            themedWarning(this, tr("Export Failed"), ExportFormats::describeFailure(r));
+            continue;
+        }
+
+        // The dialog already confirmed `typed`; a name it changed is a new file.
+        if (r.path != typed && QFileInfo::exists(r.path)) {
+            const auto overwrite = themedQuestion(
+                this, tr("Confirm Overwrite"),
+                tr("%1 already exists.\nDo you want to replace it?").arg(QFileInfo(r.path).fileName()),
+                QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+            if (overwrite != QMessageBox::Yes) {
+                initial = r.path;
+                continue;
+            }
+        }
+
+        const ExportFormats::Format& f = *r.format;
+        startConverterExport(r.path, f.writer, f.label, f.args,
+                             f.note ? QCoreApplication::translate("ExportFormats", f.note) : QString());
+        return;
+    }
 }
 
 // ---------------------------------------------------------------------------

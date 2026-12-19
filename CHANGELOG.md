@@ -1,5 +1,11 @@
 # FastMD Changelog
 
+## [Unreleased]
+
+### Added
+- File > Export As > Typst (.typ) writes a standalone Typst source file (not compiled), with native math, tables, images and page breaks.
+- File > Export As > Other Formats... exports to any format Weavon supports for documents (AsciiDoc, Org Mode, reStructuredText, DocBook, JATS, MediaWiki, Textile, Djot, GitHub Markdown, OPML, Texinfo, ConTeXt, FictionBook, ICML, Jira, flat ODT and the Export As formats). The format comes from the typed file extension (any case, with common aliases) or from the selected file type. Unknown, ambiguous and mismatched extensions ask instead of guessing.
+
 ## [3.8.8] - 2026-12-18
 
 ### Changed

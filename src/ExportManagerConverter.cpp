@@ -617,6 +617,8 @@ bool ExportManager::exportViaConverter(const QString& markdown, const QString& f
         effectiveMarkdown.replace(pageBreakDivRe, QStringLiteral("\n\n```{=latex}\n\\newpage\n```\n\n"));
     else if (formatLabel == QStringLiteral("RTF"))
         effectiveMarkdown.replace(pageBreakDivRe, QStringLiteral("\n\n```{=rtf}\n\\page\n```\n\n"));
+    else if (formatLabel == QStringLiteral("Typst"))
+        effectiveMarkdown.replace(pageBreakDivRe, QStringLiteral("\n\n```{=typst}\n#pagebreak()\n```\n\n"));
 
     // Inject the bundled FastMD styling asset for each format so exported
     // documents share the app's visual identity (sans typography, blue links,
