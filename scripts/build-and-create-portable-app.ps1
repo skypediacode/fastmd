@@ -245,8 +245,9 @@ Copy-Item "$BuildDir\ksyntaxhighlighting" -Destination $DistDir -Recurse
 # exports carry the app's visual identity (see ExportManager::exportViaConverter):
 #   docx/ -> --reference-doc (bordered tables)   odt/ -> --reference-doc
 #   epub/ -> --css   latex/ -> header   rtf/ -> template
-Write-Host "Bundling DOCX/ODT/EPUB/LaTeX/RTF export styling..."
-foreach ($fmtDir in @("docx", "odt", "epub", "latex", "rtf")) {
+#   typst/ -> Professional PDF template and Lua filter (Typst itself is never bundled)
+Write-Host "Bundling DOCX/ODT/EPUB/LaTeX/RTF/Typst export styling..."
+foreach ($fmtDir in @("docx", "odt", "epub", "latex", "rtf", "typst")) {
     Copy-Item "resources\$fmtDir" -Destination $DistDir -Recurse
 }
 

@@ -240,6 +240,38 @@ QString cssContent(const QString& slotTemplate, const HeaderFooterContext& conte
     return values.isEmpty() ? QStringLiteral("\"\"") : values.join(u' ');
 }
 
+QList<Segment> segments(const QString& slotTemplate, const HeaderFooterContext& context)
+{
+    QList<Segment> out;
+    QString literal;
+    const auto flush = [&] {
+        if (!literal.isEmpty()) {
+            out.append(Segment{ Segment::Text, literal });
+            literal.clear();
+        }
+    };
+    for (const Part& part : parse(slotTemplate)) {
+        switch (part.kind) {
+        case Piece::Text:
+            literal += part.text;
+            break;
+        case Piece::Page:
+            flush();
+            out.append(Segment{ Segment::Page, {} });
+            break;
+        case Piece::Pages:
+            flush();
+            out.append(Segment{ Segment::Pages, {} });
+            break;
+        default:
+            literal += contextText(part.kind, context);
+            break;
+        }
+    }
+    flush();
+    return out;
+}
+
 QString marginBoxCss(const HeaderFooterOptions& options, const HeaderFooterContext& context)
 {
     if (!options.isActive())

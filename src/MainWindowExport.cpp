@@ -13,6 +13,9 @@
 #include "ImageViewer.h"
 #include "ExportThreadPool.h"
 #include "RatePrompt.h"
+#include "TypstCompiler.h"
+#include "TypstExport.h"
+#include "TypstSetup.h"
 
 #include <QFileDialog>
 #include <QFileInfo>
@@ -42,6 +45,9 @@
 #include <QStatusBar>
 #include <QFutureWatcher>
 #include <QtConcurrent>
+#include <QApplication>
+#include <QFontDatabase>
+#include <QPointer>
 
 #include <functional>
 
@@ -250,7 +256,8 @@ int estimatedExportDurationMs(const QString& formatLabel)
 }
 
 void MainWindow::runExportTask(const QString& formatLabel, const QString& filePath,
-                               std::function<bool()> task, const QString& successNote)
+                               std::function<bool()> task, const QString& successNote,
+                               std::shared_ptr<ExportTaskMessages> messages)
 {
     // Windows file names are case-insensitive. Use an absolute cleaned key so
     // Save As paths such as .\\report.pdf and report.pdf cannot race each other.
@@ -287,7 +294,7 @@ void MainWindow::runExportTask(const QString& formatLabel, const QString& filePa
 
     auto* watcher = new QFutureWatcher<bool>(this);
     connect(watcher, &QFutureWatcher<bool>::finished, this,
-            [this, watcher, progressTimer, key, formatLabel, filePath, successNote]() {
+            [this, watcher, progressTimer, key, formatLabel, filePath, successNote, messages]() {
         const bool ok = watcher->result();
         progressTimer->stop();
         progressTimer->deleteLater();
@@ -308,7 +315,10 @@ void MainWindow::runExportTask(const QString& formatLabel, const QString& filePa
                 // while the work itself remains entirely non-modal and off-thread.
                 const bool openInternally = formatLabel == QStringLiteral("PDF")
                     || formatLabel == QStringLiteral("HTML");
-                ExportSuccessDialog dlg(filePath, formatLabel, this, successNote,
+                QString note = successNote;
+                if (messages && !messages->note.isEmpty())
+                    note += (note.isEmpty() ? QString() : QStringLiteral("\n\n")) + messages->note;
+                ExportSuccessDialog dlg(filePath, formatLabel, this, note,
                     openInternally ? std::function<void(const QString&)>([this](const QString& path) {
                         openFilePath(path);
                     }) : std::function<void(const QString&)>());
@@ -318,9 +328,13 @@ void MainWindow::runExportTask(const QString& formatLabel, const QString& filePa
             RatePrompt::afterSuccessfulExport(this);
         } else {
             setExportStatus(tr("%1 export failed").arg(formatLabel), 6000);
-            themedWarning(this, tr("Export Failed"),
-                          tr("%1 export failed. The destination may be locked, or a required browser, the bundled document converter, or an image resource may be unavailable. If this keeps happening, repair or reinstall FastMD.")
-                              .arg(formatLabel));
+            if (messages && !messages->error.isEmpty()) {
+                themedWarning(this, tr("Export Failed"), messages->error);
+            } else {
+                themedWarning(this, tr("Export Failed"),
+                              tr("%1 export failed. The destination may be locked, or a required browser, the bundled document converter, or an image resource may be unavailable. If this keeps happening, repair or reinstall FastMD.")
+                                  .arg(formatLabel));
+            }
         }
     });
     // Off the global QThreadPool (shared with large-document preview
@@ -493,6 +507,147 @@ void MainWindow::doExportPdf()
         return ExportManager::exportPdf(markdown, path, docPath, options, dark, nullptr, nullptr,
                                         documentName);
     });
+}
+
+// ---------------------------------------------------------------------------
+void MainWindow::doExportProfessionalPdf()
+{
+    if (!m_activeEditor) return;
+    if (m_activeEditor->toPlainText().isEmpty()) return;
+    const QPointer<MarkdownEditor> editor = m_activeEditor;
+
+    // Found on first use and cached; the export task validates it again.
+    TypstCompiler::Info compiler = TypstCompiler::cached();
+    if (compiler.path.isEmpty() || !QFileInfo(compiler.path).isFile()) {
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        compiler = TypstCompiler::discover();
+        QApplication::restoreOverrideCursor();
+        if (!compiler.isValid())
+            compiler = TypstSetup::run(this);
+        if (!compiler.isValid())
+            return;
+        TypstCompiler::store(compiler);
+        if (!editor || editor != m_activeEditor)
+            return;
+    }
+
+    const QString templatePath = TypstExport::templatePath();
+    QFile templateFile(templatePath);
+    if (!templateFile.open(QIODevice::ReadOnly)) {
+        themedWarning(this, tr("Export Failed"),
+                      tr("The Typst template could not be read:\n%1\n\nRestore it in Preferences > Files, "
+                         "or repair FastMD.").arg(QDir::toNativeSeparators(templatePath)));
+        return;
+    }
+    const QString templateText = QString::fromUtf8(templateFile.readAll());
+    templateFile.close();
+
+    // One Save As for the PDF; the .typ (and any assets folder) follow its name,
+    // so the overwrite question below covers all of them at once.
+    QString path = QFileDialog::getSaveFileName(
+        this, tr("Export Professional PDF"), exportInitialPath(QStringLiteral(".pdf")),
+        tr("PDF (*.pdf)"), nullptr, QFileDialog::DontConfirmOverwrite);
+    if (path.isEmpty() || !editor || editor != m_activeEditor) return;
+    if (!path.endsWith(QStringLiteral(".pdf"), Qt::CaseInsensitive))
+        path += QStringLiteral(".pdf");
+    const TypstExport::OutputPaths outputs = TypstExport::outputPaths(path);
+
+    TabPage* pg = m_tabs->currentPage();
+    const QString docPath = pg ? pg->model->filePath() : QString();
+    const auto samePath = [](const QString& a, const QString& b) {
+        return !a.isEmpty() && !b.isEmpty()
+            && QDir::cleanPath(QFileInfo(a).absoluteFilePath()).compare(
+                   QDir::cleanPath(QFileInfo(b).absoluteFilePath()), Qt::CaseInsensitive) == 0;
+    };
+    if (samePath(outputs.typ, docPath) || samePath(outputs.typ, TypstExport::userTemplatePath())
+        || samePath(outputs.typ, TypstExport::builtInTemplatePath())) {
+        themedWarning(this, tr("Export Professional PDF"),
+                      tr("%1 would replace the file it is made from. Choose another name for the PDF.")
+                          .arg(QFileInfo(outputs.typ).fileName()));
+        return;
+    }
+    QStringList existing;
+    for (const QString& candidate : { outputs.pdf, outputs.typ }) {
+        if (QFileInfo::exists(candidate))
+            existing << QFileInfo(candidate).fileName();
+    }
+    if (QFileInfo(outputs.assetsDir).isDir())
+        existing << tr("%1 (replaced only if this export copies images)").arg(outputs.assetsName);
+    if (!existing.isEmpty()
+        && themedQuestion(this, tr("Confirm Replace"), tr("These files already exist:"),
+                          QMessageBox::Yes | QMessageBox::No, QMessageBox::No,
+                          existing.join(QLatin1Char('\n')) + QStringLiteral("\n\n") + tr("Replace them?"))
+               != QMessageBox::Yes)
+        return;
+
+    const QString markdown = m_activeEditor->toPlainText();
+    if (TypstExport::importsPackages(templateText) || TypstExport::importsPackages(markdown)) {
+        if (themedQuestion(this, tr("Download Typst Packages?"),
+                           tr("The template or the document imports Typst packages."),
+                           QMessageBox::Yes | QMessageBox::No, QMessageBox::No,
+                           tr("Typst downloads missing packages from the internet (Typst Universe) "
+                              "while it creates the PDF. Continue?"))
+            != QMessageBox::Yes)
+            return;
+    }
+    m_lastExportFolder = QFileInfo(path).absolutePath();
+
+    TypstExport::Job job;
+    job.markdown = markdown;
+    job.documentPath = docPath;
+    job.pdfPath = outputs.pdf;
+    job.compilerPath = compiler.path;
+    job.templateText = templateText;
+    TypstExport::Settings& settings = job.settings;
+    settings.pageSizeMm = m_pdfExportOptions.pageSize.size(QPageSize::Millimeter);
+    settings.landscape = m_pdfExportOptions.orientation == QPageLayout::Landscape;
+    settings.marginsMm = m_pdfExportOptions.marginsMm;
+    settings.headerFooter = m_pdfExportOptions.headerFooter;
+    settings.context = headerFooterContextFor(pg, markdown, true);
+    settings.title = settings.context.title;
+    const ExportManager::DocumentMetadata meta = ExportManager::parseYamlFrontMatter(markdown);
+    if (!meta.author.trimmed().isEmpty())
+        settings.authors << meta.author.trimmed();
+    for (const QString& keyword : meta.keywords.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        if (!keyword.trimmed().isEmpty())
+            settings.keywords << keyword.trimmed();
+    }
+    settings.lang = TypstExport::documentLanguage(markdown);
+    for (const QString& family : TypstExport::optionalTemplateFonts()) {
+        if (!QFontDatabase::hasFamily(family))
+            settings.missingFonts << family;
+    }
+
+    auto messages = std::make_shared<ExportTaskMessages>();
+    const QString typName = QFileInfo(outputs.typ).fileName();
+    runExportTask(QStringLiteral("PDF"), outputs.pdf, [job, messages, typName]() mutable {
+        QString error;
+        QStringList warnings;
+        bool compilerMissing = false;
+        bool ok = TypstExport::run(job, &error, &warnings, &compilerMissing);
+        if (!ok && compilerMissing) {
+            // The cached compiler vanished or no longer starts: look once more.
+            // QSettings is safe to use from this worker thread.
+            const TypstCompiler::Info found = TypstCompiler::discover();
+            TypstCompiler::store(found);
+            if (found.isValid()) {
+                job.compilerPath = found.path;
+                error.clear();
+                warnings.clear();
+                ok = TypstExport::run(job, &error, &warnings, &compilerMissing);
+            } else {
+                error += QStringLiteral("\n\n") + QObject::tr("FastMD will ask for Typst again on the next export.");
+            }
+        }
+        if (!ok) {
+            messages->error = error.isEmpty() ? QObject::tr("Professional PDF export failed.") : error;
+            return false;
+        }
+        messages->note = QObject::tr("Typst source saved as %1.").arg(typName);
+        if (!warnings.isEmpty())
+            messages->note += QStringLiteral("\n") + warnings.join(QLatin1Char('\n'));
+        return true;
+    }, QString(), messages);
 }
 
 // ---------------------------------------------------------------------------

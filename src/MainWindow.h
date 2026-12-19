@@ -83,6 +83,12 @@ public:
         TabPage* page = nullptr;
         int index = -1;
     };
+    // Filled by an export task for runExportTask(): specific failure text and
+    // an addition to the success note.
+    struct ExportTaskMessages {
+        QString error;
+        QString note;
+    };
     enum class StartupMode { Normal, NewEmptyWindow, TransferTarget };
     explicit MainWindow(QWidget* parent = nullptr, StartupMode mode = StartupMode::Normal,
                         StartupSettings startupSettings = StartupSettings::load(),
@@ -169,6 +175,8 @@ private slots:
     void saveAll();
     void doExportHtml();
     void doExportPdf();
+    // Export PDF > Professional PDF (Typst): Report.pdf plus Report.typ.
+    void doExportProfessionalPdf();
     void doExportDocx();
     void doExportEpub();
     void doExportPlainText();
@@ -197,8 +205,11 @@ private slots:
     // Runs a snapshot-based export off the UI thread. The destination key keeps
     // two commands from racing over the same output while independent exports
     // remain safe (their exporter temp files are unique).
+    // `messages`, when given, is filled by the task: its error replaces the
+    // generic failure text and its note is added to the success note.
     void runExportTask(const QString& formatLabel, const QString& filePath,
-                       std::function<bool()> task, const QString& successNote = {});
+                       std::function<bool()> task, const QString& successNote = {},
+                       std::shared_ptr<ExportTaskMessages> messages = {});
     void editPdfPageSetup();
     void editHeaderFooter();
     void printDocument();
@@ -842,6 +853,8 @@ private:
     QAction*      m_actPreviewBrowser = nullptr;
     QAction*      m_actExportDocx = nullptr;
     QAction*      m_actExportPdf = nullptr;
+    QAction*      m_actExportProfessionalPdf = nullptr;
+    QMenu*        m_menuExportPdf = nullptr;
     QAction*      m_actPrint = nullptr;
 
     // ---- Help actions ----
@@ -929,6 +942,7 @@ private:
     bool                spellCheckEffectivelyOn() const;
     void                fixAllMisspellings();
     void                showPreferences(std::optional<PreferencesTargets::Id> target);
+    void                restoreTypstTemplate(QWidget* parent);
     bool                m_renderSingleLineBreaks = true;
     // Preview (and Browser Preview / HTML export) body font; empty is the
     // built-in one. The Editor font is process-wide in ApplicationTheme and the

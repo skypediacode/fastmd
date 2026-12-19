@@ -434,7 +434,8 @@ cannot be recovered.
 
 | Format | Shortcut |
 | --- | --- |
-| PDF | `Ctrl+Shift+P` |
+| PDF (Standard) | `Ctrl+Shift+P` |
+| PDF (Professional, typeset by Typst) | File ▸ Export PDF ▸ Professional PDF (Typst)… |
 | DOCX | `Ctrl+Shift+D` |
 | HTML (single self-contained file) | File ▸ Export HTML… |
 | EPUB, Plain Text, RTF, ODT, LaTeX, Typst | File ▸ Export As |
@@ -485,8 +486,24 @@ in the Command Palette (`F1`).
   FastMD never guesses: an unknown extension, or one shared by several formats
   such as `.xml`, asks you to choose a format; a name whose extension disagrees
   with the selected format asks which of the two you meant. `.html` and `.pdf`
-  names point you to **Export HTML** and **Export PDF**. Math, tables and images
+  names point you to **Export HTML** and **Export PDF ▸ Standard PDF**. Math, tables and images
   convert only as far as the target format supports them.
+- **Export PDF ▸ Standard PDF…** (`Ctrl+Shift+P`) prints the preview to PDF,
+  exactly as it looks on screen. **Export PDF ▸ Professional PDF (Typst)…**
+  typesets the document with [Typst](https://typst.app) instead: justified
+  text, native math, tables that break across pages, sticky headings. It needs
+  Typst 0.13 or later, which FastMD does not bundle; the first time, FastMD
+  looks for it and, if it is missing, offers **Install** (runs
+  `winget install typst` in a console window), **Copy Command** and **Locate
+  Typst…**. It writes two files from one Save As: `Report.pdf` and
+  `Report.typ`, the Typst source, which compiles on its own. Images outside
+  the PDF's folder, and images embedded in the document, are copied to
+  `Report.assets`; remote images appear as links. The paper size,
+  orientation, margins and header/footer come from **File ▸ Page Setup…**;
+  fonts and spacing come only from the Typst template, which **Preferences ▸
+  Files ▸ Export ▸ Edit Template…** opens for editing (**Restore Template…**
+  puts the original back and keeps your copy as `template.typ.bak`). Mermaid
+  diagrams are exported as code.
 - **Page Setup** affects printed pages and PDF export, not the editor or live
   preview. **Reopen Closed Tab** can restore an unsaved scratch document too.
 
@@ -666,7 +683,7 @@ fastmd "C:\My Notes\read me.md" --output "C:\Exports\read me.pdf" --force
 - No window opens, and an already running FastMD window is not affected or
   brought to the front. The conversion cannot be combined with `--new-window`,
   `--notepad` or `--restart`.
-- The PDF matches **File ▸ Export PDF…**: it uses your saved **File ▸ Page Setup…**
+- The PDF matches **File ▸ Export PDF ▸ Standard PDF…**: it uses your saved **File ▸ Page Setup…**
   options and renders math, Mermaid diagrams, code highlighting and relative
   images. It always uses the light theme, and the document is always exported
   as a document, never as a mind map.

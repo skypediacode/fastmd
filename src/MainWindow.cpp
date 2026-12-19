@@ -1427,7 +1427,12 @@ void MainWindow::createMenus()
     m_actPreviewBrowser = mkAct(file, tr("Preview in Browser"),
                                 CommandShortcutRegistry::defaultShortcut(CommandId::FilePreviewBrowser),
                                 this, &MainWindow::doPreviewBrowser);
-    m_actExportPdf  = mkAct(file, tr("Export &PDF…"),  CommandShortcutRegistry::defaultShortcut(CommandId::FileExportPdf), this, &MainWindow::doExportPdf);
+    m_menuExportPdf = new AlignedMenu(tr("Export &PDF"), this);
+    file->addMenu(m_menuExportPdf);
+    m_actExportPdf  = mkAct(m_menuExportPdf, tr("&Standard PDF…"), CommandShortcutRegistry::defaultShortcut(CommandId::FileExportPdf), this, &MainWindow::doExportPdf);
+    // The toolbar's Export PDF keeps the palette's established "File: Export PDF".
+    m_actExportPdf->setProperty("commandPaletteFromToolbar", true);
+    m_actExportProfessionalPdf = mkAct(m_menuExportPdf, tr("&Professional PDF (Typst)…"), {}, this, &MainWindow::doExportProfessionalPdf);
     m_actExportDocx = mkAct(file, tr("Export &DOCX…"), CommandShortcutRegistry::defaultShortcut(CommandId::FileExportDocx), this, &MainWindow::doExportDocx);
     m_actExportHtml = mkAct(file, tr("Export &HTML…"), CommandShortcutRegistry::defaultShortcut(CommandId::FileExportHtml), this, &MainWindow::doExportHtml);
 
@@ -1439,6 +1444,7 @@ void MainWindow::createMenus()
     mkAct(exportAsMenu, tr("&OpenDocument (.odt)…"),{}, this, &MainWindow::doExportOdt);
     mkAct(exportAsMenu, tr("&LaTeX (.tex)…"),       {}, this, &MainWindow::doExportLatex);
     mkAct(exportAsMenu, tr("&Typst (.typ)…"),       {}, this, &MainWindow::doExportTypst);
+    exportAsMenu->addSeparator();
     mkAct(exportAsMenu, tr("Other &Formats…"),      {}, this, &MainWindow::doExportOtherFormats);
 
     file->addSeparator();
@@ -2144,7 +2150,8 @@ void MainWindow::createMenus()
     addTheme(tr("System"), QStringLiteral("system"));
 
     m_documentActions = {actSave, actSaveAs, m_actPrint, m_actPreviewBrowser, m_actExportHtml,
-                         m_actExportPdf, m_actExportDocx, m_actWordWrap, m_actGoToPreview,
+                         m_actExportPdf, m_actExportProfessionalPdf, m_menuExportPdf->menuAction(),
+                         m_actExportDocx, m_actWordWrap, m_actGoToPreview,
                          m_actTogglePreview, m_actMindMap, m_actReadingMode, m_actSwitchEditorMode,
                          m_actDocumentSummary, actZoomIn, actZoomOut, actResetZoom};
     auto collectDocumentActions = [&](auto&& collect, QMenu* menu) -> void {

@@ -557,6 +557,45 @@ void run()
                               "file.open-folder-in-terminal" })
         CHECK(commandCount(registry, QString::fromLatin1(gone)) == 0);
 
+    // File > Export PDF: Standard keeps its shortcut and "File: Export PDF";
+    // Professional PDF (Typst) is new and searchable. Export As separates
+    // Other Formats from the named formats.
+    if (QMenu* file = topLevelMenu(bar, QStringLiteral("File"))) {
+        QAction* exportPdf = findIn(file, QStringLiteral("Export PDF"));
+        CHECK(exportPdf && exportPdf->menu());
+        if (exportPdf && exportPdf->menu()) {
+            CHECK(outline(exportPdf->menu())
+                  == QStringList({ QStringLiteral("Standard PDF\u2026"),
+                                   QStringLiteral("Professional PDF (Typst)\u2026") }));
+            QAction* standard = findIn(exportPdf->menu(), QStringLiteral("Standard PDF\u2026"));
+            QAction* professional = findIn(exportPdf->menu(), QStringLiteral("Professional PDF (Typst)\u2026"));
+            CHECK(standard && standard->shortcut()
+                  == CommandShortcutRegistry::defaultShortcut(CommandId::FileExportPdf));
+            CHECK(professional && professional->shortcut().isEmpty());
+            CHECK(exportPdf->isEnabled() && professional && professional->isEnabled());
+        }
+        QAction* exportAs = findIn(file, QStringLiteral("Export As"));
+        CHECK(exportAs && exportAs->menu());
+        if (exportAs && exportAs->menu()) {
+            const QStringList formats = outline(exportAs->menu());
+            CHECK(formats.size() >= 3 && formats.last() == QStringLiteral("Other Formats\u2026")
+                  && formats.at(formats.size() - 2) == QStringLiteral("-")
+                  && formats.at(formats.size() - 3) == QStringLiteral("Typst (.typ)\u2026"));
+        }
+    }
+    CHECK(commandCount(registry, QStringLiteral("file.export-pdf")) == 1);
+    CHECK(commandCount(registry, QStringLiteral("export-pdf.professional-pdf-(typst)")) == 1);
+    CHECK(commandCount(registry, QStringLiteral("export-pdf.standard-pdf")) == 0);
+    for (const char* query : { "professional pdf", "typst pdf", "typeset" }) {
+        const auto matches = registry->search(QString::fromLatin1(query));
+        const bool first = !matches.isEmpty()
+            && matches.first().command->id == QStringLiteral("export-pdf.professional-pdf-(typst)");
+        CHECK(first);
+        if (!first)
+            std::printf("  \"%s\" ranks %s first\n", query,
+                        matches.isEmpty() ? "nothing" : qPrintable(matches.first().command->id));
+    }
+
     auto* viewMenu = topLevelMenu(bar, QStringLiteral("View"));
     auto* fileMenu = topLevelMenu(bar, QStringLiteral("File"));
     CHECK(viewMenu && fileMenu);
@@ -598,6 +637,10 @@ void run()
 
 int main(int argc, char* argv[])
 {
+    // Without the offscreen plugin Qt reports "platform plugin not found" in a
+    // message box, which a headless run never dismisses.
+    if (QDir(QStringLiteral(FASTMD_QT_PLATFORMS_DIR)).exists(QStringLiteral("qoffscreen.dll")))
+        qputenv("QT_QPA_PLATFORM_PLUGIN_PATH", QStringLiteral(FASTMD_QT_PLATFORMS_DIR).toLocal8Bit());
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("FastMDTests"));

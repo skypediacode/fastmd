@@ -58,6 +58,15 @@ QString expand(const QString& slotTemplate, const HeaderFooterContext& context, 
 // The value of a margin box's `content` property, e.g. "Page " counter(page).
 QString cssContent(const QString& slotTemplate, const HeaderFooterContext& context);
 
+// The slot as literal runs and page counters, for writers that number pages
+// themselves (Professional PDF via Typst).
+struct Segment {
+    enum Kind { Text, Page, Pages };
+    Kind kind;
+    QString text;
+};
+QList<Segment> segments(const QString& slotTemplate, const HeaderFooterContext& context);
+
 // Margin-box rules to place inside @page{...}. Empty when both bands are off,
 // which keeps the page CSS byte-identical to the output without this feature.
 QString marginBoxCss(const HeaderFooterOptions& options, const HeaderFooterContext& context);

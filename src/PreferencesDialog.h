@@ -102,6 +102,12 @@ public:
     DocumentSpacing::Settings documentSpacing() const;
     void setDocumentSpacing(const DocumentSpacing::Settings& spacing);
 
+    // Professional PDF (Typst). The compiler line reflects the cached
+    // discovery only; nothing runs when the dialog opens.
+    void refreshTypstStatus();
+    // Edit Template closes the dialog as OK; the caller then opens the file.
+    bool editTemplateRequested() const { return m_editTemplateRequested; }
+
 private:
     void setupGeneralTab(QWidget* tab);
     void setupFilesTab(QWidget* tab);
@@ -113,6 +119,8 @@ private:
 
 signals:
     void applicationReset(bool restartNow);
+    // Restore Template: MainWindow confirms, restores and reloads an open tab.
+    void restoreTypstTemplateRequested();
 
 private slots:
     void onResetApplicationSettings();
@@ -131,6 +139,9 @@ private:
     QCheckBox*   m_openHtmlExternallyCheckbox = nullptr;
     QCheckBox*   m_openImagesExternallyCheckbox = nullptr;
     QCheckBox*   m_showExportSuccessDialogCheckbox = nullptr;
+    QLabel*      m_typstStatusLabel = nullptr;
+    QPushButton* m_restoreTemplateButton = nullptr;
+    bool         m_editTemplateRequested = false;
     QSpinBox*    m_recentFilesLimitSpin = nullptr;
     QSpinBox*    m_recentFilesStartPageSpin = nullptr;
     QSpinBox*    m_recentFoldersLimitSpin = nullptr;

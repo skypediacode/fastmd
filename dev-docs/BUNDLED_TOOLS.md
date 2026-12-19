@@ -31,6 +31,15 @@ ships them beside the executable. The reference documents in
 Pandoc's own data files, which is why Help ▸ Licenses keeps a separate
 "Pandoc reference documents" (GPL-2.0-or-later) entry.
 
+### Typst (not bundled)
+
+*Professional PDF (Typst)* uses Weavon's `typst` writer with
+`resources/typst/fastmd-typst.lua` and compiles with a Typst the user
+installed (minimum 0.13.0; `winget install typst` is offered). Typst is never
+bundled, downloaded or pinned. The filter and `resources/typst/fastmd-template.typ`
+are adapted from the md2pdf project's filter and template, with the same logic; packaging
+copies `resources/typst/` next to the executable like the other export styling.
+
 ### URL import
 
 AnyDoc 0.2.5 has no HTML reader. The same wrapper runs a separate offline
@@ -279,6 +288,10 @@ arguments `MainWindow` passes and checks styling, math, images (local and
 remote), footnotes, EPUB titles and the absence of private temp paths. Set
 `FASTMD_EXPORT_PERF_DOCUMENT` to a Markdown file to time and keep its six
 exports, and `FASTMD_EXPORT_OUTPUT_DIR` to keep all outputs for inspection.
+Also build and run `TypstExportTest`: it checks the Typst writer output against
+the md2pdf regression patterns (math environments, decimal commas, table
+columns) and compiles it when Typst is installed; `FASTMD_TYPST_TEST_KEEP`
+keeps sample PDFs.
 
 Known differences from the Pandoc 3.14 output FastMD shipped before, all
 reviewed: ODT bookmark ids lose Pandoc's `id_` prefix for headings that start

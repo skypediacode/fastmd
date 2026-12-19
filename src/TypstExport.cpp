@@ -1,0 +1,677 @@
+#include "TypstExport.h"
+
+#include "AppIdentity.h"
+#include "AppShutdown.h"
+#include "ConverterProcess.h"
+#include "ExportManager.h"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QHash>
+#include <QObject>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QSaveFile>
+#include <QSet>
+#include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QUrl>
+
+namespace {
+
+QString number(double value)
+{
+    return QString::number(value, 'f', 2);
+}
+
+// A Typst array; one element needs a trailing comma, or it is just parentheses.
+QString array(const QStringList& elements)
+{
+    if (elements.size() == 1)
+        return QLatin1Char('(') + elements.first() + QStringLiteral(",)");
+    return QLatin1Char('(') + elements.join(QStringLiteral(", ")) + QLatin1Char(')');
+}
+
+QString stringArray(const QStringList& items)
+{
+    QStringList literals;
+    literals.reserve(items.size());
+    for (const QString& item : items)
+        literals << TypstExport::stringLiteral(item);
+    return array(literals);
+}
+
+bool hasText(const QString (&cells)[HeaderFooterOptions::SlotCount])
+{
+    for (const QString& cell : cells) {
+        if (!cell.trimmed().isEmpty())
+            return true;
+    }
+    return false;
+}
+
+QString band(bool enabled, const QString (&cells)[HeaderFooterOptions::SlotCount],
+             const HeaderFooterContext& context)
+{
+    if (!enabled || !hasText(cells))
+        return QStringLiteral("none");
+    return QStringLiteral("(left: %1, center: %2, right: %3)")
+        .arg(TypstExport::slotParts(cells[HeaderFooterOptions::Left], context),
+             TypstExport::slotParts(cells[HeaderFooterOptions::Center], context),
+             TypstExport::slotParts(cells[HeaderFooterOptions::Right], context));
+}
+
+QString unescapeString(QStringView literal)
+{
+    QString out;
+    out.reserve(literal.size());
+    for (qsizetype i = 0; i < literal.size(); ++i) {
+        const QChar ch = literal.at(i);
+        if (ch != u'\\' || i + 1 >= literal.size()) {
+            out += ch;
+            continue;
+        }
+        const QChar next = literal.at(++i);
+        if (next == u'n') {
+            out += u'\n';
+        } else if (next == u't') {
+            out += u'\t';
+        } else if (next == u'r') {
+            out += u'\r';
+        } else if (next == u'u' && i + 1 < literal.size() && literal.at(i + 1) == u'{') {
+            const qsizetype close = literal.indexOf(u'}', i + 2);
+            bool ok = false;
+            const uint code = close > 0 ? literal.mid(i + 2, close - i - 2).toUInt(&ok, 16) : 0;
+            if (ok) {
+                const char32_t c = code;
+                out += QString::fromUcs4(&c, 1);
+                i = close;
+            } else {
+                out += next;
+            }
+        } else {
+            out += next;
+        }
+    }
+    return out;
+}
+
+// End (one past the closing parenthesis) of the call whose "(" is at `open`.
+qsizetype callEnd(const QString& text, qsizetype open)
+{
+    int depth = 0;
+    bool inString = false;
+    for (qsizetype i = open; i < text.size(); ++i) {
+        const QChar c = text.at(i);
+        if (inString) {
+            if (c == u'\\')
+                ++i;
+            else if (c == u'"')
+                inString = false;
+            continue;
+        }
+        if (c == u'"') {
+            inString = true;
+        } else if (c == u'(' || c == u'[' || c == u'{') {
+            ++depth;
+        } else if (c == u')' || c == u']' || c == u'}') {
+            if (--depth == 0)
+                return i + 1;
+        }
+    }
+    return -1;
+}
+
+bool isRemote(const QString& source)
+{
+    if (source.startsWith(QStringLiteral("//")))
+        return true;
+    const QUrl url(source);
+    return url.scheme().size() > 1 && url.scheme() != QStringLiteral("file");
+}
+
+// The local file an image source names, or empty.
+QString resolveLocal(const QString& source, const QString& documentDir)
+{
+    const auto existing = [&documentDir](const QString& path) -> QString {
+        if (path.isEmpty())
+            return {};
+        const QFileInfo info(QDir::isAbsolutePath(path) || documentDir.isEmpty()
+                                 ? path : QDir(documentDir).filePath(path));
+        if (!info.isAbsolute() || !info.isFile())
+            return {};
+        return QDir::cleanPath(info.absoluteFilePath());
+    };
+    if (source.startsWith(QStringLiteral("file:"), Qt::CaseInsensitive))
+        return existing(QUrl(source).toLocalFile());
+    QString path = source;
+    const qsizetype query = path.indexOf(u'?');
+    if (query > 0)
+        path.truncate(query);
+    QString found = existing(path);
+    if (found.isEmpty() && path.contains(u'%'))
+        found = existing(QUrl::fromPercentEncoding(path.toUtf8()));
+    return found;
+}
+
+QString placeholder(const QString& label)
+{
+    return QStringLiteral("text(fill: luma(40%), %1)").arg(TypstExport::stringLiteral(label));
+}
+
+QString uniqueAssetName(const QString& source, QSet<QString>& taken)
+{
+    const QFileInfo info(source);
+    QString name = info.fileName();
+    for (int n = 2; taken.contains(name.toCaseFolded()); ++n) {
+        name = info.completeBaseName() + QLatin1Char('-') + QString::number(n)
+             + (info.suffix().isEmpty() ? QString() : QLatin1Char('.') + info.suffix());
+    }
+    taken.insert(name.toCaseFolded());
+    return name;
+}
+
+bool movePath(const QString& from, const QString& to)
+{
+    return QFileInfo(from).isDir() ? QDir().rename(from, to) : QFile::rename(from, to);
+}
+
+} // namespace
+
+namespace TypstExport {
+
+QString stringLiteral(const QString& text)
+{
+    QString out;
+    out.reserve(text.size() + 2);
+    out += u'"';
+    for (const QChar ch : text) {
+        const char16_t c = ch.unicode();
+        if (c == u'\\')
+            out += QStringLiteral("\\\\");
+        else if (c == u'"')
+            out += QStringLiteral("\\\"");
+        else if (c == u'\n')
+            out += QStringLiteral("\\n");
+        else if (c == u'\r')
+            out += QStringLiteral("\\r");
+        else if (c == u'\t')
+            out += QStringLiteral("\\t");
+        else if (c < 0x20 || c == 0x7F)
+            out += QStringLiteral("\\u{%1}").arg(int(c), 0, 16);
+        else
+            out += ch;
+    }
+    out += u'"';
+    return out;
+}
+
+QString slotParts(const QString& slotTemplate, const HeaderFooterContext& context)
+{
+    QStringList parts;
+    for (const HeaderFooter::Segment& segment : HeaderFooter::segments(slotTemplate, context)) {
+        switch (segment.kind) {
+        case HeaderFooter::Segment::Text:
+            parts << stringLiteral(segment.text);
+            break;
+        case HeaderFooter::Segment::Page:
+            parts << QStringLiteral("(counter: \"page\")");
+            break;
+        case HeaderFooter::Segment::Pages:
+            parts << QStringLiteral("(counter: \"pages\")");
+            break;
+        }
+    }
+    return array(parts);
+}
+
+QString settingsBlock(const Settings& s)
+{
+    static const QRegularExpression langRe(QStringLiteral("^[a-z]{2,3}$"));
+    const QString lang = langRe.match(s.lang).hasMatch() ? s.lang : QStringLiteral("en");
+    const QMarginsF& m = s.marginsMm;
+    QString out;
+    out += QStringLiteral("// Written by FastMD from Page Setup, Header & Footer and the document.\n");
+    out += QStringLiteral("#let fastmd-settings = (\n");
+    out += QStringLiteral("  interface: %1,\n").arg(TemplateInterface);
+    out += QStringLiteral("  page: (\n");
+    out += QStringLiteral("    width: %1mm,\n").arg(number(s.pageSizeMm.width()));
+    out += QStringLiteral("    height: %1mm,\n").arg(number(s.pageSizeMm.height()));
+    out += QStringLiteral("    landscape: %1,\n").arg(s.landscape ? QStringLiteral("true") : QStringLiteral("false"));
+    out += QStringLiteral("    margin: (left: %1mm, top: %2mm, right: %3mm, bottom: %4mm),\n")
+               .arg(number(m.left()), number(m.top()), number(m.right()), number(m.bottom()));
+    out += QStringLiteral("  ),\n");
+    out += QStringLiteral("  header: %1,\n").arg(band(s.headerFooter.headerEnabled, s.headerFooter.header, s.context));
+    out += QStringLiteral("  footer: %1,\n").arg(band(s.headerFooter.footerEnabled, s.headerFooter.footer, s.context));
+    out += QStringLiteral("  document: (\n");
+    out += QStringLiteral("    title: %1,\n").arg(s.title.trimmed().isEmpty() ? QStringLiteral("none")
+                                                                              : stringLiteral(s.title.trimmed()));
+    out += QStringLiteral("    author: %1,\n").arg(stringArray(s.authors));
+    out += QStringLiteral("    keywords: %1,\n").arg(stringArray(s.keywords));
+    out += QStringLiteral("    lang: %1,\n").arg(stringLiteral(lang));
+    out += QStringLiteral("  ),\n");
+    out += QStringLiteral("  missing-fonts: %1,\n").arg(stringArray(s.missingFonts));
+    out += QStringLiteral(")\n");
+    return out;
+}
+
+QString documentLanguage(const QString& markdown)
+{
+    const ExportManager::FrontMatter frontMatter = ExportManager::findYamlFrontMatter(markdown);
+    if (frontMatter.block.contains(QStringLiteral("lang"))) {
+        static const QRegularExpression langRe(
+            QStringLiteral(R"(^lang\s*:\s*["']?([A-Za-z]{2,3})\b)"),
+            QRegularExpression::MultilineOption);
+        const QRegularExpressionMatch match = langRe.match(frontMatter.block);
+        if (match.hasMatch())
+            return match.captured(1).toLower();
+    }
+    // Letters only Vietnamese uses: ă đ ơ ư and the stacked-diacritic block.
+    int vietnamese = 0;
+    const QStringView body = QStringView(markdown).mid(frontMatter.bodyOffset);
+    for (const QChar ch : body) {
+        const char16_t c = ch.toLower().unicode();
+        if ((c >= 0x1EA0 && c <= 0x1EF9) || c == 0x0103 || c == 0x0111 || c == 0x01A1 || c == 0x01B0) {
+            if (++vietnamese >= 3)
+                return QStringLiteral("vi");
+        }
+    }
+    return QStringLiteral("en");
+}
+
+QStringList optionalTemplateFonts()
+{
+    return { QStringLiteral("STIX Two Text"), QStringLiteral("Times New Roman"),
+             QStringLiteral("Source Sans 3"), QStringLiteral("Segoe UI"), QStringLiteral("Arial"),
+             QStringLiteral("Consolas"), QStringLiteral("Courier New"), QStringLiteral("STIX Two Math") };
+}
+
+OutputPaths outputPaths(const QString& pdfPath)
+{
+    const QFileInfo info(pdfPath);
+    const QString dir = info.absolutePath();
+    const QString base = info.completeBaseName();
+    OutputPaths paths;
+    paths.pdf = QDir::cleanPath(info.absoluteFilePath());
+    paths.typ = dir + QLatin1Char('/') + base + QStringLiteral(".typ");
+    paths.assetsName = base + QStringLiteral(".assets");
+    paths.assetsDir = dir + QLatin1Char('/') + paths.assetsName;
+    return paths;
+}
+
+ImageRewrite rewriteImages(const QString& body, const QString& documentDir,
+                           const QString& outputDir, const QString& assetsName)
+{
+    ImageRewrite result;
+    if (!body.contains(QStringLiteral("image("))) {
+        result.publishBody = body;
+        result.compileBody = body;
+        return result;
+    }
+    static const QRegularExpression imageRe(
+        QStringLiteral(R"re((?<=[#(])image\(\s*"((?:[^"\\]|\\.)*)")re"));
+    const QDir output(outputDir);
+    QHash<QString, QString> assetBySource;
+    QSet<QString> taken;
+    qsizetype last = 0;
+    QRegularExpressionMatchIterator it = imageRe.globalMatch(body);
+    while (it.hasNext()) {
+        const QRegularExpressionMatch match = it.next();
+        const qsizetype callStart = match.capturedStart();      // "image("
+        const qsizetype quoteStart = match.capturedStart(1) - 1; // the path's opening quote
+        const qsizetype quoteEnd = match.capturedEnd();          // past its closing quote
+        if (callStart < last)
+            continue;
+        const QString source = unescapeString(match.capturedView(1));
+        const auto append = [&result](const QString& text) {
+            result.publishBody += text;
+            result.compileBody += text;
+        };
+
+        if (source.startsWith(QStringLiteral("data:"), Qt::CaseInsensitive)) {
+            static const QRegularExpression dataRe(
+                QStringLiteral(R"(^data:image/([A-Za-z0-9.+-]+);base64,)"),
+                QRegularExpression::CaseInsensitiveOption);
+            const QRegularExpressionMatch data = dataRe.match(source);
+            const QByteArray bytes = data.hasMatch()
+                ? QByteArray::fromBase64(source.mid(data.capturedEnd()).toLatin1()) : QByteArray();
+            if (!bytes.isEmpty()) {
+                const QString key = QStringLiteral("data:") + QString::number(qHash(bytes), 16)
+                                  + QLatin1Char(':') + QString::number(bytes.size());
+                QString name = assetBySource.value(key);
+                if (name.isEmpty()) {
+                    QString type = data.captured(1).toLower();
+                    if (type == QStringLiteral("jpeg"))
+                        type = QStringLiteral("jpg");
+                    else if (type == QStringLiteral("svg+xml"))
+                        type = QStringLiteral("svg");
+                    name = uniqueAssetName(QStringLiteral("image.") + type, taken);
+                    assetBySource.insert(key, name);
+                    result.generated.append({ name, bytes });
+                }
+                const QString path = assetsName + QLatin1Char('/') + name;
+                append(body.mid(last, quoteStart - last) + stringLiteral(path));
+                last = quoteEnd;
+                continue;
+            }
+        }
+
+        const QString local = isRemote(source) || source.startsWith(QStringLiteral("data:"))
+            ? QString() : resolveLocal(source, documentDir);
+        if (local.isEmpty()) {
+            const qsizetype end = callEnd(body, callStart + 5);
+            if (end < 0) {
+                append(body.mid(last, quoteEnd - last));
+                last = quoteEnd;
+                continue;
+            }
+            QString replacement;
+            if (isRemote(source)) {
+                result.warnings << QObject::tr("Remote image not downloaded: %1").arg(source);
+                replacement = QStringLiteral("link(%1, %2)")
+                    .arg(stringLiteral(source), placeholder(QObject::tr("[Image: %1]").arg(source)));
+            } else if (source.startsWith(QStringLiteral("data:"))) {
+                result.warnings << QObject::tr("An embedded image could not be decoded and was left out.");
+                replacement = placeholder(QObject::tr("[Embedded image]"));
+            } else {
+                result.warnings << QObject::tr("Image not found: %1").arg(source);
+                replacement = placeholder(QObject::tr("[Image not found: %1]").arg(source));
+            }
+            append(body.mid(last, callStart - last) + replacement);
+            last = end;
+            continue;
+        }
+
+        QString publishPath;
+        QString compilePath;
+        const QString relative = output.relativeFilePath(local);
+        if (!QDir::isAbsolutePath(relative) && !relative.startsWith(QStringLiteral("../"))
+            && relative != QStringLiteral("..")) {
+            publishPath = relative;
+            compilePath = QStringLiteral("../") + relative;
+        } else {
+            const QString key = local.toCaseFolded();
+            QString name = assetBySource.value(key);
+            if (name.isEmpty()) {
+                name = uniqueAssetName(local, taken);
+                assetBySource.insert(key, name);
+                result.copies.append({ local, name });
+            }
+            publishPath = assetsName + QLatin1Char('/') + name;
+            compilePath = publishPath;
+        }
+        append(body.mid(last, quoteStart - last));
+        result.publishBody += stringLiteral(publishPath);
+        result.compileBody += stringLiteral(compilePath);
+        last = quoteEnd;
+    }
+    result.publishBody += body.mid(last);
+    result.compileBody += body.mid(last);
+    return result;
+}
+
+QString assemble(const QString& settings, const QString& templateText, const QString& body)
+{
+    QString out;
+    out.reserve(settings.size() + templateText.size() + body.size() + 128);
+    out += settings;
+    out += QLatin1Char('\n');
+    out += templateText;
+    if (!templateText.endsWith(QLatin1Char('\n')))
+        out += QLatin1Char('\n');
+    out += QStringLiteral("\n#show: fastmd-template.with(fastmd-settings)\n\n");
+    out += body;
+    if (!body.endsWith(QLatin1Char('\n')))
+        out += QLatin1Char('\n');
+    return out;
+}
+
+bool importsPackages(const QString& text)
+{
+    if (!text.contains(QLatin1Char('@')))
+        return false;
+    static const QRegularExpression packageRe(QStringLiteral(R"(#import\s+"@(?!local/))"));
+    return packageRe.match(text).hasMatch();
+}
+
+QString builtInTemplatePath()
+{
+    return QCoreApplication::applicationDirPath() + QStringLiteral("/typst/fastmd-template.typ");
+}
+
+QString userTemplatePath()
+{
+    return AppIdentity::writableLocation(QStandardPaths::AppDataLocation)
+        + QStringLiteral("/typst/template.typ");
+}
+
+QString templatePath()
+{
+    const QString user = userTemplatePath();
+    return QFileInfo::exists(user) ? user : builtInTemplatePath();
+}
+
+QString luaFilterPath()
+{
+    const QString path = QCoreApplication::applicationDirPath() + QStringLiteral("/typst/fastmd-typst.lua");
+    return QFileInfo::exists(path) ? path : QString();
+}
+
+bool ensureUserTemplate(const QString& userPath, const QString& builtInPath, QString* error)
+{
+    if (QFileInfo::exists(userPath))
+        return true;
+    if (!QFileInfo::exists(builtInPath)) {
+        if (error)
+            *error = QObject::tr("FastMD's built-in Typst template is missing. Repair or reinstall FastMD.");
+        return false;
+    }
+    if (!QDir().mkpath(QFileInfo(userPath).absolutePath()) || !QFile::copy(builtInPath, userPath)) {
+        if (error)
+            *error = QObject::tr("Could not create %1.").arg(QDir::toNativeSeparators(userPath));
+        return false;
+    }
+    // Installed files are read-only in an MSIX package; the copy must not be.
+    QFile::setPermissions(userPath, QFile::permissions(userPath) | QFileDevice::WriteOwner | QFileDevice::WriteUser);
+    return true;
+}
+
+bool restoreUserTemplate(const QString& userPath, const QString& builtInPath, QString* error)
+{
+    QFile builtIn(builtInPath);
+    if (!builtIn.open(QIODevice::ReadOnly)) {
+        if (error)
+            *error = QObject::tr("FastMD's built-in Typst template is missing. Repair or reinstall FastMD.");
+        return false;
+    }
+    const QByteArray bytes = builtIn.readAll();
+    if (QFileInfo::exists(userPath)) {
+        const QString backup = userPath + QStringLiteral(".bak");
+        QFile::remove(backup);
+        if (!QFile::copy(userPath, backup)) {
+            if (error)
+                *error = QObject::tr("Could not keep a copy of the current template as %1.")
+                             .arg(QDir::toNativeSeparators(backup));
+            return false;
+        }
+    }
+    QSaveFile file(userPath);
+    if (!QDir().mkpath(QFileInfo(userPath).absolutePath()) || !file.open(QIODevice::WriteOnly)
+        || file.write(bytes) != bytes.size() || !file.commit()) {
+        if (error)
+            *error = QObject::tr("Could not write %1.").arg(QDir::toNativeSeparators(userPath));
+        return false;
+    }
+    return true;
+}
+
+bool publish(const QList<QPair<QString, QString>>& moves, const QString& backupDir, QString* error)
+{
+    QList<QPair<QString, QString>> backedUp; // destination -> backup
+    QList<QPair<QString, QString>> placed;   // source -> destination
+    const auto rollback = [&] {
+        for (auto it = placed.crbegin(); it != placed.crend(); ++it)
+            movePath(it->second, it->first);
+        for (auto it = backedUp.crbegin(); it != backedUp.crend(); ++it)
+            movePath(it->second, it->first);
+    };
+    if (!QDir().mkpath(backupDir)) {
+        if (error)
+            *error = QObject::tr("Could not write to the destination folder.");
+        return false;
+    }
+    for (const auto& [source, destination] : moves) {
+        if (QFileInfo::exists(destination)) {
+            const QString backup = QDir(backupDir).filePath(QFileInfo(destination).fileName());
+            if (!movePath(destination, backup)) {
+                rollback();
+                if (error)
+                    *error = QObject::tr("Could not replace %1. Close it in other programs and try again.")
+                                 .arg(QDir::toNativeSeparators(destination));
+                return false;
+            }
+            backedUp.append({ destination, backup });
+        }
+        if (!movePath(source, destination)) {
+            rollback();
+            if (error)
+                *error = QObject::tr("Could not write %1.").arg(QDir::toNativeSeparators(destination));
+            return false;
+        }
+        placed.append({ source, destination });
+    }
+    return true;
+}
+
+bool run(const Job& job, QString* error, QStringList* warnings, bool* compilerMissing,
+         const std::atomic_bool* cancel)
+{
+    if (compilerMissing)
+        *compilerMissing = false;
+    const auto fail = [error](const QString& message) {
+        if (error && !message.isEmpty())
+            *error = message;
+        return false;
+    };
+    const QString luaFilter = luaFilterPath();
+    if (luaFilter.isEmpty())
+        return fail(QObject::tr("FastMD's Typst files are missing (typst\\fastmd-typst.lua). "
+                                "Repair or reinstall FastMD."));
+
+    QString body;
+    QString converterError;
+    QString converterWarnings;
+    if (!ExportManager::markdownToTypstBody(job.markdown, luaFilter, &body, &converterError,
+                                            &converterWarnings, cancel))
+        return fail(converterError);
+    if (warnings) {
+        if (!converterWarnings.isEmpty())
+            *warnings += converterWarnings.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+        static const QRegularExpression mermaidRe(QStringLiteral(R"(^\s*(```|~~~)\s*mermaid\b)"),
+                                                  QRegularExpression::MultilineOption);
+        if (job.markdown.contains(QStringLiteral("mermaid")) && mermaidRe.match(job.markdown).hasMatch())
+            *warnings << QObject::tr("Mermaid diagrams are shown as code.");
+    }
+
+    const OutputPaths paths = outputPaths(job.pdfPath);
+    const QString outputDir = QFileInfo(paths.pdf).absolutePath();
+    const QString documentDir = job.documentPath.isEmpty() ? QString()
+                                                           : QFileInfo(job.documentPath).absolutePath();
+    const ImageRewrite images = rewriteImages(body, documentDir, outputDir, paths.assetsName);
+    if (warnings)
+        *warnings += images.warnings;
+
+    // Staged in the destination folder so publishing is a rename on one volume.
+    // The compile copy sits one level down, hence the "../" image paths.
+    QTemporaryDir staging(outputDir + QStringLiteral("/.fastmd-export-XXXXXX"));
+    if (!staging.isValid())
+        return fail(QObject::tr("Could not write to %1.").arg(QDir::toNativeSeparators(outputDir)));
+    const QString typName = QFileInfo(paths.typ).fileName();
+    const QString pdfName = QFileInfo(paths.pdf).fileName();
+    const QString settings = settingsBlock(job.settings);
+    const auto writeText = [](const QString& path, const QString& text) {
+        QFile file(path);
+        const QByteArray bytes = text.toUtf8();
+        return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+    };
+    const QString publishDir = staging.filePath(QStringLiteral("publish"));
+    if (!QDir().mkpath(publishDir)
+        || !writeText(staging.filePath(typName), assemble(settings, job.templateText, images.compileBody))
+        || !writeText(QDir(publishDir).filePath(typName), assemble(settings, job.templateText, images.publishBody)))
+        return fail(QObject::tr("Could not write to %1.").arg(QDir::toNativeSeparators(outputDir)));
+    if (images.needsAssets()) {
+        const QDir assets(staging.filePath(paths.assetsName));
+        if (!QDir().mkpath(assets.path()))
+            return fail(QObject::tr("Could not write to %1.").arg(QDir::toNativeSeparators(outputDir)));
+        for (const auto& [source, name] : images.copies) {
+            if (!QFile::copy(source, assets.filePath(name)))
+                return fail(QObject::tr("Could not copy the image %1.").arg(QDir::toNativeSeparators(source)));
+        }
+        for (const auto& [name, bytes] : images.generated) {
+            QFile file(assets.filePath(name));
+            if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size())
+                return fail(QObject::tr("Could not write to %1.").arg(QDir::toNativeSeparators(outputDir)));
+        }
+    }
+
+#ifdef Q_OS_WIN
+    ConverterProcess::Job processJob;
+#endif
+    QProcess typst;
+#ifdef Q_OS_WIN
+    if (!processJob.configure(typst))
+        return fail(QObject::tr("Could not start Typst."));
+#endif
+    typst.setWorkingDirectory(staging.path());
+    const QStringList args { QStringLiteral("compile"),
+                             QStringLiteral("--root"), QDir::toNativeSeparators(outputDir),
+                             QStringLiteral("--diagnostic-format"), QStringLiteral("short"),
+                             typName, pdfName };
+    if (AppShutdown::started() || (cancel && cancel->load()))
+        return false;
+    typst.start(job.compilerPath, args);
+    bool ok = ConverterProcess::waitForProcessBounded(typst, 10000, 180000, cancel);
+#ifdef Q_OS_WIN
+    if (!ok)
+        processJob.stop();
+#endif
+    if (typst.error() == QProcess::FailedToStart) {
+        if (compilerMissing)
+            *compilerMissing = true;
+        return fail(QObject::tr("Typst could not be started:\n%1").arg(QDir::toNativeSeparators(job.compilerPath)));
+    }
+    if (ok)
+        ok = typst.exitStatus() == QProcess::NormalExit && typst.exitCode() == 0;
+    QString diagnostics = QString::fromUtf8(typst.readAllStandardError()).trimmed();
+    // Diagnostics name the staged copy; show the name the user will see.
+    const QString stagingName = QFileInfo(staging.path()).fileName();
+    diagnostics.replace(stagingName + QLatin1Char('/'), QString());
+    diagnostics.replace(stagingName + QLatin1Char('\\'), QString());
+    const QString stagedPdf = staging.filePath(pdfName);
+    if (!ok || QFileInfo(stagedPdf).size() <= 0) {
+        qWarning("Professional PDF: Typst failed (exit %d): %s", typst.exitCode(), qPrintable(diagnostics));
+        if (diagnostics.size() > 2000)
+            diagnostics = diagnostics.left(2000) + QStringLiteral("\n…");
+        return fail(diagnostics.isEmpty() ? QObject::tr("Typst could not create the PDF.")
+                                          : QObject::tr("Typst could not create the PDF.\n\n%1").arg(diagnostics));
+    }
+    if (!diagnostics.isEmpty())
+        qWarning("Professional PDF: %s", qPrintable(diagnostics));
+
+    QList<QPair<QString, QString>> moves {
+        { stagedPdf, paths.pdf },
+        { QDir(publishDir).filePath(typName), paths.typ },
+    };
+    if (images.needsAssets())
+        moves.append({ staging.filePath(paths.assetsName), paths.assetsDir });
+    if (AppShutdown::started())
+        return false;
+    QString publishError;
+    if (!publish(moves, staging.filePath(QStringLiteral("backup")), &publishError))
+        return fail(publishError);
+    return true;
+}
+
+}

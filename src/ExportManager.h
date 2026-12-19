@@ -6,6 +6,7 @@
 #include <QSize>
 #include <QVariant>
 
+#include <atomic>
 #include <functional>
 
 #include "DocumentSpacing.h"
@@ -162,6 +163,13 @@ public:
                                    const QStringList& extraArgs = {}, QWidget* parent = nullptr);
     // The bundled converter, or empty when it is missing. Never a PATH lookup.
     static QString converterExecutablePath();
+    // Professional PDF: the document as a Typst body (no preamble), through the
+    // bundled converter with `luaFilter`. Runs in a private temporary folder,
+    // never the document's. `warnings` receives the converter's own messages;
+    // `cancel` stops the converter early.
+    static bool markdownToTypstBody(const QString& markdown, const QString& luaFilter,
+                                    QString* body, QString* error, QString* warnings = nullptr,
+                                    const std::atomic_bool* cancel = nullptr);
     // YAML metadata giving an EPUB the literal `title`, for documents that set
     // none (the document's own metadata still takes precedence).
     static QString epubTitleMetadata(const QString& title);

@@ -9,6 +9,9 @@
 #include "SyntaxDefinitionResolver.h"
 #include "TerminalCloseAllPreferences.h"
 #include "ThemedMessageBox.h"
+#include "TypstCompiler.h"
+#include "TypstExport.h"
+#include "TypstSetup.h"
 
 #include <array>
 #include <functional>
@@ -642,7 +645,9 @@ void PreferencesDialog::onResetApplicationSettings()
                    "- Auto Save settings\n"
                    "- Default editor mode\n"
                    "- File-specific Word Wrap preferences\n"
-                   "- Any other application preferences stored via QSettings"
+                   "- The remembered Typst compiler\n"
+                   "- Any other application preferences stored via QSettings\n\n"
+                   "Your Professional PDF template is kept."
                    ));
     auto* resetBtn = box.addButton(tr("Reset"), QMessageBox::DestructiveRole);
     box.addButton(tr("Cancel"), QMessageBox::RejectRole);
@@ -670,6 +675,18 @@ void PreferencesDialog::onResetApplicationSettings()
         emit applicationReset(restartBox.clickedButton() == restartNowBtn);
         accept(); // Close the preferences dialog
     }
+}
+
+void PreferencesDialog::refreshTypstStatus()
+{
+    if (!m_typstStatusLabel)
+        return;
+    const TypstCompiler::Info compiler = TypstCompiler::cached();
+    m_typstStatusLabel->setText(compiler.isValid()
+        ? tr("Compiler: Typst v%1").arg(compiler.version)
+        : tr("Compiler: Not configured"));
+    m_typstStatusLabel->setToolTip(compiler.isValid() ? QDir::toNativeSeparators(compiler.path) : QString());
+    m_restoreTemplateButton->setEnabled(QFileInfo::exists(TypstExport::userTemplatePath()));
 }
 
 void PreferencesDialog::setupFilesTab(QWidget* tab)
@@ -750,6 +767,59 @@ void PreferencesDialog::setupFilesTab(QWidget* tab)
     m_showExportSuccessDialogCheckbox->setToolTip(
         tr("Lets you open the exported file or its folder when an export finishes."));
     exportGroup->addWidget(m_showExportSuccessDialogCheckbox);
+
+    exportGroup->addSpacing(6);
+    exportGroup->addWidget(new QLabel(tr("Professional PDF (Typst)"), tab));
+    m_typstStatusLabel = new QLabel(tab);
+    m_typstStatusLabel->setProperty("secondaryText", true);
+    m_typstStatusLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    exportGroup->addWidget(m_typstStatusLabel);
+    auto* typstRow = new QHBoxLayout();
+    typstRow->setSpacing(8);
+    auto* locateCompilerButton = new QPushButton(tr("Locate Compiler…"), tab);
+    locateCompilerButton->setToolTip(tr("Find the Typst compiler, or choose typst.exe yourself."));
+    connect(locateCompilerButton, &QPushButton::clicked, this, [this]() {
+        TypstCompiler::Info found;
+        QString error;
+        if (TypstCompiler::cached().path.isEmpty()) {
+            QApplication::setOverrideCursor(Qt::WaitCursor);
+            found = TypstCompiler::discover();
+            QApplication::restoreOverrideCursor();
+            if (!found.isValid())
+                found = TypstSetup::run(this);
+        } else {
+            found = TypstSetup::locate(this, &error);
+        }
+        if (found.isValid())
+            TypstCompiler::store(found);
+        else if (!error.isEmpty())
+            themedWarning(this, tr("Locate Compiler"), error);
+        refreshTypstStatus();
+    });
+    typstRow->addWidget(locateCompilerButton);
+    auto* editTemplateButton = new QPushButton(tr("Edit Template…"), tab);
+    editTemplateButton->setToolTip(tr("Open your copy of the Professional PDF template in FastMD."));
+    connect(editTemplateButton, &QPushButton::clicked, this, [this]() {
+        QString error;
+        if (!TypstExport::ensureUserTemplate(TypstExport::userTemplatePath(),
+                                             TypstExport::builtInTemplatePath(), &error)) {
+            themedWarning(this, tr("Edit Template"), error);
+            return;
+        }
+        m_editTemplateRequested = true;
+        accept();
+    });
+    typstRow->addWidget(editTemplateButton);
+    m_restoreTemplateButton = new QPushButton(tr("Restore Template…"), tab);
+    m_restoreTemplateButton->setToolTip(tr("Replace your template with FastMD's built-in one."));
+    connect(m_restoreTemplateButton, &QPushButton::clicked, this, [this]() {
+        emit restoreTypstTemplateRequested();
+        refreshTypstStatus();
+    });
+    typstRow->addWidget(m_restoreTemplateButton);
+    typstRow->addStretch();
+    exportGroup->addLayout(typstRow);
+    refreshTypstStatus();
 
     auto* assocGroup = addGroup(tr("File Associations"));
     auto* description = new QLabel(
@@ -975,14 +1045,15 @@ void PreferencesDialog::setupFontsTab(QWidget* tab)
     };
     addRow(0, tr("Editor font:"), m_editorFontCombo);
     addRow(1, tr("Preview font:"), m_previewFontCombo);
-    addRow(2, tr("Print / PDF font:"), m_printFontCombo);
+    addRow(2, tr("Print / Standard PDF font:"), m_printFontCombo);
     grid->setColumnStretch(2, 1);
     layout->addLayout(grid);
 
     auto* note = new QLabel(tr(
         "Preview applies to Browser Preview and HTML export too. Code blocks, math "
         "and diagrams keep their own fonts. Vietnamese letters a font does not have "
-        "are drawn from Segoe UI. Choose Default to restore the original font."), tab);
+        "are drawn from Segoe UI. Choose Default to restore the original font. "
+        "Professional PDF (Typst) takes its fonts and spacing from its template only."), tab);
     note->setWordWrap(true);
     note->setProperty("secondaryText", true);
     layout->addWidget(note);

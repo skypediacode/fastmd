@@ -2,6 +2,7 @@
 #include "ThemedMessageBox.h"
 #include "MarkdownToc.h"
 #include "AppShutdown.h"
+#include "ConverterProcess.h"
 
 #include <QFile>
 #include <QTextStream>
@@ -21,105 +22,10 @@
 #include <optional>
 #include <vector>
 
-#ifdef Q_OS_WIN
-#include <qt_windows.h>
-#endif
-
 #include <QtCore/private/qzipreader_p.h>
 #include <QtCore/private/qzipwriter_p.h>
 
-namespace {
-// waitForFinished() timing out leaves the child still running, and ~QProcess
-// then kills it and waits with *no* timeout -- so a wedged converter turns an
-// already-bad bounded stall into an unbounded one. Always leave the scope with
-// the child actually reaped.
-#ifdef Q_OS_WIN
-// Weavon launches curl for remote images. Assign the job at process creation
-// so a timeout can stop the whole tree before temporary directories are removed.
-class ConverterJob
-{
-public:
-    ~ConverterJob()
-    {
-        if (m_startup.lpAttributeList)
-            DeleteProcThreadAttributeList(m_startup.lpAttributeList);
-        if (m_job)
-            CloseHandle(m_job);
-    }
-
-    bool configure(QProcess& process)
-    {
-        m_job = CreateJobObjectW(nullptr, nullptr);
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        if (!m_job || !SetInformationJobObject(m_job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)))
-            return false;
-
-        SIZE_T size = 0;
-        InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
-        if (!size)
-            return false;
-        m_attributes.resize(size);
-        auto* attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(m_attributes.data());
-        if (!InitializeProcThreadAttributeList(attributes, 1, 0, &size))
-            return false;
-        m_startup.lpAttributeList = attributes;
-        if (!UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST,
-                                       &m_job, sizeof(m_job), nullptr, nullptr))
-            return false;
-
-        process.setCreateProcessArgumentsModifier([this](QProcess::CreateProcessArguments* args) {
-            m_startup.StartupInfo = *args->startupInfo;
-            m_startup.StartupInfo.cb = sizeof(m_startup);
-            args->startupInfo = &m_startup.StartupInfo;
-            args->flags |= EXTENDED_STARTUPINFO_PRESENT;
-        });
-        return true;
-    }
-
-    void stop() const
-    {
-        TerminateJobObject(m_job, 1);
-        // Termination can still be in progress after the API returns. Wait for
-        // the downloader to release its current directory before removing it.
-        for (int attempt = 0; attempt < 100; ++attempt) {
-            JOBOBJECT_BASIC_ACCOUNTING_INFORMATION accounting{};
-            if (!QueryInformationJobObject(m_job, JobObjectBasicAccountingInformation,
-                                           &accounting, sizeof(accounting), nullptr)
-                || accounting.ActiveProcesses == 0)
-                return;
-            QThread::msleep(20);
-        }
-    }
-
-private:
-    HANDLE m_job = nullptr;
-    STARTUPINFOEXW m_startup{};
-    std::vector<unsigned char> m_attributes;
-};
-#endif
-
-bool waitForProcessBounded(QProcess& process, int startMs, int finishMs)
-{
-    if (!process.waitForStarted(startMs)) {
-        process.kill();
-        process.waitForFinished(2000);
-        return false;
-    }
-    constexpr int pollMs = 200;
-    int remaining = finishMs;
-    while (remaining > 0) {
-        if (process.waitForFinished(qMin(pollMs, remaining)))
-            return true;
-        if (AppShutdown::started())
-            break;
-        remaining -= pollMs;
-    }
-    process.kill();
-    process.waitForFinished(2000);
-    return false;
-}
-} // namespace
+using ConverterProcess::waitForProcessBounded;
 
 namespace {
 
@@ -512,6 +418,39 @@ static QString normalizeCalloutsForConverter(const QString& markdown)
     return lines.join(QLatin1Char('\n'));
 }
 
+// The Pandoc-Markdown dialect FastMD writes, as the converter's reader name.
+QString converterReaderFormat()
+{
+    return QStringLiteral("markdown+autolink_bare_uris+definition_lists+emoji+fenced_divs+footnotes+gfm_auto_identifiers+mark+pipe_tables+raw_attribute+raw_html+strikeout+subscript+superscript+task_lists+tex_math_dollars+tex_math_single_backslash")
+        + (ExportManager::renderSingleLineBreaksEnabled() ? QStringLiteral("+hard_line_breaks") : QString());
+}
+
+// The editor text as every converter export receives it.
+QString converterInputMarkdown(const QString& markdown, const QString& formatLabel)
+{
+    // Keep the inline [TOC] placeholder non-destructive in the editor while
+    // giving the converter the same generated list used by the MD4C HTML paths.
+    QString effectiveMarkdown = MarkdownToc::analyze(markdown).expandedMarkdown;
+    effectiveMarkdown = normalizeCalloutsForConverter(effectiveMarkdown);
+    effectiveMarkdown = normalizeMarksForConverter(effectiveMarkdown,
+                                                   formatLabel == QStringLiteral("RTF"));
+    // FastMD's page-break command inserts a raw-HTML div that only the WebView2
+    // preview/HTML/PDF paths understand. The LaTeX, RTF and Typst writers drop
+    // unrecognized raw HTML silently, so translate it into a writer-specific
+    // raw block (consumed via the raw_attribute reader extension) that
+    // actually forces a page break in the generated document.
+    static const QRegularExpression pageBreakDivRe(
+        QStringLiteral(R"(<div\s+style\s*=\s*"break-after:\s*page;?"\s*>\s*</div>)"),
+        QRegularExpression::CaseInsensitiveOption);
+    if (formatLabel == QStringLiteral("LaTeX"))
+        effectiveMarkdown.replace(pageBreakDivRe, QStringLiteral("\n\n```{=latex}\n\\newpage\n```\n\n"));
+    else if (formatLabel == QStringLiteral("RTF"))
+        effectiveMarkdown.replace(pageBreakDivRe, QStringLiteral("\n\n```{=rtf}\n\\page\n```\n\n"));
+    else if (formatLabel == QStringLiteral("Typst"))
+        effectiveMarkdown.replace(pageBreakDivRe, QStringLiteral("\n\n```{=typst}\n#pagebreak()\n```\n\n"));
+    return effectiveMarkdown;
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -545,6 +484,81 @@ QString ExportManager::converterExecutablePath()
     const QString bundled = QCoreApplication::applicationDirPath()
         + QStringLiteral("/tools/weavon/weavon.exe");
     return QFileInfo::exists(bundled) ? bundled : QString();
+}
+
+// ---------------------------------------------------------------------------
+bool ExportManager::markdownToTypstBody(const QString& markdown, const QString& luaFilter,
+                                        QString* body, QString* error, QString* warnings,
+                                        const std::atomic_bool* cancel)
+{
+    const auto fail = [error](const QString& message) {
+        if (error)
+            *error = message;
+        return false;
+    };
+    const QString converter = converterExecutablePath();
+    if (converter.isEmpty())
+        return fail(QObject::tr("The bundled document converter (tools\\weavon\\weavon.exe) is missing. "
+                                "Repair or reinstall FastMD."));
+
+    // Image paths stay as written: the Typst writer does not read images, and
+    // TypstExport resolves them against the document's folder afterwards.
+    QTemporaryDir workDir;
+    if (!workDir.isValid())
+        return fail(QObject::tr("Could not create a temporary folder."));
+    const QString inputPath = workDir.filePath(QStringLiteral("document.md"));
+    const QString outputPath = workDir.filePath(QStringLiteral("document.typ"));
+    {
+        QFile input(inputPath);
+        const QByteArray bytes = converterInputMarkdown(markdown, QStringLiteral("Typst")).toUtf8();
+        if (!input.open(QIODevice::WriteOnly) || input.write(bytes) != bytes.size())
+            return fail(QObject::tr("Could not write a temporary file."));
+    }
+
+#ifdef Q_OS_WIN
+    ConverterProcess::Job job;
+#endif
+    QProcess proc;
+#ifdef Q_OS_WIN
+    if (!job.configure(proc))
+        return fail(QObject::tr("Could not start the document converter."));
+#endif
+    QStringList args;
+    args << QStringLiteral("--compat=pandoc") << QDir::toNativeSeparators(inputPath)
+         << QStringLiteral("-f") << converterReaderFormat()
+         << QStringLiteral("-t") << QStringLiteral("typst")
+         << QStringLiteral("--wrap=none");
+    if (!luaFilter.isEmpty())
+        args << QStringLiteral("--lua-filter=") + QDir::toNativeSeparators(luaFilter);
+    args << QStringLiteral("-o") << QDir::toNativeSeparators(outputPath);
+    if (AppShutdown::started() || (cancel && cancel->load()))
+        return false;
+    proc.setWorkingDirectory(workDir.path());
+    proc.start(converter, args);
+    bool ok = waitForProcessBounded(proc, 10000, 60000, cancel);
+#ifdef Q_OS_WIN
+    if (!ok)
+        job.stop();
+#endif
+    if (ok)
+        ok = proc.exitStatus() == QProcess::NormalExit && proc.exitCode() == 0;
+    const QString stderrText = QString::fromUtf8(proc.readAllStandardError()).trimmed();
+    if (!ok) {
+        qWarning("Professional PDF: converter failed (exit %d): %s", proc.exitCode(), qPrintable(stderrText));
+        return fail(QObject::tr("The document converter failed.\n\n%1").arg(stderrText));
+    }
+    if (!stderrText.isEmpty()) {
+        qWarning("Professional PDF: %s", qPrintable(stderrText));
+        if (warnings)
+            *warnings = stderrText;
+    }
+
+    QFile output(outputPath);
+    if (!output.open(QIODevice::ReadOnly))
+        return fail(QObject::tr("The document converter produced no output."));
+    if (body)
+        *body = QString::fromUtf8(output.readAll());
+    return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -599,26 +613,7 @@ bool ExportManager::exportViaConverter(const QString& markdown, const QString& f
     QTemporaryFile tempMd(QDir(tempDir).filePath(QStringLiteral(".fastmd_export_XXXXXX.md")));
     tempMd.setAutoRemove(true);
 
-    // FastMD's page-break command inserts a raw-HTML div that only the WebView2
-    // preview/HTML/PDF paths understand. The LaTeX and RTF writers drop
-    // unrecognized raw HTML silently, so translate it into a writer-specific
-    // raw block (consumed via the raw_attribute reader extension below) that
-    // actually forces a page break in the generated document.
-    // Keep the inline [TOC] placeholder non-destructive in the editor while
-    // giving the converter the same generated list used by the MD4C HTML paths.
-    QString effectiveMarkdown = MarkdownToc::analyze(markdown).expandedMarkdown;
-    effectiveMarkdown = normalizeCalloutsForConverter(effectiveMarkdown);
-    effectiveMarkdown = normalizeMarksForConverter(effectiveMarkdown,
-                                                   formatLabel == QStringLiteral("RTF"));
-    static const QRegularExpression pageBreakDivRe(
-        QStringLiteral(R"(<div\s+style\s*=\s*"break-after:\s*page;?"\s*>\s*</div>)"),
-        QRegularExpression::CaseInsensitiveOption);
-    if (formatLabel == QStringLiteral("LaTeX"))
-        effectiveMarkdown.replace(pageBreakDivRe, QStringLiteral("\n\n```{=latex}\n\\newpage\n```\n\n"));
-    else if (formatLabel == QStringLiteral("RTF"))
-        effectiveMarkdown.replace(pageBreakDivRe, QStringLiteral("\n\n```{=rtf}\n\\page\n```\n\n"));
-    else if (formatLabel == QStringLiteral("Typst"))
-        effectiveMarkdown.replace(pageBreakDivRe, QStringLiteral("\n\n```{=typst}\n#pagebreak()\n```\n\n"));
+    QString effectiveMarkdown = converterInputMarkdown(markdown, formatLabel);
 
     // Inject the bundled FastMD styling asset for each format so exported
     // documents share the app's visual identity (sans typography, blue links,
@@ -741,7 +736,7 @@ bool ExportManager::exportViaConverter(const QString& markdown, const QString& f
     }
 
 #ifdef Q_OS_WIN
-    ConverterJob job;
+    ConverterProcess::Job job;
 #endif
     QProcess proc;
 #ifdef Q_OS_WIN
@@ -754,9 +749,7 @@ bool ExportManager::exportViaConverter(const QString& markdown, const QString& f
     // Weavon's Pandoc-compatible interface: the arguments below are Pandoc's.
     args << QStringLiteral("--compat=pandoc")
          << QDir::toNativeSeparators(tempMd.fileName())
-         << QStringLiteral("-f")
-         << QStringLiteral("markdown+autolink_bare_uris+definition_lists+emoji+fenced_divs+footnotes+gfm_auto_identifiers+mark+pipe_tables+raw_attribute+raw_html+strikeout+subscript+superscript+task_lists+tex_math_dollars+tex_math_single_backslash")
-                + (renderSingleLineBreaksEnabled() ? QStringLiteral("+hard_line_breaks") : QString());
+         << QStringLiteral("-f") << converterReaderFormat();
     if (!writerFormat.isEmpty())
         args << QStringLiteral("-t") << writerFormat;
     args << effectiveExtraArgs;

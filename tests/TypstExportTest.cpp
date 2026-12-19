@@ -1,0 +1,778 @@
+// Professional PDF (Typst): compiler discovery and cache, the settings
+// dictionary, image rewriting, publication with rollback, template handling,
+// and real compiles of the md2pdf regression cases when a Typst compiler is
+// installed. Without one the compile cases are reported as skipped.
+//
+// FASTMD_TYPST_TEST_KEEP=<folder> keeps the exported samples there for visual
+// inspection.
+
+#include "ExportManager.h"
+#include "HeaderFooter.h"
+#include "TypstCompiler.h"
+#include "TypstExport.h"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QFontDatabase>
+#include <QGuiApplication>
+#include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QPainter>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QSet>
+#include <QSettings>
+#include <QTemporaryDir>
+
+#include <cstdio>
+
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
+
+namespace {
+
+int checks = 0;
+int failures = 0;
+int skipped = 0;
+
+void check(bool ok, const char* expression, int line)
+{
+    ++checks;
+    if (!ok) {
+        ++failures;
+        std::printf("FAIL line %d: %s\n", line, expression);
+    }
+}
+#define CHECK(x) check((x), #x, __LINE__)
+
+QString readText(const QString& path)
+{
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+}
+
+bool writeText(const QString& path, const QString& text)
+{
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile file(path);
+    const QByteArray bytes = text.toUtf8();
+    return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+}
+
+bool writePng(const QString& path, const QColor& color, int width = 160, int height = 90)
+{
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QImage image(width, height, QImage::Format_RGB32);
+    image.fill(color);
+    QPainter painter(&image);
+    painter.setPen(Qt::white);
+    painter.drawEllipse(QRect(width / 2 - 20, height / 2 - 20, 40, 40));
+    painter.end();
+    return image.save(path);
+}
+
+struct RunResult {
+    int exitCode = -1;
+    QString out;
+    QString err;
+};
+
+RunResult runProcess(const QString& program, const QStringList& args, const QString& workingDir = {})
+{
+    QProcess process;
+    if (!workingDir.isEmpty())
+        process.setWorkingDirectory(workingDir);
+    process.start(program, args);
+    RunResult result;
+    if (!process.waitForStarted(10000))
+        return result;
+    process.closeWriteChannel();
+    if (!process.waitForFinished(180000)) {
+        process.kill();
+        process.waitForFinished(2000);
+        return result;
+    }
+    result.exitCode = process.exitStatus() == QProcess::NormalExit ? process.exitCode() : -1;
+    result.out = QString::fromUtf8(process.readAllStandardOutput());
+    result.err = QString::fromUtf8(process.readAllStandardError());
+    return result;
+}
+
+QString builtInTemplate()
+{
+    return readText(TypstExport::builtInTemplatePath());
+}
+
+TypstExport::Settings defaultSettings()
+{
+    TypstExport::Settings settings;
+    settings.context = HeaderFooter::makeContext(QStringLiteral("Report.md"), QString(),
+                                                 QDateTime(QDate(2026, 12, 19), QTime(9, 30)));
+    settings.title = settings.context.title;
+    return settings;
+}
+
+QString typstBody(const QString& markdown)
+{
+    QString body;
+    QString error;
+    const bool ok = ExportManager::markdownToTypstBody(markdown, TypstExport::luaFilterPath(), &body, &error);
+    if (!ok)
+        std::printf("  converter: %s\n", qPrintable(error));
+    return body;
+}
+
+// ---------------------------------------------------------------------------
+
+void versionParsing()
+{
+    CHECK(TypstCompiler::parseVersion(QStringLiteral("typst 0.15.1 (8ace67d9)")) == QStringLiteral("0.15.1"));
+    CHECK(TypstCompiler::parseVersion(QStringLiteral("Typst 0.13.0\n")) == QStringLiteral("0.13.0"));
+    CHECK(TypstCompiler::parseVersion(QStringLiteral("  typst 1.2.3")) == QStringLiteral("1.2.3"));
+    CHECK(TypstCompiler::parseVersion(QStringLiteral("pandoc 3.1.1")).isEmpty());
+    CHECK(TypstCompiler::parseVersion(QStringLiteral("typst version 0.15")).isEmpty());
+    CHECK(TypstCompiler::parseVersion(QString()).isEmpty());
+    CHECK(!TypstCompiler::isSupportedVersion(QStringLiteral("0.12.0")));
+    CHECK(!TypstCompiler::isSupportedVersion(QStringLiteral("0.12.9")));
+    CHECK(TypstCompiler::isSupportedVersion(QStringLiteral("0.13.0")));
+    CHECK(TypstCompiler::isSupportedVersion(QStringLiteral("0.15.1")));
+    CHECK(TypstCompiler::isSupportedVersion(QStringLiteral("1.0.0")));
+    CHECK(!TypstCompiler::isSupportedVersion(QStringLiteral("0.13")));
+    CHECK(!TypstCompiler::isSupportedVersion(QStringLiteral("x.y.z")));
+    CHECK(TypstCompiler::minimumVersion() == QStringLiteral("0.13.0"));
+}
+
+void discoveryAndCache(const QTemporaryDir& scratch)
+{
+    // A program that is not Typst, renamed typst.exe and put first on PATH.
+    const QString fakeDir = scratch.filePath(QStringLiteral("fake-bin"));
+    QDir().mkpath(fakeDir);
+    const QString fake = fakeDir + QStringLiteral("/typst.exe");
+    QFile::copy(QStringLiteral("C:/Windows/System32/where.exe"), fake);
+    CHECK(QFileInfo(fake).isFile());
+
+    QString error;
+    CHECK(TypstCompiler::probe(fake, &error).isEmpty());
+    CHECK(!error.isEmpty());
+    error.clear();
+    CHECK(TypstCompiler::probe(scratch.filePath(QStringLiteral("missing/typst.exe")), &error).isEmpty());
+    CHECK(!error.isEmpty());
+
+    const QByteArray oldPath = qgetenv("PATH");
+    qputenv("PATH", QDir::toNativeSeparators(fakeDir).toLocal8Bit() + ';' + oldPath);
+    const QStringList candidates = TypstCompiler::candidatePaths();
+    CHECK(!candidates.isEmpty() && QFileInfo(candidates.first()) == QFileInfo(fake));
+    // Listed once even though PATH and the registry may both name a folder.
+    QSet<QString> unique;
+    for (const QString& path : candidates)
+        unique.insert(path.toCaseFolded());
+    CHECK(unique.size() == candidates.size());
+
+    // The fake is skipped; a real Typst elsewhere (if any) is found instead.
+    const TypstCompiler::Info found = TypstCompiler::discover(fake);
+    CHECK(found.path.compare(fake, Qt::CaseInsensitive) != 0);
+    if (found.isValid())
+        CHECK(TypstCompiler::isSupportedVersion(found.version));
+    qputenv("PATH", oldPath);
+
+    // Cache: written and read back, cleared by an invalid Info.
+    TypstCompiler::store({ QStringLiteral("C:/Tools/typst.exe"), QStringLiteral("0.15.1") });
+    CHECK(TypstCompiler::cached().path == QStringLiteral("C:/Tools/typst.exe"));
+    CHECK(TypstCompiler::cached().version == QStringLiteral("0.15.1"));
+    TypstCompiler::store({});
+    CHECK(!TypstCompiler::cached().isValid());
+    CHECK(!QSettings().contains(QStringLiteral("typst/compilerPath")));
+
+    // No WinGet: neither on PATH nor as the WindowsApps alias.
+    const QByteArray oldLocal = qgetenv("LOCALAPPDATA");
+    qputenv("PATH", QDir::toNativeSeparators(fakeDir).toLocal8Bit());
+    qputenv("LOCALAPPDATA", QDir::toNativeSeparators(scratch.path()).toLocal8Bit());
+    CHECK(TypstCompiler::wingetExecutable().isEmpty());
+    qputenv("PATH", oldPath);
+    qputenv("LOCALAPPDATA", oldLocal);
+}
+
+void settingsDictionary()
+{
+    CHECK(TypstExport::stringLiteral(QStringLiteral("plain")) == QStringLiteral("\"plain\""));
+    CHECK(TypstExport::stringLiteral(QStringLiteral("a\"b\\c")) == QStringLiteral("\"a\\\"b\\\\c\""));
+    CHECK(TypstExport::stringLiteral(QStringLiteral("#set $x$ *b* _i_ [c] <l> @r"))
+          == QStringLiteral("\"#set $x$ *b* _i_ [c] <l> @r\""));
+    CHECK(TypstExport::stringLiteral(QStringLiteral("line\nnext\ttab")) == QStringLiteral("\"line\\nnext\\ttab\""));
+    CHECK(TypstExport::stringLiteral(QString(QChar(0x01))) == QStringLiteral("\"\\u{1}\""));
+    CHECK(TypstExport::stringLiteral(QStringLiteral("Đề cương ôn tập ✓")) == QStringLiteral("\"Đề cương ôn tập ✓\""));
+
+    const HeaderFooterContext context = HeaderFooter::makeContext(
+        QStringLiteral("Bài \"1\".md"), QString(), QDateTime(QDate(2026, 12, 19), QTime(9, 30)));
+    CHECK(TypstExport::slotParts(QString(), context) == QStringLiteral("()"));
+    CHECK(TypstExport::slotParts(QStringLiteral("Page {page} of {pages}"), context)
+          == QStringLiteral("(\"Page \", (counter: \"page\"), \" of \", (counter: \"pages\"))"));
+    CHECK(TypstExport::slotParts(QStringLiteral("{{file}} {file}"), context)
+          == QStringLiteral("(\"{file} Bài \\\"1\\\".md\",)"));
+    CHECK(TypstExport::slotParts(QStringLiteral("{page}"), context) == QStringLiteral("((counter: \"page\"),)"));
+    CHECK(TypstExport::slotParts(QStringLiteral("{unknown}"), context) == QStringLiteral("(\"{unknown}\",)"));
+
+    TypstExport::Settings settings = defaultSettings();
+    QString block = TypstExport::settingsBlock(settings);
+    CHECK(block.contains(QStringLiteral("interface: 1,")));
+    CHECK(block.contains(QStringLiteral("width: 210.00mm,")));
+    CHECK(block.contains(QStringLiteral("height: 297.00mm,")));
+    CHECK(block.contains(QStringLiteral("landscape: false,")));
+    CHECK(block.contains(QStringLiteral("margin: (left: 15.00mm, top: 18.00mm, right: 15.00mm, bottom: 18.00mm),")));
+    CHECK(block.contains(QStringLiteral("header: none,")));
+    CHECK(block.contains(QStringLiteral("footer: none,")));
+    CHECK(block.contains(QStringLiteral("title: \"Report\",")));
+    CHECK(block.contains(QStringLiteral("author: (),")));
+    CHECK(block.contains(QStringLiteral("lang: \"en\",")));
+    CHECK(block.contains(QStringLiteral("missing-fonts: (),")));
+
+    settings.pageSizeMm = QSizeF(215.9, 279.4);
+    settings.landscape = true;
+    settings.marginsMm = QMarginsF(10, 12.5, 20, 25);
+    settings.headerFooter.headerEnabled = true; // every slot empty: no band
+    settings.headerFooter.footerEnabled = true;
+    settings.headerFooter.footer[HeaderFooterOptions::Center] = QStringLiteral("{page} / {pages}");
+    settings.title.clear();
+    settings.authors = { QStringLiteral("Nguyễn \"A\"") };
+    settings.keywords = { QStringLiteral("math"), QStringLiteral("review") };
+    settings.lang = QStringLiteral("vi");
+    settings.missingFonts = { QStringLiteral("STIX Two Text") };
+    block = TypstExport::settingsBlock(settings);
+    CHECK(block.contains(QStringLiteral("width: 215.90mm,")));
+    CHECK(block.contains(QStringLiteral("height: 279.40mm,")));
+    CHECK(block.contains(QStringLiteral("landscape: true,")));
+    CHECK(block.contains(QStringLiteral("margin: (left: 10.00mm, top: 12.50mm, right: 20.00mm, bottom: 25.00mm),")));
+    CHECK(block.contains(QStringLiteral("header: none,")));
+    CHECK(block.contains(QStringLiteral(
+        "footer: (left: (), center: ((counter: \"page\"), \" / \", (counter: \"pages\")), right: ()),")));
+    CHECK(block.contains(QStringLiteral("title: none,")));
+    CHECK(block.contains(QStringLiteral("author: (\"Nguyễn \\\"A\\\"\",),")));
+    CHECK(block.contains(QStringLiteral("keywords: (\"math\", \"review\"),")));
+    CHECK(block.contains(QStringLiteral("lang: \"vi\",")));
+    CHECK(block.contains(QStringLiteral("missing-fonts: (\"STIX Two Text\",),")));
+
+    settings.lang = QStringLiteral("en-US; drop");
+    CHECK(TypstExport::settingsBlock(settings).contains(QStringLiteral("lang: \"en\",")));
+
+    CHECK(TypstExport::documentLanguage(QStringLiteral("---\nlang: fr\n---\nBonjour")) == QStringLiteral("fr"));
+    CHECK(TypstExport::documentLanguage(QStringLiteral("---\ntitle: x\nlang: \"en-US\"\n---\nĐây là bài học."))
+          == QStringLiteral("en"));
+    CHECK(TypstExport::documentLanguage(QStringLiteral("# Ôn tập\n\nTìm tất cả các giá trị của tham số."))
+          == QStringLiteral("vi"));
+    CHECK(TypstExport::documentLanguage(QStringLiteral("# Review\n\nFind every value of the parameter."))
+          == QStringLiteral("en"));
+    CHECK(TypstExport::documentLanguage(QStringLiteral("Café crème")) == QStringLiteral("en"));
+}
+
+void outputPathsAndPackages()
+{
+    const TypstExport::OutputPaths paths = TypstExport::outputPaths(QStringLiteral("C:/Docs/Báo cáo.v2.pdf"));
+    CHECK(paths.pdf == QStringLiteral("C:/Docs/Báo cáo.v2.pdf"));
+    CHECK(paths.typ == QStringLiteral("C:/Docs/Báo cáo.v2.typ"));
+    CHECK(paths.assetsName == QStringLiteral("Báo cáo.v2.assets"));
+    CHECK(paths.assetsDir == QStringLiteral("C:/Docs/Báo cáo.v2.assets"));
+
+    CHECK(TypstExport::importsPackages(QStringLiteral("#import \"@preview/cetz:0.3.0\": canvas")));
+    CHECK(TypstExport::importsPackages(QStringLiteral("x\n#import   \"@preview/a:1.0.0\"")));
+    CHECK(!TypstExport::importsPackages(QStringLiteral("#import \"@local/mine:1.0.0\"")));
+    CHECK(!TypstExport::importsPackages(QStringLiteral("mail me@example.com")));
+    CHECK(!TypstExport::importsPackages(builtInTemplate()));
+
+    const QString assembled = TypstExport::assemble(QStringLiteral("#let fastmd-settings = ()\n"),
+                                                    QStringLiteral("// template"), QStringLiteral("Body"));
+    CHECK(assembled == QStringLiteral("#let fastmd-settings = ()\n\n// template\n\n"
+                                      "#show: fastmd-template.with(fastmd-settings)\n\nBody\n"));
+}
+
+void imageRewriting(const QTemporaryDir& scratch)
+{
+    const QString out = scratch.filePath(QStringLiteral("images/out"));
+    const QString doc = scratch.filePath(QStringLiteral("images/doc"));
+    CHECK(writePng(out + QStringLiteral("/img/inside.png"), Qt::darkBlue));
+    CHECK(writePng(doc + QStringLiteral("/pic.png"), Qt::darkGreen));
+    CHECK(writePng(doc + QStringLiteral("/sub/pic.png"), Qt::darkRed));
+    CHECK(writePng(doc + QStringLiteral("/ảnh có dấu.png"), Qt::darkCyan));
+
+    const QString inside = out + QStringLiteral("/img/inside.png");
+    const QString body = QStringLiteral(
+        "#box(image(\"pic.png\"))\n"
+        "#figure(image(\"pic.png\", width: 50.0%, alt: \"same file\"), caption: [x])\n"
+        "#box(image(\"sub/pic.png\"))\n"
+        "#box(image(\"%1\"))\n"
+        "#box(image(\"%2\"))\n"
+        "#box(image(\"ảnh có dấu.png\"))\n"
+        "#box(image(\"%C3%A1nh.png\"))\n"
+        "#figure(image(\"https://example.com/a.png\", alt: \"remote\"), caption: [r])\n"
+        "#box(image(\"missing.png\"))\n"
+        "#box(image(\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==\"))\n"
+        "Text image(\"pic.png\") stays.\n")
+        .arg(inside, QDir::toNativeSeparators(inside).replace(QLatin1Char('\\'), QStringLiteral("\\\\")));
+
+    const TypstExport::ImageRewrite r = TypstExport::rewriteImages(body, doc, out, QStringLiteral("Report.assets"));
+    const QString p = r.publishBody;
+    const QString c = r.compileBody;
+    CHECK(p.contains(QStringLiteral("#box(image(\"Report.assets/pic.png\"))")));
+    CHECK(p.contains(QStringLiteral("#figure(image(\"Report.assets/pic.png\", width: 50.0%, alt: \"same file\"), caption: [x])")));
+    CHECK(p.contains(QStringLiteral("#box(image(\"Report.assets/pic-2.png\"))")));
+    CHECK(p.count(QStringLiteral("image(\"img/inside.png\")")) == 2);
+    CHECK(c.count(QStringLiteral("image(\"../img/inside.png\")")) == 2);
+    CHECK(c.contains(QStringLiteral("image(\"Report.assets/pic.png\")")));
+    CHECK(p.contains(QStringLiteral("image(\"Report.assets/ảnh có dấu.png\")")));
+    CHECK(p.contains(QStringLiteral("link(\"https://example.com/a.png\", text(fill: luma(40%), \"[Image: https://example.com/a.png]\"))")));
+    CHECK(p.contains(QStringLiteral("#box(text(fill: luma(40%), \"[Image not found: missing.png]\"))")));
+    CHECK(p.contains(QStringLiteral("image(\"Report.assets/image.png\")")));
+    CHECK(p.contains(QStringLiteral("Text image(\"pic.png\") stays.")));
+    // %C3%A1nh.png does not exist decoded either: a placeholder, not a crash.
+    CHECK(p.contains(QStringLiteral("[Image not found: %C3%A1nh.png]")));
+    CHECK(r.copies.size() == 3);
+    QStringList names;
+    for (const auto& copy : r.copies)
+        names << copy.second;
+    CHECK(names == QStringList({ QStringLiteral("pic.png"), QStringLiteral("pic-2.png"), QStringLiteral("ảnh có dấu.png") }));
+    CHECK(r.generated.size() == 1 && r.generated.first().first == QStringLiteral("image.png")
+          && r.generated.first().second.startsWith("\x89PNG"));
+    CHECK(r.warnings.size() == 3);
+    CHECK(r.needsAssets());
+
+    // Untitled documents: relative images cannot be resolved.
+    const TypstExport::ImageRewrite untitled = TypstExport::rewriteImages(
+        QStringLiteral("#box(image(\"pic.png\"))"), QString(), out, QStringLiteral("R.assets"));
+    CHECK(untitled.publishBody.contains(QStringLiteral("[Image not found: pic.png]")));
+    CHECK(!untitled.needsAssets());
+
+    const TypstExport::ImageRewrite none = TypstExport::rewriteImages(QStringLiteral("No images."), doc, out,
+                                                                      QStringLiteral("R.assets"));
+    CHECK(none.publishBody == QStringLiteral("No images.") && none.compileBody == none.publishBody);
+}
+
+#ifdef Q_OS_WIN
+HANDLE lockFile(const QString& path)
+{
+    return CreateFileW(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(path).utf16()),
+                       GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+}
+#endif
+
+void publication(const QTemporaryDir& scratch)
+{
+    const QString dest = scratch.filePath(QStringLiteral("publish/dest"));
+    const QString stage = scratch.filePath(QStringLiteral("publish/stage"));
+    CHECK(writeText(dest + QStringLiteral("/Report.pdf"), QStringLiteral("old pdf")));
+    CHECK(writeText(dest + QStringLiteral("/Report.typ"), QStringLiteral("old typ")));
+    CHECK(writeText(stage + QStringLiteral("/Report.pdf"), QStringLiteral("new pdf")));
+    CHECK(writeText(stage + QStringLiteral("/Report.typ"), QStringLiteral("new typ")));
+    CHECK(writeText(stage + QStringLiteral("/Report.assets/a.png"), QStringLiteral("png")));
+    const QList<QPair<QString, QString>> moves {
+        { stage + QStringLiteral("/Report.pdf"), dest + QStringLiteral("/Report.pdf") },
+        { stage + QStringLiteral("/Report.typ"), dest + QStringLiteral("/Report.typ") },
+        { stage + QStringLiteral("/Report.assets"), dest + QStringLiteral("/Report.assets") },
+    };
+
+#ifdef Q_OS_WIN
+    // The .typ is held open without delete sharing (as an editor or viewer
+    // might): nothing changes and the staged files are where they were.
+    HANDLE lock = lockFile(dest + QStringLiteral("/Report.typ"));
+    CHECK(lock != INVALID_HANDLE_VALUE);
+    QString error;
+    CHECK(!TypstExport::publish(moves, stage + QStringLiteral("/backup"), &error));
+    CHECK(error.contains(QStringLiteral("Report.typ")));
+    CloseHandle(lock);
+    CHECK(readText(dest + QStringLiteral("/Report.pdf")) == QStringLiteral("old pdf"));
+    CHECK(readText(dest + QStringLiteral("/Report.typ")) == QStringLiteral("old typ"));
+    CHECK(!QFileInfo::exists(dest + QStringLiteral("/Report.assets")));
+    CHECK(readText(stage + QStringLiteral("/Report.pdf")) == QStringLiteral("new pdf"));
+    CHECK(QFileInfo::exists(stage + QStringLiteral("/Report.assets/a.png")));
+#endif
+
+    QString publishError;
+    CHECK(TypstExport::publish(moves, stage + QStringLiteral("/backup2"), &publishError));
+    CHECK(readText(dest + QStringLiteral("/Report.pdf")) == QStringLiteral("new pdf"));
+    CHECK(readText(dest + QStringLiteral("/Report.typ")) == QStringLiteral("new typ"));
+    CHECK(readText(dest + QStringLiteral("/Report.assets/a.png")) == QStringLiteral("png"));
+    CHECK(readText(stage + QStringLiteral("/backup2/Report.pdf")) == QStringLiteral("old pdf"));
+}
+
+void templates(const QTemporaryDir& scratch)
+{
+    const QString builtIn = TypstExport::builtInTemplatePath();
+    const QString text = readText(builtIn);
+    CHECK(!text.isEmpty());
+    CHECK(text.contains(QStringLiteral("#let fastmd-template(settings, body)")));
+    CHECK(text.contains(QStringLiteral("settings.at(\"interface\", default: 0) == 1")));
+    CHECK(text.contains(QStringLiteral("#let divider(")));
+    CHECK(!TypstExport::luaFilterPath().isEmpty());
+
+    const QString user = scratch.filePath(QStringLiteral("appdata/typst/template.typ"));
+    QString error;
+    CHECK(TypstExport::ensureUserTemplate(user, builtIn, &error));
+    CHECK(readText(user) == text);
+    CHECK(QFileInfo(user).isWritable());
+    CHECK(writeText(user, QStringLiteral("// my edits\n") + text));
+    CHECK(TypstExport::ensureUserTemplate(user, builtIn, &error));
+    CHECK(readText(user).startsWith(QStringLiteral("// my edits")));
+    CHECK(TypstExport::restoreUserTemplate(user, builtIn, &error));
+    CHECK(readText(user) == text);
+    CHECK(readText(user + QStringLiteral(".bak")).startsWith(QStringLiteral("// my edits")));
+    CHECK(!TypstExport::ensureUserTemplate(scratch.filePath(QStringLiteral("x/t.typ")),
+                                           scratch.filePath(QStringLiteral("none.typ")), &error));
+}
+
+// ---------------------------------------------------------------------------
+// Real compiles
+
+QString g_typst;
+
+RunResult compileTyp(const QString& typ, const QStringList& extra = {})
+{
+    QStringList args { QStringLiteral("compile") };
+    args << extra << QFileInfo(typ).fileName() << QFileInfo(typ).completeBaseName() + QStringLiteral(".pdf");
+    return runProcess(g_typst, args, QFileInfo(typ).absolutePath());
+}
+
+QJsonArray probe(const QString& typ, const QString& label)
+{
+    const RunResult r = runProcess(g_typst, { QStringLiteral("eval"),
+                                              QStringLiteral("query(<%1>).map(m => m.value)").arg(label),
+                                              QStringLiteral("--in"), typ });
+    return QJsonDocument::fromJson(r.out.toUtf8()).array();
+}
+
+// A body in the built-in template, written to `dir`.
+QString buildTyp(const QString& dir, const QString& name, const QString& body,
+                 const TypstExport::Settings& settings = defaultSettings())
+{
+    const QString path = dir + QLatin1Char('/') + name + QStringLiteral(".typ");
+    writeText(path, TypstExport::assemble(TypstExport::settingsBlock(settings), builtInTemplate(), body));
+    return path;
+}
+
+void md2pdfRegressionCases(const QString& dir)
+{
+    // Multi-line math -> native Typst.
+    QString body = typstBody(QStringLiteral(
+        "Hệ $\\begin{cases} x+my=2 \\\\ mx+y=m+1 \\end{cases}$ xong.\n\n"
+        "Một cột $\\left\\{\\begin{array}{l} a \\\\ b \\end{array}\\right.$ và $\\begin{cases} p \\\\ q \\end{cases}$.\n\n"
+        "Có cột điều kiện $f(x)=\\begin{cases} 1 & x>0 \\\\ 0 & x\\le 0 \\end{cases}+1$.\n\n"
+        "Ma trận $\\begin{pmatrix}1&2\\\\3&4\\end{pmatrix}$ $\\begin{vmatrix}a&b\\\\c&d\\end{vmatrix}$ $\\begin{matrix}1&2\\\\3&4\\end{matrix}$.\n\n"
+        "Lồng nhau $$\\begin{cases} x+y=1 \\\\ \\begin{cases} p\\\\q \\end{cases} \\end{cases}$$\n\n"
+        "Căn lề $\\begin{aligned} a&=b \\\\ c&=d \\end{aligned}$ giữa câu.\n\n"
+        "Hai hệ $\\begin{cases} a \\\\ b \\end{cases}\\Leftrightarrow\\begin{cases} c \\\\ d \\end{cases}$ cùng dòng.\n"));
+    const auto has = [&body](const char* pattern) {
+        return QRegularExpression(QString::fromUtf8(pattern)).match(body).hasMatch();
+    };
+    CHECK(!has(R"(\$\{)"));
+    CHECK(has(R"(display\(cases\(x \+ m y = 2, m x \+ y = m \+ 1\)\))"));
+    CHECK(has(R"(display\(cases\(a, b\)\))"));
+    CHECK(has(R"(cases\(1 quad x > 0, 0 quad x lt\.eq 0\))"));
+    const char* const pmatrix = R"(mat\(delim: "\(", 1, 2; 3, 4\))";
+    const char* const vmatrix = R"(mat\(delim: "\|", a, b; c, d\))";
+    CHECK(has(pmatrix));
+    CHECK(has(vmatrix));
+    CHECK(has(R"(mat\(delim: #none, 1, 2; 3, 4\))"));
+    CHECK(has(R"(cases\(x \+ y = 1, cases\(p, q\)\))"));
+    CHECK(has(R"(\$ a & = b \\ c & = d \$)"));
+    CHECK(has(R"(display\(cases\(a, b\) .*cases\(c, d\)\))"));
+    RunResult r = compileTyp(buildTyp(dir, QStringLiteral("math"), body));
+    CHECK(r.exitCode == 0);
+    if (r.exitCode != 0)
+        std::printf("  %s\n", qPrintable(r.err));
+
+    // Decimal comma.
+    body = typstBody(QStringLiteral("Giá $0{,}9(x+1)$ và $$y=1\\,512{,}5$$ và $a,b$."));
+    CHECK(body.contains(QStringLiteral("0\",\"9")));
+    CHECK(body.contains(QStringLiteral("$a\\,b$")));
+    CHECK(compileTyp(buildTyp(dir, QStringLiteral("comma"), body)).exitCode == 0);
+
+    // Tables size columns by content.
+    body = typstBody(QStringLiteral(
+        "| Bài | Đáp án | Bài | Đáp án |\n|:---:|:---|:---:|:---|\n"
+        "| 1 | $-1 \\le m \\le 1$ | 7 | a) Ca nô 18 km/h; nước 3 km/h; b) 4 giờ 48 phút và rất nhiều chữ nữa để dòng dài ra |\n"
+        "| 12 | a) $L(n) = -4n^2 + 150n - 300$; $n = 19$, giá 114 nghìn đồng; b) $n \\in \\{18;19;20\\}$ | 8 | ngắn |\n"));
+    CHECK(!QRegularExpression(QStringLiteral(R"(columns: \([0-9.]+%)")).match(body).hasMatch());
+    const QString pre = QStringLiteral(
+        "#show table.cell.where(y: 1): it => { box(it.body); context { let p = here().position(); [#metadata(p.x.pt())<cx>] } }\n");
+    const QString typ = buildTyp(dir, QStringLiteral("table"),
+                                 pre + body + QStringLiteral("\n#layout(size => [#metadata(size.width.pt())<tw>])\n"));
+    const QJsonArray cx = probe(typ, QStringLiteral("cx"));
+    const QJsonArray tw = probe(typ, QStringLiteral("tw"));
+    CHECK(cx.size() == 4 && tw.size() == 1);
+    if (cx.size() == 4 && tw.size() == 1) {
+        const double w1 = cx[1].toDouble() - cx[0].toDouble();
+        const double w2 = cx[2].toDouble() - cx[1].toDouble();
+        const double w3 = cx[3].toDouble() - cx[2].toDouble();
+        const double w4 = tw[0].toDouble() - (cx[3].toDouble() - cx[0].toDouble());
+        CHECK(w1 < 40 && w3 < 40);
+        CHECK(w2 > 120 && w4 > 120);
+    }
+    CHECK(compileTyp(typ).exitCode == 0);
+
+    // Template rules md2pdf checked textually.
+    const QString tpl = builtInTemplate();
+    CHECK(tpl.contains(QStringLiteral("show table.cell: set align(horizon)")));
+    CHECK(tpl.contains(QStringLiteral("show table.cell: set par(justify: false)")));
+
+    // Inline math takes its real height.
+    const QString heights = buildTyp(dir, QStringLiteral("heights"), QStringLiteral(
+        "Văn bản.\n#context {\n"
+        "  let w = 400pt\n"
+        "  let plain = measure(block(width: w)[Giao hai điều kiện và so sánh kết quả]).height\n"
+        "  let frac = measure(block(width: w)[Giao hai điều kiện $(4(m+1))/m^2 >= 3$ và so sánh]).height\n"
+        "  let sys = measure(block(width: w)[Hệ $display(cases(x + y = 1, x - y = 2))$ với tham số]).height\n"
+        "  let small = measure(block(width: w)[Giao hai điều kiện $x_0 + y_1^2 >= 3$ và so sánh]).height\n"
+        "  [#metadata((plain: plain.pt(), frac: frac.pt(), sys: sys.pt(), small: small.pt()))<h>]\n}\n"));
+    const QJsonArray h = probe(heights, QStringLiteral("h"));
+    CHECK(h.size() == 1);
+    if (h.size() == 1) {
+        const QJsonObject o = h[0].toObject();
+        CHECK(o.value(QStringLiteral("frac")).toDouble() > o.value(QStringLiteral("plain")).toDouble() + 5);
+        CHECK(o.value(QStringLiteral("sys")).toDouble() > o.value(QStringLiteral("plain")).toDouble() + 10);
+        CHECK(o.value(QStringLiteral("small")).toDouble() < o.value(QStringLiteral("frac")).toDouble() - 3);
+        CHECK(o.value(QStringLiteral("plain")).toDouble() < 16);
+    }
+
+    // The template refuses another interface version.
+    TypstExport::Settings wrong = defaultSettings();
+    QString wrongTyp = buildTyp(dir, QStringLiteral("interface"), QStringLiteral("x"), wrong);
+    QString text = readText(wrongTyp);
+    text.replace(QStringLiteral("interface: 1,"), QStringLiteral("interface: 2,"));
+    writeText(wrongTyp, text);
+    r = compileTyp(wrongTyp);
+    CHECK(r.exitCode != 0 && r.err.contains(QStringLiteral("template interface 1")));
+}
+
+QString sampleMarkdown(bool images = true)
+{
+    const QString imageLines = images
+        ? QStringLiteral("![Hình minh họa](images/chart.png)\n\n"
+                         "Ảnh SVG ![svg](diagram.svg) trong dòng, ảnh ngoài thư mục ![ngoài](../shared/logo.png).\n\n")
+        : QString();
+    return QStringLiteral(
+        "---\ntitle: Ôn tập học kỳ I\nauthor: Tổ Toán\nkeywords: toán, ôn tập\n---\n\n"
+        "# Ôn tập học kỳ I – Luyện tư duy Toán 9\n\n"
+        "[TOC]\n\n"
+        "## Phần I. Lý thuyết\n\n"
+        "Bất phương trình $mx + 3 \\ge x + m^2$ đúng với mọi $x \\le 1$. Hệ "
+        "$\\begin{cases} x+my=2 \\\\ mx+y=m+1 \\end{cases}$ có nghiệm duy nhất.[^1]\n\n"
+        "$$\\int_0^1 x^2\\,dx = \\frac{1}{3}, \\qquad A = \\begin{pmatrix}1&2\\\\3&4\\end{pmatrix}$$\n\n"
+        "- Mục **đậm**, *nghiêng*, ==đánh dấu==, ~~gạch~~, H~2~O, x^2^\n"
+        "  1. Lồng một\n"
+        "  2. Lồng hai\n"
+        "- [x] Việc đã xong\n- [ ] Việc chưa xong\n\n"
+        "> Trích dẫn: học, học nữa, học mãi.\n\n"
+        "```cpp\nint main() { return 0; } // chú thích\n```\n\n"
+        "---\n\n"
+        "| Bài | Nội dung | Đáp án |\n|:-:|:--|--:|\n"
+        "| 1 | Tìm $m$ để hệ có nghiệm duy nhất với điều kiện rất dài để cột này phải xuống dòng nhiều lần | $-1 < m < 1$ |\n"
+        "| 2 | Ngắn | $m \\ne \\pm 1$ |\n\n"
+        "%2"
+        "Liên kết [Typst](https://typst.app) và [về phần I](#phần-i-lý-thuyết).\n\n"
+        "<div style=\"break-after: page;\"></div>\n\n"
+        "## Phần II. Bảng dài\n\n"
+        "| STT | Mô tả |\n|---|---|\n%1\n"
+        "[^1]: Chú thích cuối trang.\n")
+        .arg([] {
+            QString rows;
+            for (int i = 1; i <= 70; ++i)
+                rows += QStringLiteral("| %1 | Dòng số %1 của bảng dài, tiếp tục sang trang sau |\n").arg(i);
+            return rows;
+        }(), imageLines);
+}
+
+void fullExport(const QString& scratchPath, const QString& keep)
+{
+    const QString docDir = scratchPath + QStringLiteral("/export/doc");
+    const QString outDir = scratchPath + QStringLiteral("/export/out");
+    QDir().mkpath(outDir);
+    CHECK(writePng(docDir + QStringLiteral("/images/chart.png"), QColor(0x2f, 0x6f, 0xb5), 480, 240));
+    CHECK(writePng(scratchPath + QStringLiteral("/export/shared/logo.png"), QColor(0xb5, 0x4a, 0x2f), 64, 64));
+    CHECK(writeText(docDir + QStringLiteral("/diagram.svg"),
+                    QStringLiteral("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"60\" height=\"20\">"
+                                   "<rect width=\"60\" height=\"20\" fill=\"#3a7\"/></svg>")));
+    const QString markdown = sampleMarkdown();
+    CHECK(writeText(docDir + QStringLiteral("/Report.md"), markdown));
+
+    TypstExport::Job job;
+    job.markdown = markdown;
+    job.documentPath = docDir + QStringLiteral("/Report.md");
+    job.pdfPath = outDir + QStringLiteral("/Report.pdf");
+    job.compilerPath = g_typst;
+    job.templateText = builtInTemplate();
+    job.settings = defaultSettings();
+    job.settings.headerFooter.headerEnabled = true;
+    job.settings.headerFooter.header[HeaderFooterOptions::Left] = QStringLiteral("{file}");
+    job.settings.headerFooter.header[HeaderFooterOptions::Right] = QStringLiteral("{date}");
+    job.settings.headerFooter.footerEnabled = true;
+    job.settings.headerFooter.footer[HeaderFooterOptions::Center] = QStringLiteral("Page {page} of {pages}");
+    job.settings.context = HeaderFooter::makeContext(QStringLiteral("Report.md"), QStringLiteral("Ôn tập học kỳ I"),
+                                                     QDateTime(QDate(2026, 12, 19), QTime(9, 30)));
+    job.settings.title = job.settings.context.title;
+    job.settings.authors = { QStringLiteral("Tổ Toán") };
+    job.settings.lang = TypstExport::documentLanguage(markdown);
+    for (const QString& family : TypstExport::optionalTemplateFonts()) {
+        if (!QFontDatabase::hasFamily(family))
+            job.settings.missingFonts << family;
+    }
+    CHECK(job.settings.lang == QStringLiteral("vi"));
+
+    QString error;
+    QStringList warnings;
+    bool compilerMissing = true;
+    const bool ok = TypstExport::run(job, &error, &warnings, &compilerMissing);
+    CHECK(ok);
+    CHECK(!compilerMissing);
+    if (!ok)
+        std::printf("  export: %s\n", qPrintable(error));
+    CHECK(QFileInfo(outDir + QStringLiteral("/Report.pdf")).size() > 1000);
+    const QString typ = readText(outDir + QStringLiteral("/Report.typ"));
+    CHECK(typ.startsWith(QStringLiteral("// Written by FastMD")));
+    CHECK(typ.contains(QStringLiteral("#let fastmd-template(settings, body)")));
+    CHECK(typ.contains(QStringLiteral("#show: fastmd-template.with(fastmd-settings)")));
+    CHECK(typ.contains(QStringLiteral("image(\"Report.assets/chart.png\"")));
+    CHECK(typ.contains(QStringLiteral("image(\"Report.assets/logo.png\"")));
+    CHECK(typ.contains(QStringLiteral("image(\"Report.assets/diagram.svg\"")));
+    CHECK(QFileInfo(outDir + QStringLiteral("/Report.assets/chart.png")).isFile());
+    CHECK(typ.contains(QStringLiteral("#pagebreak()")));
+    CHECK(typ.contains(QStringLiteral("cases(")));
+    CHECK(!typ.contains(QStringLiteral("../")));
+    CHECK(warnings.isEmpty());
+    if (!warnings.isEmpty())
+        std::printf("  warnings: %s\n", qPrintable(warnings.join(QStringLiteral(" | "))));
+    // Nothing temporary is left behind.
+    const QStringList leftovers = QDir(outDir).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot);
+    CHECK(leftovers == QStringList({ QStringLiteral("Report.assets"), QStringLiteral("Report.pdf"),
+                                     QStringLiteral("Report.typ") }));
+    if (leftovers.size() != 3)
+        std::printf("  left: %s\n", qPrintable(leftovers.join(QStringLiteral(", "))));
+
+    // Exporting next to the document keeps relative paths and needs no assets
+    // except the image from outside that folder.
+    TypstExport::Job sameFolder = job;
+    sameFolder.pdfPath = docDir + QStringLiteral("/Report.pdf");
+    warnings.clear();
+    CHECK(TypstExport::run(sameFolder, &error, &warnings));
+    const QString sameTyp = readText(docDir + QStringLiteral("/Report.typ"));
+    CHECK(sameTyp.contains(QStringLiteral("image(\"images/chart.png\"")));
+    CHECK(sameTyp.contains(QStringLiteral("image(\"diagram.svg\"")));
+    CHECK(sameTyp.contains(QStringLiteral("image(\"Report.assets/logo.png\"")));
+
+    // A failing compile leaves the existing outputs untouched.
+    const QByteArray pdfBefore = [&] {
+        QFile f(outDir + QStringLiteral("/Report.pdf"));
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    }();
+    TypstExport::Job broken = job;
+    broken.templateText += QStringLiteral("\n#let broken = (\n");
+    error.clear();
+    CHECK(!TypstExport::run(broken, &error, nullptr));
+    CHECK(error.contains(QStringLiteral("Report.typ:")));
+    CHECK(!error.contains(QStringLiteral(".fastmd-export-")));
+    QFile pdfAfter(outDir + QStringLiteral("/Report.pdf"));
+    CHECK(pdfAfter.open(QIODevice::ReadOnly) && pdfAfter.readAll() == pdfBefore);
+    CHECK(QDir(outDir).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).size() == 3);
+
+    // A compiler that no longer exists is reported as missing.
+    TypstExport::Job gone = job;
+    gone.compilerPath = scratchPath + QStringLiteral("/nothing/typst.exe");
+    CHECK(!TypstExport::run(gone, &error, nullptr, &compilerMissing));
+    CHECK(compilerMissing);
+
+    // The exported .typ compiles on its own after the workspace is gone, and
+    // with only Typst's embedded fonts it compiles without font warnings.
+    const QString moved = scratchPath + QStringLiteral("/moved");
+    QDir().mkpath(moved + QStringLiteral("/Report.assets"));
+    QFile::copy(outDir + QStringLiteral("/Report.typ"), moved + QStringLiteral("/Report.typ"));
+    for (const QString& name : QDir(outDir + QStringLiteral("/Report.assets")).entryList(QDir::Files))
+        QFile::copy(outDir + QStringLiteral("/Report.assets/") + name, moved + QStringLiteral("/Report.assets/") + name);
+    QDir(scratchPath + QStringLiteral("/export")).removeRecursively();
+    RunResult r = compileTyp(moved + QStringLiteral("/Report.typ"));
+    CHECK(r.exitCode == 0);
+    CHECK(!r.err.contains(QStringLiteral("unknown font family")));
+    if (r.exitCode != 0 || !r.err.isEmpty())
+        std::printf("  recompile: %s\n", qPrintable(r.err));
+
+    QString embeddedOnly = readText(moved + QStringLiteral("/Report.typ"));
+    QString all;
+    for (const QString& family : TypstExport::optionalTemplateFonts())
+        all += TypstExport::stringLiteral(family) + QStringLiteral(", ");
+    embeddedOnly.replace(QRegularExpression(QStringLiteral(R"(missing-fonts: \([^)]*\),)")),
+                         QStringLiteral("missing-fonts: (") + all + QStringLiteral("),"));
+    writeText(moved + QStringLiteral("/Embedded.typ"), embeddedOnly);
+    r = compileTyp(moved + QStringLiteral("/Embedded.typ"), { QStringLiteral("--ignore-system-fonts") });
+    CHECK(r.exitCode == 0);
+    CHECK(!r.err.contains(QStringLiteral("unknown font family")));
+    if (!r.err.isEmpty())
+        std::printf("  embedded fonts: %s\n", qPrintable(r.err));
+
+    if (!keep.isEmpty()) {
+        QDir().mkpath(keep);
+        for (const QString& name : { QStringLiteral("Report.pdf"), QStringLiteral("Report.typ"),
+                                     QStringLiteral("Embedded.pdf") }) {
+            QFile::remove(keep + QLatin1Char('/') + name);
+            QFile::copy(moved + QLatin1Char('/') + name, keep + QLatin1Char('/') + name);
+        }
+        QDir().mkpath(keep + QStringLiteral("/Report.assets"));
+        for (const QString& name : QDir(moved + QStringLiteral("/Report.assets")).entryList(QDir::Files)) {
+            QFile::remove(keep + QStringLiteral("/Report.assets/") + name);
+            QFile::copy(moved + QStringLiteral("/Report.assets/") + name, keep + QStringLiteral("/Report.assets/") + name);
+        }
+        // Landscape Letter with custom margins and only a page number.
+        TypstExport::Settings landscape = defaultSettings();
+        landscape.pageSizeMm = QSizeF(215.9, 279.4);
+        landscape.landscape = true;
+        landscape.marginsMm = QMarginsF(30, 10, 30, 10);
+        landscape.headerFooter.footerEnabled = true;
+        landscape.headerFooter.footer[HeaderFooterOptions::Right] = QStringLiteral("{page} / {pages}");
+        landscape.lang = QStringLiteral("vi");
+        const QString body = typstBody(sampleMarkdown(false));
+        const QString lt = buildTyp(keep, QStringLiteral("Landscape"), body, landscape);
+        CHECK(compileTyp(lt).exitCode == 0);
+    }
+}
+
+} // namespace
+
+int main(int argc, char* argv[])
+{
+    if (QDir(QStringLiteral(FASTMD_QT_PLATFORMS_DIR)).exists(QStringLiteral("qoffscreen.dll")))
+        qputenv("QT_QPA_PLATFORM_PLUGIN_PATH", QStringLiteral(FASTMD_QT_PLATFORMS_DIR).toLocal8Bit());
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+    QGuiApplication app(argc, argv);
+    QCoreApplication::setOrganizationName(QStringLiteral("FastMDTests"));
+    QCoreApplication::setApplicationName(QStringLiteral("TypstExportTest"));
+    QTemporaryDir scratch;
+    QTemporaryDir settingsDir;
+    CHECK(scratch.isValid() && settingsDir.isValid());
+    if (!scratch.isValid() || !settingsDir.isValid())
+        return 1;
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settingsDir.path());
+
+    versionParsing();
+    discoveryAndCache(scratch);
+    settingsDictionary();
+    outputPathsAndPackages();
+    imageRewriting(scratch);
+    publication(scratch);
+    templates(scratch);
+
+    g_typst = TypstCompiler::discover().path;
+    if (g_typst.isEmpty()) {
+        ++skipped;
+        std::printf("SKIP real compiles: no Typst %s or later found\n",
+                    qPrintable(TypstCompiler::minimumVersion()));
+    } else {
+        std::printf("  Typst: %s\n", qPrintable(QDir::toNativeSeparators(g_typst)));
+        const QString dir = scratch.filePath(QStringLiteral("regression"));
+        QDir().mkpath(dir);
+        md2pdfRegressionCases(dir);
+        fullExport(scratch.path(), qEnvironmentVariable("FASTMD_TYPST_TEST_KEEP"));
+    }
+
+    std::printf("%d checks, %d failures, %d skipped\n", checks, failures, skipped);
+    return failures ? 1 : 0;
+}

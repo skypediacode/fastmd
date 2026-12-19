@@ -37,6 +37,7 @@
 #include "DetachedTerminalWindow.h"
 #include "ThemedSplitter.h"
 #include "ApplicationTheme.h"
+#include "TypstExport.h"
 
 #include <QSettings>
 #include <QtConcurrent>
@@ -257,6 +258,8 @@ void MainWindow::showPreferences(std::optional<PreferencesTargets::Id> target)
 {
     PreferencesDialog dlg(this);
     connect(&dlg, &PreferencesDialog::applicationReset, this, &MainWindow::onApplicationReset);
+    connect(&dlg, &PreferencesDialog::restoreTypstTemplateRequested, this,
+            [this, &dlg]() { restoreTypstTemplate(&dlg); });
     dlg.setRestoreSessionOnStartup(m_restoreSessionOnStartup);
     dlg.setShowStartPageOnStartup(m_showStartPageOnStartup);
     dlg.setCloseAppOnLastTabClose(m_closeAppOnLastTabClose);
@@ -347,6 +350,41 @@ void MainWindow::showPreferences(std::optional<PreferencesTargets::Id> target)
                 window->updatePreview();
             }
         }
+        if (dlg.editTemplateRequested())
+            openFilePath(TypstExport::userTemplatePath());
+    }
+}
+
+// Preferences > Restore Template. The old file is kept as template.typ.bak, and
+// an open template tab is reloaded so its stale text cannot be saved over the
+// restored file.
+void MainWindow::restoreTypstTemplate(QWidget* parent)
+{
+    const QString userPath = TypstExport::userTemplatePath();
+    if (!QFileInfo::exists(userPath))
+        return;
+    if (themedQuestion(parent, tr("Restore Template"),
+                       tr("Replace your Professional PDF template with FastMD's built-in template?"),
+                       QMessageBox::Yes | QMessageBox::No, QMessageBox::No,
+                       tr("Your current template is kept as template.typ.bak."))
+        != QMessageBox::Yes)
+        return;
+    const OpenDocumentRef open = findOpenDocument(userPath);
+    if (open.page && open.page->model->isDirty()
+        && themedQuestion(parent, tr("Restore Template"),
+                          tr("The template is open with unsaved changes. Discard them?"),
+                          QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
+               != QMessageBox::Yes)
+        return;
+    QString error;
+    if (!TypstExport::restoreUserTemplate(userPath, TypstExport::builtInTemplatePath(), &error)) {
+        themedWarning(parent, tr("Restore Template"), error);
+        return;
+    }
+    if (open.window && open.page) {
+        QFile restored(userPath);
+        if (restored.open(QIODevice::ReadOnly))
+            open.window->reloadDocumentSilently(open.index, open.page, restored.readAll());
     }
 }
 
@@ -3173,7 +3211,7 @@ void MainWindow::showPreviewContextMenu(const QPoint& globalPos, bool hasSelecti
         });
 
         menu.addSeparator();
-        if (m_actExportPdf)  menu.addAction(m_actExportPdf);
+        if (m_menuExportPdf) menu.addMenu(m_menuExportPdf);
         if (m_actExportDocx) menu.addAction(m_actExportDocx);
         if (m_actExportHtml) menu.addAction(m_actExportHtml);
         menu.exec(globalPos);
@@ -3203,7 +3241,7 @@ void MainWindow::showPreviewContextMenu(const QPoint& globalPos, bool hasSelecti
     menu.addSeparator();
     if (m_actMindMap)
         menu.addAction(m_actMindMap);
-    if (m_actExportPdf)  menu.addAction(m_actExportPdf);
+    if (m_menuExportPdf) menu.addMenu(m_menuExportPdf);
     if (m_actExportDocx) menu.addAction(m_actExportDocx);
     if (m_actExportHtml) menu.addAction(m_actExportHtml);
 

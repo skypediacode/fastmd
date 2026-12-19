@@ -268,6 +268,9 @@ set(SOURCES
     src/PdfExportHost.cpp
     src/ExportManagerConverter.cpp
     src/ExportFormats.cpp
+    src/TypstCompiler.cpp
+    src/TypstExport.cpp
+    src/TypstSetup.cpp
     src/MarkdownPreviewRenderer.cpp
     src/MathRenderer.cpp
     src/LicensesDialog.cpp
@@ -853,10 +856,11 @@ add_custom_command(TARGET FastMD POST_BUILD
 # Bundle the FastMD export-styling assets next to the executable. Each gives the
 # corresponding converter format the app's visual identity (see ExportManager):
 #   epub/  -> --css stylesheet         latex/ -> --include-in-header
-#   rtf/   -> --template
-# (odt/ and docx/ are bundled just above.) All are optional at runtime:
-# ExportManager falls back to the converter's defaults if an asset is missing.
-foreach(_fmtdir epub latex rtf)
+#   rtf/   -> --template               typst/ -> Professional PDF template + Lua filter
+# (odt/ and docx/ are bundled just above.) All but typst/ are optional at
+# runtime: ExportManager falls back to the converter's defaults if one is
+# missing. Professional PDF refuses to run without typst/.
+foreach(_fmtdir epub latex rtf typst)
     add_custom_command(TARGET FastMD POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory
                 "${CMAKE_SOURCE_DIR}/resources/${_fmtdir}"
@@ -948,6 +952,24 @@ if(FASTMD_BUILD_TESTS)
     target_link_libraries(ConverterExportTest PRIVATE
         $<TARGET_PROPERTY:FastMD,LINK_LIBRARIES> Qt6::Test)
     add_dependencies(ConverterExportTest FastMD)
+
+    # Professional PDF: settings, image rewriting, publication and template
+    # handling, plus real compiles when a Typst compiler is installed (they are
+    # skipped, and reported, when none is found). Runs from the build directory
+    # for tools/weavon and typst/.
+    qt_add_executable(TypstExportTest
+        tests/TypstExportTest.cpp
+        ${_workspace_test_sources})
+    target_include_directories(TypstExportTest PRIVATE
+        $<TARGET_PROPERTY:FastMD,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(TypstExportTest PRIVATE
+        $<TARGET_PROPERTY:FastMD,COMPILE_DEFINITIONS>
+        FASTMD_QT_PLATFORMS_DIR="$<TARGET_FILE_DIR:Qt6::Core>/../plugins/platforms")
+    target_compile_options(TypstExportTest PRIVATE
+        $<TARGET_PROPERTY:FastMD,COMPILE_OPTIONS>)
+    target_link_libraries(TypstExportTest PRIVATE
+        $<TARGET_PROPERTY:FastMD,LINK_LIBRARIES>)
+    add_dependencies(TypstExportTest FastMD)
 
     qt_add_executable(MarkdownEditorHighlightingTest
         tests/MarkdownEditorHighlightingTest.cpp
@@ -1041,7 +1063,8 @@ if(FASTMD_BUILD_TESTS)
     target_include_directories(MainToolbarMenusTest PRIVATE
         $<TARGET_PROPERTY:FastMD,INCLUDE_DIRECTORIES>)
     target_compile_definitions(MainToolbarMenusTest PRIVATE
-        $<TARGET_PROPERTY:FastMD,COMPILE_DEFINITIONS>)
+        $<TARGET_PROPERTY:FastMD,COMPILE_DEFINITIONS>
+        FASTMD_QT_PLATFORMS_DIR="$<TARGET_FILE_DIR:Qt6::Core>/../plugins/platforms")
     target_compile_options(MainToolbarMenusTest PRIVATE
         $<TARGET_PROPERTY:FastMD,COMPILE_OPTIONS>)
     target_link_libraries(MainToolbarMenusTest PRIVATE
