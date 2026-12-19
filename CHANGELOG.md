@@ -1,6 +1,6 @@
 # FastMD Changelog
 
-## [Unreleased]
+## [3.8.9] - 2026-12-19
 
 ### Added
 - File > Export PDF > Professional PDF (Typst)... typesets the document with an installed Typst 0.13 or later (not bundled) and writes the PDF together with its self-contained Typst source and, when needed, an assets folder. FastMD finds Typst on first use, or offers to install it with WinGet, copy the command, or locate it. Page Setup supplies paper, margins and header/footer; an editable template (Preferences > Files > Export) supplies fonts and spacing.
