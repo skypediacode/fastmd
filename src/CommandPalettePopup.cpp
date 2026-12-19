@@ -7,6 +7,7 @@
 
 #include <QApplication>
 #include <QGuiApplication>
+#include <QHash>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QListWidget>
@@ -42,6 +43,7 @@ enum CommandRole {
     CategoryRole,
     ShortcutRole,
     HitsRole,
+    HeaderRole,
 };
 
 constexpr int RowHeight   = 28;
@@ -317,6 +319,20 @@ public:
         painter->save();
         painter->setRenderHint(QPainter::TextAntialiasing, true);
 
+        if (index.data(HeaderRole).toBool()) {
+            QFont headerFont = option.font;
+            headerFont.setPixelSize(qMax(1, QFontInfo(option.font).pixelSize() - 1));
+            // Semibold keeps a header distinct from a dimmed disabled row.
+            headerFont.setWeight(QFont::DemiBold);
+            painter->setFont(headerFont);
+            painter->setPen(m_dark ? QColor(0x8c, 0x8c, 0x8c) : QColor(0x77, 0x77, 0x77));
+            painter->drawText(option.rect.adjusted(LeftInset, 0, -LeftInset, 0),
+                              Qt::AlignLeft | Qt::AlignVCenter,
+                              index.data(Qt::DisplayRole).toString());
+            painter->restore();
+            return;
+        }
+
         const bool selected = option.state & QStyle::State_Selected;
         const bool usable   = index.flags() & Qt::ItemIsEnabled;
 
@@ -463,7 +479,12 @@ CommandPalettePopup::CommandPalettePopup(CommandRegistry* registry, QWidget* par
     m_list->setFocusPolicy(Qt::NoFocus);
     m_delegate = new CommandItemDelegate(this);
     m_list->setItemDelegate(m_delegate);
-    connect(m_list, &QListWidget::itemClicked, this, [this](QListWidgetItem*) {
+    connect(m_list, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
+        // Headers and disabled rows never become current, so acting on the
+        // current row would run whatever command was selected before.
+        if (!item || !(item->flags() & Qt::ItemIsSelectable))
+            return;
+        m_list->setCurrentItem(item);
         activateCurrent();
     });
 
@@ -512,6 +533,20 @@ void CommandPalettePopup::showChoices(QWidget* anchor, CommandRegistry* choices,
 CommandRegistry* CommandPalettePopup::currentRegistry() const
 {
     return m_showingChoices ? m_choices.data() : m_registry;
+}
+
+void CommandPalettePopup::setRecentCommandIds(const QStringList& recent)
+{
+    m_recentIds = recent;
+    if (isVisible() && !m_showingChoices && m_search->text().trimmed().isEmpty())
+        refilter();
+}
+
+void CommandPalettePopup::setSuggestedCommandIds(const QStringList& suggested)
+{
+    m_suggestedIds = suggested;
+    if (isVisible() && !m_showingChoices && m_search->text().trimmed().isEmpty())
+        refilter();
 }
 
 void CommandPalettePopup::showList(QWidget* anchor)
@@ -648,23 +683,13 @@ void CommandPalettePopup::refilter()
         return;
     }
 
-    const QVector<CommandMatch> matches = registry
-        ? registry->search(m_search->text()) : QVector<CommandMatch>();
-    for (const CommandMatch& match : matches) {
-        const Command* command = match.command;
-        auto* item = new QListWidgetItem(command->title, m_list);
-        item->setData(IdRole, command->id);
-        item->setData(CategoryRole, command->category);
-        if (!command->shortcut.isEmpty())
-            item->setData(ShortcutRole, command->shortcut.toString(QKeySequence::NativeText));
-        QVariantList hits;
-        hits.reserve(match.titleHits.size());
-        for (int hit : match.titleHits)
-            hits.append(hit);
-        item->setData(HitsRole, hits);
-
-        const bool usable = !command->enabled || command->enabled();
-        item->setFlags(usable ? (Qt::ItemIsEnabled | Qt::ItemIsSelectable) : Qt::NoItemFlags);
+    if (registry && !m_showingChoices && m_search->text().trimmed().isEmpty()) {
+        addSectionedRows(*registry);
+    } else {
+        const QVector<CommandMatch> matches = registry
+            ? registry->search(m_search->text()) : QVector<CommandMatch>();
+        for (const CommandMatch& match : matches)
+            addCommandRow(*match.command, match.titleHits);
     }
 
     if (m_list->count() == 0) {
@@ -681,6 +706,81 @@ void CommandPalettePopup::refilter()
     updateGeometryForAnchor();
 }
 
+void CommandPalettePopup::addCommandRow(const Command& command, const QVector<int>& titleHits)
+{
+    auto* item = new QListWidgetItem(command.title, m_list);
+    item->setData(IdRole, command.id);
+    item->setData(CategoryRole, command.category);
+    if (!command.shortcut.isEmpty())
+        item->setData(ShortcutRole, command.shortcut.toString(QKeySequence::NativeText));
+    QVariantList hits;
+    hits.reserve(titleHits.size());
+    for (int hit : titleHits)
+        hits.append(hit);
+    item->setData(HitsRole, hits);
+
+    const bool usable = !command.enabled || command.enabled();
+    item->setFlags(usable ? (Qt::ItemIsEnabled | Qt::ItemIsSelectable) : Qt::NoItemFlags);
+}
+
+void CommandPalettePopup::addHeaderRow(const QString& text)
+{
+    auto* item = new QListWidgetItem(text, m_list);
+    item->setData(HeaderRole, true);
+    item->setFlags(Qt::NoItemFlags);
+}
+
+void CommandPalettePopup::addSectionedRows(const CommandRegistry& registry)
+{
+    const QVector<Command>& commands = registry.commands();
+    if (commands.isEmpty())
+        return;
+
+    QHash<QString, const Command*> byId;
+    byId.reserve(commands.size());
+    for (const Command& command : commands)
+        byId.insert(command.id, &command);
+
+    auto resolve = [&byId](const QStringList& ids) {
+        QVector<const Command*> resolved;
+        QSet<QString> seen;
+        for (const QString& id : ids) {
+            const Command* command = byId.value(id);
+            if (!command || seen.contains(id))
+                continue;
+            seen.insert(id);
+            resolved.append(command);
+        }
+        return resolved;
+    };
+
+    QString topTitle = tr("Recently Used");
+    QVector<const Command*> top = resolve(m_recentIds);
+    if (top.isEmpty()) {
+        topTitle = tr("Suggested");
+        top = resolve(m_suggestedIds);
+    }
+    if (top.isEmpty()) {
+        for (const Command& command : commands)
+            addCommandRow(command, {});
+        return;
+    }
+
+    QSet<QString> shown;
+    addHeaderRow(topTitle);
+    for (const Command* command : std::as_const(top)) {
+        addCommandRow(*command, {});
+        shown.insert(command->id);
+    }
+    if (shown.size() == commands.size())
+        return;
+    addHeaderRow(tr("All Commands"));
+    for (const Command& command : commands) {
+        if (!shown.contains(command.id))
+            addCommandRow(command, {});
+    }
+}
+
 void CommandPalettePopup::moveSelection(int delta)
 {
     const int count = m_list->count();
@@ -695,7 +795,14 @@ void CommandPalettePopup::moveSelection(int delta)
             row = 0;
         if (m_list->item(row)->flags() & Qt::ItemIsSelectable) {
             m_list->setCurrentRow(row);
-            m_list->scrollToItem(m_list->item(row));
+            // Reveal the section header above the first selectable row.
+            bool firstSelectable = true;
+            for (int above = 0; above < row && firstSelectable; ++above)
+                firstSelectable = !(m_list->item(above)->flags() & Qt::ItemIsSelectable);
+            if (firstSelectable)
+                m_list->scrollToTop();
+            else
+                m_list->scrollToItem(m_list->item(row));
             return;
         }
     }
@@ -708,6 +815,7 @@ void CommandPalettePopup::activateCurrent()
     if (!item || !(item->flags() & Qt::ItemIsSelectable) || !registry)
         return;
     const QString id = item->data(IdRole).toString();
+    const bool fromChoices = m_showingChoices;
 
     hide();
 
@@ -715,7 +823,7 @@ void CommandPalettePopup::activateCurrent()
     // to a live, active main window and inherits focus cleanly. The callback
     // is copied out first: a command may open a new choice list, which
     // retires the registry being searched here.
-    QTimer::singleShot(0, this, [registry, id]() {
+    QTimer::singleShot(0, this, [this, registry, id, fromChoices]() {
         if (!registry)
             return;
         for (const Command& command : registry->commands()) {
@@ -723,7 +831,10 @@ void CommandPalettePopup::activateCurrent()
                 continue;
             if (command.enabled && !command.enabled())
                 return;
-            if (const std::function<void()> run = command.run)
+            const std::function<void()> run = command.run;
+            if (!fromChoices)
+                emit commandRun(id);
+            if (run)
                 run();
             return;
         }

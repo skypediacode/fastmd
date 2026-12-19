@@ -1,9 +1,12 @@
 #pragma once
 
 #include <QPointer>
+#include <QStringList>
+#include <QVector>
 #include <QWidget>
 
 class CommandRegistry;
+struct Command;
 class CommandPaletteSearchRow;
 class CommandItemDelegate;
 class QLineEdit;
@@ -35,8 +38,17 @@ public:
     void showChoices(QWidget* anchor, CommandRegistry* choices,
                      const QString& placeholder, const QString& emptyText);
 
+    // With an empty query the command list opens with a "Recently Used"
+    // section built from `recent` ids, or "Suggested" from `suggested` when no
+    // recent id is registered, followed by "All Commands" without them.
+    void setRecentCommandIds(const QStringList& recent);
+    void setSuggestedCommandIds(const QStringList& suggested);
+
 signals:
     void visibilityChanged(bool visible);
+    // A command from the main registry (never a showChoices() pick) passed its
+    // enabled check and is about to run.
+    void commandRun(const QString& id);
 
 protected:
     bool event(QEvent* event) override;
@@ -53,6 +65,9 @@ private:
     int  rowHeight() const;
     void showList(QWidget* anchor);
     CommandRegistry* currentRegistry() const;
+    void addCommandRow(const Command& command, const QVector<int>& titleHits);
+    void addHeaderRow(const QString& text);
+    void addSectionedRows(const CommandRegistry& registry);
 
     CommandRegistry*         m_registry = nullptr;
     // Owned; kept past hide() so a picked choice can still run, and replaced
@@ -60,6 +75,8 @@ private:
     QPointer<CommandRegistry> m_choices;
     bool                     m_showingChoices = false;
     QString                  m_emptyText;
+    QStringList              m_recentIds;
+    QStringList              m_suggestedIds;
     CommandPaletteSearchRow* m_searchRow = nullptr;
     QLineEdit*               m_search = nullptr;
     QListWidget*             m_list = nullptr;

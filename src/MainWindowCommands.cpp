@@ -2,6 +2,7 @@
 #include "SpellChecker.h"
 
 #include "AlignedMenu.h"
+#include "CommandHistory.h"
 #include "CommandPaletteLauncher.h"
 #include "CommandPalettePopup.h"
 #include "CommandRegistry.h"
@@ -338,6 +339,22 @@ void MainWindow::ensureCommandPalette()
         if (m_commandLauncher)
             m_commandLauncher->setActive(visible);
     });
+
+    // Shown until the first palette command runs; never written to history.
+    // Export As is a submenu, so its general Other Formats entry stands in.
+    m_commandPalette->setSuggestedCommandIds({
+        QStringLiteral("file.import-as-markdown-from-file"),
+        QStringLiteral("file.import-as-markdown-from-url"),
+        QStringLiteral("export-pdf.professional-pdf-(typst)"),
+        QStringLiteral("export-as.other-formats"),
+        QStringLiteral("file.print"),
+    });
+    connect(m_commandPalette, &CommandPalettePopup::commandRun,
+            this, [this](const QString& id) {
+        if (m_isResetting)
+            return;
+        m_commandPalette->setRecentCommandIds(CommandHistory::record(id));
+    });
 }
 
 void MainWindow::openCommandPalette()
@@ -347,6 +364,8 @@ void MainWindow::openCommandPalette()
         m_commandPalette->hide();
         return;
     }
+    // Re-read on every open: another window may have run a command since.
+    m_commandPalette->setRecentCommandIds(CommandHistory::load());
     m_commandPalette->showForAnchor(m_commandLauncher);
 }
 

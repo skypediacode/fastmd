@@ -54,7 +54,11 @@ side by side with the preview.
 The **Command Palette** (`F1`, or the search box at the right end of the
 toolbar) finds every menu and toolbar command by name. It also matches
 synonyms, so typing `pdf`, `wrap`, `h1` or `prettify` lands on the right
-command.
+command. Before you type, it lists the last five commands you ran from the
+palette under **Recently Used** (until you have run one, a few **Suggested**
+import and export commands), followed by **All Commands**. Commands run
+from menus, toolbars or shortcuts are not added. Restore Defaults clears the
+list.
 
 **Reading Mode** hides the editor and gives the whole window to the preview.
 `Ctrl+F` in Reading Mode searches the *rendered page* instead of the Markdown

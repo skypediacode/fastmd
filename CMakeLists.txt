@@ -194,6 +194,7 @@ set(SOURCES
     src/MainWindowTabs.cpp
     src/MainWindowCommands.cpp
     src/CommandRegistry.cpp
+    src/CommandHistory.cpp
     src/CommandPaletteLauncher.cpp
     src/CommandPalettePopup.cpp
     src/TextTransforms.cpp
@@ -677,7 +678,8 @@ if(FASTMD_BUILD_TESTS)
     target_link_libraries(TerminalCommandsTest PRIVATE Qt6::Widgets)
 
     add_executable(CommandPaletteChoicesTest tests/CommandPaletteChoicesTest.cpp
-        src/CommandPalettePopup.cpp src/CommandPaletteLauncher.cpp src/CommandRegistry.cpp)
+        src/CommandPalettePopup.cpp src/CommandPaletteLauncher.cpp src/CommandRegistry.cpp
+        src/CommandHistory.cpp)
     target_include_directories(CommandPaletteChoicesTest PRIVATE src)
     target_link_libraries(CommandPaletteChoicesTest PRIVATE Qt6::Widgets Qt6::Test)
 

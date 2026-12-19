@@ -1,3 +1,5 @@
+#include "CommandHistory.h"
+#include "CommandPalettePopup.h"
 #include "CommandRegistry.h"
 #include "CommandShortcutRegistry.h"
 #include "MainWindow.h"
@@ -13,7 +15,10 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QLineEdit>
+#include <QListWidget>
 #include <QMenu>
+#include <QStatusBar>
 #include <QScreen>
 #include <QSet>
 #include <QTest>
@@ -633,6 +638,134 @@ void run()
 
     editor->document()->setModified(false);
 }
+
+QAction* paletteActionOf(MainWindow& window)
+{
+    for (auto* action : window.findChildren<QAction*>()) {
+        if (action->shortcut() == QKeySequence(Qt::Key_F1))
+            return action;
+    }
+    return nullptr;
+}
+
+QStringList paletteRows(QListWidget* list)
+{
+    QStringList rows;
+    for (int i = 0; i < list->count(); ++i)
+        rows << list->item(i)->text();
+    return rows;
+}
+
+bool waitFor(const std::function<bool()>& condition)
+{
+    for (int i = 0; i < 100 && !condition(); ++i)
+        QTest::qWait(10);
+    return condition();
+}
+
+// Suggested on first use, Recently Used once a palette command runs, shared
+// through QSettings with the next window, and gone after Restore Defaults.
+void runCommandPaletteHistory()
+{
+    QSettings().remove(CommandHistory::settingsKey());
+    const QStringList suggested = {
+        QStringLiteral("Suggested"),
+        QStringLiteral("Import as Markdown From File"),
+        QStringLiteral("Import as Markdown From URL"),
+        QStringLiteral("Professional PDF (Typst)"),
+        QStringLiteral("Other Formats"),
+        QStringLiteral("Print"),
+        QStringLiteral("All Commands"),
+    };
+    const QString statusBarId = QStringLiteral("view.status-bar");
+
+    {
+        MainWindow window(nullptr, MainWindow::StartupMode::TransferTarget);
+        CHECK(QMetaObject::invokeMethod(&window, "newFile", Qt::DirectConnection));
+        QAction* paletteAction = paletteActionOf(window);
+        CHECK(paletteAction);
+        if (!paletteAction)
+            return;
+        paletteAction->trigger();
+        auto* registry = window.findChild<CommandRegistry*>();
+        auto* popup = window.findChild<CommandPalettePopup*>();
+        auto* list = popup ? popup->findChild<QListWidget*>(QStringLiteral("commandPaletteList")) : nullptr;
+        auto* search = popup ? popup->findChild<QLineEdit*>(QStringLiteral("commandPaletteSearchEdit")) : nullptr;
+        CHECK(registry && popup && list && search);
+        if (!registry || !popup || !list || !search)
+            return;
+
+        for (const char* id : { "file.import-as-markdown-from-file",
+                                "file.import-as-markdown-from-url",
+                                "export-pdf.professional-pdf-(typst)",
+                                "export-as.other-formats", "file.print" })
+            CHECK(commandCount(registry, QString::fromLatin1(id)) == 1);
+        CHECK(commandCount(registry, statusBarId) == 1);
+
+        const QStringList firstRun = paletteRows(list);
+        CHECK(firstRun.mid(0, suggested.size()) == suggested);
+        CHECK(firstRun.count(QStringLiteral("Print")) == 1);
+        CHECK(list->currentRow() == 1);
+
+        // Escape and menu/shortcut invocations are not palette runs.
+        QTest::keyClick(search, Qt::Key_Escape);
+        CHECK(!popup->isVisible());
+        for (const Command& command : registry->commands()) {
+            if (command.id == statusBarId)
+                command.run();
+        }
+        QTest::qWait(20);
+        CHECK(CommandHistory::load().isEmpty());
+
+        paletteAction->trigger();
+        search->setText(QStringLiteral("Status Bar"));
+        CHECK(!paletteRows(list).contains(QStringLiteral("Suggested")));
+        QTest::keyClick(search, Qt::Key_Return);
+        CHECK(waitFor([] { return !CommandHistory::load().isEmpty(); }));
+        CHECK(CommandHistory::load() == QStringList({ statusBarId }));
+
+        paletteAction->trigger();
+        const QStringList secondRun = paletteRows(list);
+        CHECK(secondRun.size() >= 4 && secondRun.at(0) == QStringLiteral("Recently Used")
+              && secondRun.at(1) == QStringLiteral("Status Bar")
+              && secondRun.at(2) == QStringLiteral("All Commands"));
+        CHECK(!secondRun.contains(QStringLiteral("Suggested")));
+        CHECK(secondRun.count(QStringLiteral("Status Bar")) == 1);
+        // Enter runs the preselected recent command.
+        const bool statusBarBefore = window.statusBar()->isVisibleTo(&window);
+        QTest::keyClick(search, Qt::Key_Return);
+        CHECK(waitFor([&window, statusBarBefore] {
+            return window.statusBar()->isVisibleTo(&window) != statusBarBefore;
+        }));
+        CHECK(CommandHistory::load() == QStringList({ statusBarId }));
+        window.findChild<MarkdownEditor*>()->document()->setModified(false);
+    }
+
+    {
+        // A restarted app reads the same history.
+        MainWindow window(nullptr, MainWindow::StartupMode::TransferTarget);
+        QAction* paletteAction = paletteActionOf(window);
+        CHECK(paletteAction);
+        if (!paletteAction)
+            return;
+        paletteAction->trigger();
+        auto* popup = window.findChild<CommandPalettePopup*>();
+        auto* list = popup ? popup->findChild<QListWidget*>(QStringLiteral("commandPaletteList")) : nullptr;
+        CHECK(list);
+        if (!list)
+            return;
+        const QStringList rows = paletteRows(list);
+        CHECK(rows.size() >= 2 && rows.at(0) == QStringLiteral("Recently Used")
+              && rows.at(1) == QStringLiteral("Status Bar"));
+
+        // Restore Defaults clears QSettings; the next open is a first run.
+        popup->hide();
+        QSettings().clear();
+        paletteAction->trigger();
+        CHECK(paletteRows(list).mid(0, suggested.size()) == suggested);
+        popup->hide();
+    }
+}
 }
 
 int main(int argc, char* argv[])
@@ -652,6 +785,7 @@ int main(int argc, char* argv[])
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings.path());
     run();
+    runCommandPaletteHistory();
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }
