@@ -341,6 +341,37 @@ void fontProfiles()
                                  QStringLiteral("Windows Native"), QStringLiteral("Modern"),
                                  QStringLiteral("Typst Built-in"), QStringLiteral("Template-defined") }));
 
+    // Dropdown tooltips come from the same family table the export uses.
+    CHECK(TypstFonts::description(Profile::Automatic)
+          == QString::fromUtf8("Automatically selects the first available profile:\n"
+                               "Academic \u2192 Windows Native \u2192 Typst Built-in\n\n"
+                               "Modern is available through manual selection only."));
+    CHECK(TypstFonts::description(Profile::Academic)
+          == QStringLiteral("Professional scientific and academic typography.\n\n"
+                            "Serif: STIX Two Text\nSans-serif: Source Sans 3\n"
+                            "Monospace: DejaVu Sans Mono\nMath: STIX Two Math"));
+    CHECK(TypstFonts::description(Profile::WindowsNative)
+          == QStringLiteral("Familiar Windows document typography.\n\n"
+                            "Serif: Cambria\nSans-serif: Calibri\nMonospace: Consolas\nMath: Cambria Math"));
+    CHECK(TypstFonts::description(Profile::Modern)
+          == QStringLiteral("Contemporary sans-serif typography.\n\n"
+                            "Serif: Cambria\nSans-serif: Segoe UI\nMonospace: Consolas\nMath: Cambria Math"));
+    CHECK(TypstFonts::description(Profile::TypstBuiltIn)
+          == QStringLiteral("LaTeX-style typography using Typst's embedded fonts.\n\n"
+                            "Text: New Computer Modern\nMonospace: DejaVu Sans Mono\n"
+                            "Math: New Computer Modern Math\n\n"
+                            "Uses Libertinus Serif for text when New Computer Modern\n"
+                            "is unavailable in older Typst versions."));
+    CHECK(TypstFonts::description(Profile::TemplateDefined)
+          == QStringLiteral("Uses the typography defined by the Typst template.\n\n"
+                            "Application-managed font profiles are bypassed."));
+    for (const Profile profile : TypstFonts::Choices) {
+        const TypstFonts::Families f = TypstFonts::families(profile);
+        const QString tip = TypstFonts::description(profile);
+        for (const QString& family : { f.serif, f.sans, f.mono, f.math })
+            CHECK(tip.contains(family));
+    }
+
     // Settings: Automatic by default and after the key is removed (Restore Defaults).
     const QString key = QString::fromLatin1(TypstFonts::SettingsKey);
     CHECK(key == QStringLiteral("typst/fontProfile"));

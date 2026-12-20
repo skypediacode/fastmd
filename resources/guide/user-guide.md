@@ -509,7 +509,7 @@ in the Command Palette (`F1`).
   puts the original back and keeps your copy as `template.typ.bak`). Mermaid
   diagrams are exported as code.
 - **Font profile** (same place) chooses the PDF's fonts as one coordinated
-  set:
+  set (hover a profile in the list to see its fonts):
 
   | Profile | Text | Sans-serif | Code | Math |
   |---|---|---|---|---|

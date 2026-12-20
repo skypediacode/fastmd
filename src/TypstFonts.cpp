@@ -124,6 +124,49 @@ QString displayName(Profile profile)
     return {};
 }
 
+QString description(Profile profile)
+{
+    QStringList lines;
+    switch (profile) {
+    case Profile::Automatic: {
+        QStringList order;
+        for (const Profile choice : AutomaticOrder)
+            order << displayName(choice);
+        return QObject::tr("Automatically selects the first available profile:") + u'\n'
+            + order.join(QStringLiteral(" \u2192 ")) + QStringLiteral("\n\n")
+            + QObject::tr("%1 is available through manual selection only.").arg(displayName(Profile::Modern));
+    }
+    case Profile::TemplateDefined:
+        return QObject::tr("Uses the typography defined by the Typst template.") + QStringLiteral("\n\n")
+            + QObject::tr("Application-managed font profiles are bypassed.");
+    case Profile::Academic:
+        lines << QObject::tr("Professional scientific and academic typography.");
+        break;
+    case Profile::WindowsNative:
+        lines << QObject::tr("Familiar Windows document typography.");
+        break;
+    case Profile::Modern:
+        lines << QObject::tr("Contemporary sans-serif typography.");
+        break;
+    case Profile::TypstBuiltIn:
+        lines << QObject::tr("LaTeX-style typography using Typst's embedded fonts.");
+        break;
+    }
+    lines << QString();
+    const Families f = families(profile);
+    if (f.serif == f.sans)
+        lines << QObject::tr("Text: %1").arg(f.serif);
+    else
+        lines << QObject::tr("Serif: %1").arg(f.serif) << QObject::tr("Sans-serif: %1").arg(f.sans);
+    lines << QObject::tr("Monospace: %1").arg(f.mono) << QObject::tr("Math: %1").arg(f.math);
+    if (profile == Profile::TypstBuiltIn) {
+        lines << QString()
+              << QObject::tr("Uses %1 for text when %2\nis unavailable in older Typst versions.")
+                     .arg(families(profile, true).serif, f.serif);
+    }
+    return lines.join(u'\n');
+}
+
 Profile stored()
 {
     return fromKey(QSettings().value(QLatin1StringView(SettingsKey)).toString());

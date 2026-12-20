@@ -7,6 +7,7 @@
 #include "MainWindow.h"
 #include "PreferencesDialog.h"
 #include "PreferencesTargets.h"
+#include "TypstFonts.h"
 
 #include <QAbstractButton>
 #include <QAbstractItemView>
@@ -17,6 +18,7 @@
 #include <QDir>
 #include <QFile>
 #include <QHash>
+#include <QHelpEvent>
 #include <QPointer>
 #include <QPushButton>
 #include <QRadioButton>
@@ -27,8 +29,10 @@
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QToolTip>
 
 #include <cstdio>
+#include <iterator>
 #include <functional>
 
 namespace {
@@ -589,6 +593,75 @@ void paletteOpensPreferencesOnTheControl()
 
 } // namespace
 
+// Font profile tooltips: each popup row carries its profile's description, and
+// the closed combo shows the selected one, following every selection change.
+// Pure text from TypstFonts: hovering lists no fonts and runs no Typst.
+void fontProfileTooltips()
+{
+    PreferencesDialog dialog;
+    dialog.show();
+    settle();
+    QComboBox* combo = nullptr;
+    for (QComboBox* candidate : dialog.findChildren<QComboBox*>())
+        if (candidate->accessibleName() == QLatin1StringView("Professional PDF font profile"))
+            combo = candidate;
+    CHECK(combo);
+    if (!combo)
+        return;
+    QTabWidget* tabs = dialog.findChild<QTabWidget*>();
+    for (int i = 0; tabs && i < tabs->count(); ++i)
+        if (tabs->widget(i)->isAncestorOf(combo))
+            tabs->setCurrentIndex(i);
+    settle();
+
+    CHECK(combo->count() == int(std::size(TypstFonts::Choices)));
+    for (int i = 0; i < combo->count(); ++i) {
+        const TypstFonts::Profile profile = TypstFonts::Choices[i];
+        CHECK(combo->itemText(i) == TypstFonts::displayName(profile));
+        CHECK(combo->itemData(i, Qt::ToolTipRole).toString() == TypstFonts::description(profile));
+    }
+    CHECK(dialog.typstFontProfile() == TypstFonts::Profile::Automatic);
+    CHECK(combo->toolTip() == TypstFonts::description(TypstFonts::Profile::Automatic));
+    for (const TypstFonts::Profile profile : TypstFonts::Choices) {
+        dialog.setTypstFontProfile(profile);
+        CHECK(combo->toolTip() == TypstFonts::description(profile));
+    }
+    combo->setCurrentIndex(2);
+    CHECK(combo->toolTip() == TypstFonts::description(TypstFonts::Profile::WindowsNative));
+    // Restore Defaults clears the key; the next dialog reads Automatic.
+    dialog.setTypstFontProfile(TypstFonts::fromKey(QString()));
+    CHECK(combo->toolTip() == TypstFonts::description(TypstFonts::Profile::Automatic));
+
+    // The closed combo shows the selected profile's text on hover.
+    dialog.setTypstFontProfile(TypstFonts::Profile::Modern);
+    const QPoint comboCentre = combo->rect().center();
+    QHelpEvent comboHelp(QEvent::ToolTip, comboCentre, combo->mapToGlobal(comboCentre));
+    QApplication::sendEvent(combo, &comboHelp);
+    CHECK(QToolTip::text() == TypstFonts::description(TypstFonts::Profile::Modern));
+    QToolTip::hideText();
+
+    // An expanded row shows its own profile, not the selected one, and the
+    // popup still selects and dismisses normally.
+    combo->showPopup();
+    settle();
+    QAbstractItemView* view = combo->view();
+    CHECK(view && view->isVisible());
+    if (view && view->isVisible()) {
+        const QModelIndex row = view->model()->index(4, 0);
+        const QPoint rowCentre = view->visualRect(row).center();
+        QHelpEvent rowHelp(QEvent::ToolTip, rowCentre, view->viewport()->mapToGlobal(rowCentre));
+        QApplication::sendEvent(view->viewport(), &rowHelp);
+        CHECK(QToolTip::text() == TypstFonts::description(TypstFonts::Profile::TypstBuiltIn));
+        QToolTip::hideText();
+        CHECK(view->isVisible());
+        combo->hidePopup();
+        settle();
+        CHECK(!view->isVisible());
+    }
+    CHECK(dialog.typstFontProfile() == TypstFonts::Profile::Modern);
+    dialog.reject();
+}
+
 int main(int argc, char* argv[])
 {
     if (QDir(QStringLiteral(FASTMD_QT_PLATFORMS_DIR)).exists(QStringLiteral("qoffscreen.dll")))
@@ -610,6 +683,7 @@ int main(int argc, char* argv[])
     disabledTargetsFallBackToTheirParentSetting();
     paletteOpensPreferencesOnTheControl();
     recentLimitsAndLayout();
+    fontProfileTooltips();
 
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

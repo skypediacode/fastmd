@@ -819,11 +819,19 @@ void PreferencesDialog::setupFilesTab(QWidget* tab)
     m_typstFontProfileCombo->setProperty("preferencesCombo", true);
     m_typstFontProfileCombo->setMinimumWidth(260);
     m_typstFontProfileCombo->setFixedHeight(32);
-    for (const TypstFonts::Profile profile : TypstFonts::Choices)
+    for (const TypstFonts::Profile profile : TypstFonts::Choices) {
         m_typstFontProfileCombo->addItem(TypstFonts::displayName(profile), TypstFonts::key(profile));
+        m_typstFontProfileCombo->setItemData(m_typstFontProfileCombo->count() - 1,
+                                             TypstFonts::description(profile), Qt::ToolTipRole);
+    }
+    // Popup rows show their own ToolTipRole; the closed combo mirrors the selected row.
+    const auto syncFontProfileTip = [combo = m_typstFontProfileCombo]() {
+        combo->setToolTip(combo->currentData(Qt::ToolTipRole).toString());
+    };
+    syncFontProfileTip();
+    connect(m_typstFontProfileCombo, &QComboBox::currentIndexChanged, this, syncFontProfileTip);
     const QString fontProfileTip = tr("Select a coordinated font set for Professional PDF exports. "
                                       "Custom templates may override the selected font profile.");
-    m_typstFontProfileCombo->setToolTip(fontProfileTip);
     m_typstFontProfileCombo->setAccessibleName(tr("Professional PDF font profile"));
     m_typstFontProfileCombo->setAccessibleDescription(fontProfileTip);
     fontProfileLabel->setBuddy(m_typstFontProfileCombo);

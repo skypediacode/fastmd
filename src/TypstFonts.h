@@ -53,6 +53,9 @@ Families embeddedFallback();
 QString key(Profile profile);                 // "academic", "windows-native", ...
 Profile fromKey(const QString& key);          // unknown or empty -> Automatic
 QString displayName(Profile profile);         // "Windows Native"; Automatic adds "(Recommended)"
+// Plain-text tooltip for the Preferences dropdown, built from families(),
+// AutomaticOrder and embeddedFallback(). Pure text: no font lookup.
+QString description(Profile profile);
 
 inline constexpr const char* SettingsKey = "typst/fontProfile";
 // QSettings; GUI thread. A missing key is Automatic (also after Restore Defaults).
