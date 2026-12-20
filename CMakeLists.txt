@@ -271,6 +271,7 @@ set(SOURCES
     src/ExportFormats.cpp
     src/TypstCompiler.cpp
     src/TypstExport.cpp
+    src/TypstFonts.cpp
     src/TypstSetup.cpp
     src/MarkdownPreviewRenderer.cpp
     src/MathRenderer.cpp
@@ -870,7 +871,9 @@ foreach(_fmtdir epub latex rtf)
         COMMENT "Bundling ${_fmtdir} export styling")
 endforeach()
 
-# Bundle the Professional PDF template and Lua filter next to the executable.
+# Bundle the Professional PDF template, Lua filter and fonts (typst/fonts:
+# STIX Two and Source Sans 3, passed to Typst with --font-path, never
+# installed in Windows) next to the executable.
 # This is a build dependency rather than a POST_BUILD action: a POST_BUILD copy
 # runs only when the executable relinks, so editing only fastmd-template.typ
 # would leave the already-built executable using the stale template.
@@ -988,7 +991,8 @@ if(FASTMD_BUILD_TESTS)
         $<TARGET_PROPERTY:FastMD,INCLUDE_DIRECTORIES>)
     target_compile_definitions(TypstExportTest PRIVATE
         $<TARGET_PROPERTY:FastMD,COMPILE_DEFINITIONS>
-        FASTMD_QT_PLATFORMS_DIR="$<TARGET_FILE_DIR:Qt6::Core>/../plugins/platforms")
+        FASTMD_QT_PLATFORMS_DIR="$<TARGET_FILE_DIR:Qt6::Core>/../plugins/platforms"
+        FASTMD_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures")
     target_compile_options(TypstExportTest PRIVATE
         $<TARGET_PROPERTY:FastMD,COMPILE_OPTIONS>)
     target_link_libraries(TypstExportTest PRIVATE

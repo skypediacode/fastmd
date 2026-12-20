@@ -5,23 +5,34 @@
 // FastMD writes `fastmd-settings` (Page Setup, Header & Footer, document
 // metadata) above this template and applies it below with
 //   #show: fastmd-template.with(fastmd-settings)
-// so the exported .typ compiles on its own: `typst compile Report.typ`.
+// so the exported .typ compiles on its own: `typst compile Report.typ`
+// (add --font-path "<FastMD folder>\typst\fonts" for the bundled fonts).
 //
 // To customize: File > Preferences > Files > Edit Template. Change the values
 // in the "Design" section; keep the name `fastmd-template` and its two
-// parameters. Restore Template brings this version back.
+// parameters. Margins, spacing, headings, headers and footers can change
+// while the Font profile keeps choosing the fonts. Restore Template brings
+// this version back; changing the Font profile never edits this file.
 // ============================================================================
 
-// Font candidates, first available wins. Libertinus Serif, New Computer
-// Modern Math and DejaVu Sans Mono are built into Typst, so every list ends
-// with a font that always exists. FastMD lists the optional families missing
-// on this computer in `settings.missing-fonts` and they are skipped, which
-// avoids "unknown font family" warnings.
-#let fastmd-fonts = (
-  serif: ("STIX Two Text", "Times New Roman", "Libertinus Serif"),
-  sans: ("Source Sans 3", "Segoe UI", "Arial", "Libertinus Serif"),
-  mono: ("DejaVu Sans Mono", "Consolas", "Courier New"),
+// Fonts. FastMD writes `settings.fonts` from Preferences > Files > Font
+// profile: one coordinated set (Academic, Windows Native, Modern or Typst
+// Built-in) that it has checked is complete for your Typst. Text lists name
+// the math font second, for symbols the text face lacks (arrows, ∀ ∈ ≤ √),
+// and every list ends with a font built into Typst, so the .typ still
+// compiles on a computer without the profile's fonts. With
+// "Template-defined" `settings.fonts` is none and these defaults are used
+// instead (the Academic set).
+//
+// STIX Two and Source Sans 3 come with FastMD (its typst\fonts folder) and
+// are passed to Typst with --font-path; they are not installed in Windows.
+#let fastmd-default-fonts = (
+  serif: ("STIX Two Text", "STIX Two Math", "Libertinus Serif"),
+  sans: ("Source Sans 3", "STIX Two Math", "Libertinus Serif"),
+  mono: ("DejaVu Sans Mono",),
   math: ("STIX Two Math", "New Computer Modern Math"),
+  body: "serif",    // "serif" or "sans": paragraphs, lists, tables
+  heading: "serif", // "serif" or "sans": headings
 )
 
 // Horizontal rules. Weavon writes `#divider()`, an element Typst added in
@@ -78,17 +89,23 @@
   )
   let number-headings = false // true: 1., 1.1., like LaTeX \section
   let justify = true
+
+  // Fonts: the Font profile chosen in Preferences, else the defaults above.
+  let fonts = settings.at("fonts", default: none)
+  if fonts == none { fonts = fastmd-default-fonts }
+  // Your own fonts take precedence over any profile when set here, e.g.
+  //   fonts = (..fonts, serif: ("Georgia", "Libertinus Serif"))
+  //   fonts = (..fonts, mono: ("Cascadia Mono", "DejaVu Sans Mono"))
+  //   fonts = (..fonts, body: "sans", heading: "sans")
+  // To change the defaults only, edit fastmd-default-fonts and choose
+  // "Template-defined" in Preferences.
   // ---------------------------------------------------------------------------
 
-  let missing = settings.at("missing-fonts", default: ())
-  let pick(candidates) = {
-    let found = candidates.filter(f => f not in missing)
-    if found.len() == 0 { candidates } else { found }
-  }
-  let serif = pick(fastmd-fonts.serif)
-  let sans = pick(fastmd-fonts.sans)
-  let mono = pick(fastmd-fonts.mono)
-  let math-font = pick(fastmd-fonts.math)
+  let body-font = fonts.at(fonts.at("body", default: "serif"))
+  let heading-font = fonts.at(fonts.at("heading", default: "serif"))
+  let sans = fonts.sans
+  let mono = fonts.mono
+  let math-font = fonts.math
 
   let doc = settings.document
   set document(
@@ -112,7 +129,7 @@
   )
 
   // Text and paragraphs: close to Typst's defaults.
-  set text(font: serif, size: body-size, lang: doc.lang)
+  set text(font: body-font, size: body-size, lang: doc.lang)
   set par(justify: justify, first-line-indent: 0pt, leading: 0.65em, spacing: 0.8em)
 
   // Headings: more room above than below, so each heading belongs to the text
@@ -121,7 +138,7 @@
   show heading: it => {
     let i = calc.min(it.level, 6) - 1
     let gap = heading-gaps.at(calc.min(i, 3))
-    set text(font: serif, size: heading-sizes.at(i), weight: heading-weights.at(i))
+    set text(font: heading-font, size: heading-sizes.at(i), weight: heading-weights.at(i))
     set block(above: gap.above, below: gap.below, sticky: true)
     it
   }

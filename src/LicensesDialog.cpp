@@ -95,6 +95,13 @@ LicensesDialog::LicensesDialog(QWidget* parent)
         { QStringLiteral("Material Icons"), tr("bundled"), QStringLiteral("Apache License 2.0"),
           QStringLiteral("https://fonts.google.com/icons"),
           QStringLiteral(":/licenses/materialicons-Apache-2.0.txt") },
+        // Bundled in typst\fonts for Professional PDF export (OFL-1.1).
+        { QStringLiteral("STIX Two Text and STIX Two Math"), QStringLiteral("2.13 b171"), QStringLiteral("SIL Open Font License 1.1"),
+          QStringLiteral("https://github.com/stipub/stixfonts"),
+          QStringLiteral(":/licenses/stix-two-OFL-1.1.txt") },
+        { QStringLiteral("Source Sans 3"), QStringLiteral("3.052R"), QStringLiteral("SIL Open Font License 1.1"),
+          QStringLiteral("https://github.com/adobe-fonts/source-sans"),
+          QStringLiteral(":/licenses/source-sans-3-OFL-1.1.txt") },
         { QStringLiteral("Codicons"), QStringLiteral("0.0.46-24"), QStringLiteral("Creative Commons Attribution 4.0"),
           QStringLiteral("https://github.com/microsoft/vscode-codicons"),
           QStringLiteral(":/licenses/codicons-CC-BY-4.0.txt") },

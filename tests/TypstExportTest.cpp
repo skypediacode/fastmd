@@ -15,7 +15,6 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QImage>
 #include <QJsonArray>
@@ -29,6 +28,8 @@
 #include <QTemporaryDir>
 
 #include <cstdio>
+#include <tuple>
+#include <utility>
 
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
@@ -229,7 +230,53 @@ void settingsDictionary()
     CHECK(block.contains(QStringLiteral("title: \"Report\",")));
     CHECK(block.contains(QStringLiteral("author: (),")));
     CHECK(block.contains(QStringLiteral("lang: \"en\",")));
+    CHECK(block.contains(QStringLiteral("fonts: none,")));
     CHECK(block.contains(QStringLiteral("missing-fonts: (),")));
+
+    // Each role: the profile's family (text roles then its math font, for
+    // symbols), then the Typst Built-in one.
+    settings.fontProfile = TypstFonts::Profile::Academic;
+    block = TypstExport::settingsBlock(settings);
+    CHECK(block.contains(QStringLiteral("profile: \"academic\",")));
+    CHECK(block.contains(QStringLiteral("serif: (\"STIX Two Text\", \"STIX Two Math\", \"Libertinus Serif\"),")));
+    CHECK(block.contains(QStringLiteral("sans: (\"Source Sans 3\", \"STIX Two Math\", \"Libertinus Serif\"),")));
+    CHECK(block.contains(QStringLiteral("mono: (\"DejaVu Sans Mono\",),")));
+    CHECK(block.contains(QStringLiteral("math: (\"STIX Two Math\", \"New Computer Modern Math\"),")));
+    CHECK(block.contains(QStringLiteral("body: \"serif\",")) && block.contains(QStringLiteral("heading: \"serif\",")));
+    const QString windows = TypstExport::fontsEntry(TypstFonts::Profile::WindowsNative);
+    CHECK(windows.contains(QStringLiteral("serif: (\"Cambria\", \"Cambria Math\", \"Libertinus Serif\"),")));
+    CHECK(windows.contains(QStringLiteral("sans: (\"Calibri\", \"Cambria Math\", \"Libertinus Serif\"),")));
+    CHECK(windows.contains(QStringLiteral("mono: (\"Consolas\", \"DejaVu Sans Mono\"),")));
+    CHECK(windows.contains(QStringLiteral("math: (\"Cambria Math\", \"New Computer Modern Math\"),")));
+    const QString modern = TypstExport::fontsEntry(TypstFonts::Profile::Modern);
+    CHECK(modern.contains(QStringLiteral("sans: (\"Segoe UI\", \"Cambria Math\", \"Libertinus Serif\"),")));
+    CHECK(modern.contains(QStringLiteral("body: \"sans\",")) && modern.contains(QStringLiteral("heading: \"sans\",")));
+    const QString builtIn = TypstExport::fontsEntry(TypstFonts::Profile::TypstBuiltIn);
+    CHECK(builtIn.contains(QStringLiteral("profile: \"typst-built-in\",")));
+    CHECK(builtIn.contains(QStringLiteral(
+        "serif: (\"New Computer Modern\", \"New Computer Modern Math\", \"Libertinus Serif\"),")));
+    CHECK(builtIn.contains(QStringLiteral(
+        "sans: (\"New Computer Modern\", \"New Computer Modern Math\", \"Libertinus Serif\"),")));
+    CHECK(builtIn.contains(QStringLiteral("mono: (\"DejaVu Sans Mono\",),")));
+    CHECK(builtIn.contains(QStringLiteral("math: (\"New Computer Modern Math\",),")));
+    CHECK(builtIn.contains(QStringLiteral("body: \"serif\",")) && builtIn.contains(QStringLiteral("heading: \"serif\",")));
+    // The predefined variant for a Typst without New Computer Modern.
+    const QString compat = TypstExport::fontsEntry(TypstFonts::Profile::TypstBuiltIn, true);
+    CHECK(compat.contains(QStringLiteral("profile: \"typst-built-in\",")));
+    CHECK(compat.contains(QStringLiteral("serif: (\"Libertinus Serif\", \"New Computer Modern Math\"),")));
+    CHECK(compat.contains(QStringLiteral("sans: (\"Libertinus Serif\", \"New Computer Modern Math\"),")));
+    CHECK(compat.contains(QStringLiteral("math: (\"New Computer Modern Math\",),")));
+    CHECK(!compat.contains(QStringLiteral("\"New Computer Modern\"")));
+    // Only Typst Built-in has a variant.
+    CHECK(TypstExport::fontsEntry(TypstFonts::Profile::Academic, true)
+          == TypstExport::fontsEntry(TypstFonts::Profile::Academic));
+    settings.fontProfile = TypstFonts::Profile::TypstBuiltIn;
+    settings.fontCompatibility = true;
+    CHECK(TypstExport::settingsBlock(settings).contains(QStringLiteral("serif: (\"Libertinus Serif\", \"New Computer Modern Math\"),")));
+    settings.fontCompatibility = false;
+    CHECK(TypstExport::fontsEntry(TypstFonts::Profile::Automatic) == QStringLiteral("none"));
+    CHECK(TypstExport::fontsEntry(TypstFonts::Profile::TemplateDefined) == QStringLiteral("none"));
+    settings.fontProfile = TypstFonts::Profile::TemplateDefined;
 
     settings.pageSizeMm = QSizeF(215.9, 279.4);
     settings.landscape = true;
@@ -267,6 +314,156 @@ void settingsDictionary()
     CHECK(TypstExport::documentLanguage(QStringLiteral("# Review\n\nFind every value of the parameter."))
           == QStringLiteral("en"));
     CHECK(TypstExport::documentLanguage(QStringLiteral("Café crème")) == QStringLiteral("en"));
+}
+
+QSet<QString> familySet(std::initializer_list<const char*> names)
+{
+    QSet<QString> out;
+    for (const char* name : names)
+        out.insert(QString::fromLatin1(name).toCaseFolded());
+    return out;
+}
+
+void fontProfiles()
+{
+    using TypstFonts::Profile;
+    // Persisted by name; anything unknown is Automatic.
+    for (const Profile profile : TypstFonts::Choices)
+        CHECK(TypstFonts::fromKey(TypstFonts::key(profile)) == profile);
+    CHECK(TypstFonts::fromKey(QString()) == Profile::Automatic);
+    CHECK(TypstFonts::fromKey(QStringLiteral("3")) == Profile::Automatic);
+    CHECK(TypstFonts::key(Profile::WindowsNative) == QStringLiteral("windows-native"));
+    CHECK(TypstFonts::key(Profile::TemplateDefined) == QStringLiteral("template-defined"));
+    QStringList names;
+    for (const Profile profile : TypstFonts::Choices)
+        names << TypstFonts::displayName(profile);
+    CHECK(names == QStringList({ QStringLiteral("Automatic (Recommended)"), QStringLiteral("Academic"),
+                                 QStringLiteral("Windows Native"), QStringLiteral("Modern"),
+                                 QStringLiteral("Typst Built-in"), QStringLiteral("Template-defined") }));
+
+    // Settings: Automatic by default and after the key is removed (Restore Defaults).
+    const QString key = QString::fromLatin1(TypstFonts::SettingsKey);
+    CHECK(key == QStringLiteral("typst/fontProfile"));
+    CHECK(TypstFonts::stored() == Profile::Automatic);
+    TypstFonts::store(Profile::Modern);
+    CHECK(QSettings().value(key).toString() == QStringLiteral("modern"));
+    CHECK(TypstFonts::stored() == Profile::Modern);
+    TypstFonts::store(Profile::TemplateDefined);
+    CHECK(TypstFonts::stored() == Profile::TemplateDefined);
+    QSettings().clear();
+    CHECK(TypstFonts::stored() == Profile::Automatic);
+    TypstFonts::store(Profile::Automatic);
+    CHECK(!QSettings().contains(key));
+
+    CHECK(TypstFonts::requiredFamilies(Profile::Academic)
+          == QStringList({ QStringLiteral("STIX Two Text"), QStringLiteral("Source Sans 3"),
+                           QStringLiteral("DejaVu Sans Mono"), QStringLiteral("STIX Two Math") }));
+    CHECK(TypstFonts::requiredFamilies(Profile::TypstBuiltIn)
+          == QStringList({ QStringLiteral("New Computer Modern"), QStringLiteral("DejaVu Sans Mono"),
+                           QStringLiteral("New Computer Modern Math") }));
+    CHECK(TypstFonts::requiredFamilies(Profile::TypstBuiltIn, true)
+          == QStringList({ QStringLiteral("Libertinus Serif"), QStringLiteral("DejaVu Sans Mono"),
+                           QStringLiteral("New Computer Modern Math") }));
+    CHECK(TypstFonts::requiredFamilies(Profile::Academic, true) == TypstFonts::requiredFamilies(Profile::Academic));
+    CHECK(TypstFonts::requiredFamilies(Profile::TemplateDefined).isEmpty());
+
+    const QSet<QString> embedded = familySet({ "Libertinus Serif", "DejaVu Sans Mono", "New Computer Modern",
+                                               "New Computer Modern Math" });
+    const QSet<QString> bundled = familySet({ "STIX Two Text", "STIX Two Math", "Source Sans 3" });
+    const QSet<QString> windows = familySet({ "Cambria", "Cambria Math", "Calibri", "Consolas", "Segoe UI" });
+    const QSet<QString> everything = embedded + bundled + windows;
+
+    // Automatic: Academic first, silently.
+    TypstFonts::Resolution r = TypstFonts::resolve(Profile::Automatic, everything);
+    CHECK(r.ok && r.used == Profile::Academic && r.note.isEmpty() && r.missing.isEmpty());
+    CHECK(!TypstFonts::fellBack(Profile::Automatic, r));
+    // No bundled fonts: Windows Native, still silently.
+    r = TypstFonts::resolve(Profile::Automatic, embedded + windows);
+    CHECK(r.ok && r.used == Profile::WindowsNative && r.note.isEmpty());
+    CHECK(TypstFonts::fellBack(Profile::Automatic, r));
+    // Windows Native incomplete (no Cambria Math): never a mixed set.
+    QSet<QString> partial = embedded + windows;
+    partial.remove(QStringLiteral("cambria math"));
+    r = TypstFonts::resolve(Profile::Automatic, partial);
+    CHECK(r.ok && r.used == Profile::TypstBuiltIn && !r.compatibility && r.note.isEmpty());
+    // A Typst without New Computer Modern: Typst Built-in's predefined
+    // Libertinus Serif variant, silently for Automatic, noted when chosen.
+    QSet<QString> noNcm = embedded;
+    noNcm.remove(QStringLiteral("new computer modern"));
+    r = TypstFonts::resolve(Profile::Automatic, noNcm);
+    CHECK(r.ok && r.used == Profile::TypstBuiltIn && r.compatibility && r.note.isEmpty());
+    CHECK(TypstFonts::fellBack(Profile::Automatic, r));
+    r = TypstFonts::resolve(Profile::TypstBuiltIn, noNcm);
+    CHECK(r.ok && r.used == Profile::TypstBuiltIn && r.compatibility);
+    CHECK(r.missing == QStringList({ QStringLiteral("New Computer Modern") }));
+    CHECK(r.note.contains(QStringLiteral("Libertinus Serif")));
+    CHECK(TypstFonts::fellBack(Profile::TypstBuiltIn, r));
+    r = TypstFonts::resolve(Profile::Modern, noNcm);
+    CHECK(r.ok && r.used == Profile::TypstBuiltIn && r.compatibility && r.note.contains(QStringLiteral("Modern")));
+    // Without New Computer Modern Math there is no Typst Built-in at all.
+    QSet<QString> noMath = embedded;
+    noMath.remove(QStringLiteral("new computer modern math"));
+    r = TypstFonts::resolve(Profile::TypstBuiltIn, noMath);
+    CHECK(!r.ok && r.error.contains(QStringLiteral("New Computer Modern Math")));
+    // Modern never takes part in Automatic.
+    r = TypstFonts::resolve(Profile::Automatic, embedded + familySet({ "Cambria", "Cambria Math", "Segoe UI", "Consolas" }));
+    CHECK(r.ok && r.used == Profile::TypstBuiltIn);
+    // Family names compare without case, as Typst does.
+    r = TypstFonts::resolve(Profile::Automatic, TypstFonts::parseFamilies(QStringLiteral(
+        "STIX TWO TEXT\r\nstix two math\nSource Sans 3\nDejaVu Sans Mono\n\n")));
+    CHECK(r.ok && r.used == Profile::Academic);
+
+    // Explicit choices are used when complete...
+    for (const Profile profile : { Profile::Academic, Profile::WindowsNative, Profile::Modern, Profile::TypstBuiltIn }) {
+        r = TypstFonts::resolve(profile, everything);
+        CHECK(r.ok && r.used == profile && r.note.isEmpty());
+        CHECK(!TypstFonts::fellBack(profile, r));
+    }
+    // ...and otherwise replaced in Automatic order, with a note naming both.
+    QSet<QString> noSegoe = everything;
+    noSegoe.remove(QStringLiteral("segoe ui"));
+    r = TypstFonts::resolve(Profile::Modern, noSegoe);
+    CHECK(r.ok && r.used == Profile::Academic);
+    CHECK(r.missing == QStringList({ QStringLiteral("Segoe UI") }));
+    CHECK(r.note.contains(QStringLiteral("Modern")) && r.note.contains(QStringLiteral("Segoe UI"))
+          && r.note.contains(QStringLiteral("Academic")));
+    CHECK(TypstFonts::fellBack(Profile::Modern, r));
+    r = TypstFonts::resolve(Profile::Academic, embedded + windows);
+    CHECK(r.ok && r.used == Profile::WindowsNative);
+    CHECK(r.missing == QStringList({ QStringLiteral("STIX Two Text"), QStringLiteral("Source Sans 3"),
+                                     QStringLiteral("STIX Two Math") }));
+    CHECK(r.note.contains(QStringLiteral("Windows Native")));
+    r = TypstFonts::resolve(Profile::WindowsNative, embedded);
+    CHECK(r.ok && r.used == Profile::TypstBuiltIn && !r.note.isEmpty());
+
+    // Nothing complete: a diagnostic, not an arbitrary mix.
+    r = TypstFonts::resolve(Profile::Automatic, familySet({ "Arial", "STIX Two Text" }));
+    CHECK(!r.ok && !r.error.isEmpty());
+    CHECK(r.error.contains(QStringLiteral("New Computer Modern Math")) && r.error.contains(QStringLiteral("Template-defined")));
+    r = TypstFonts::resolve(Profile::Modern, {});
+    CHECK(!r.ok && r.error.contains(QStringLiteral("Segoe UI")));
+
+    // Template-defined needs no fonts at all.
+    r = TypstFonts::resolve(Profile::TemplateDefined, {});
+    CHECK(r.ok && r.used == Profile::TemplateDefined && r.note.isEmpty());
+    CHECK(!TypstFonts::fellBack(Profile::TemplateDefined, r));
+
+    // Bundled with the build: the template folder's fonts and their licences.
+    const QString fontDir = TypstFonts::bundledFontDir();
+    CHECK(!fontDir.isEmpty());
+    for (const char* name : { "STIXTwo/STIXTwoText-Regular.otf", "STIXTwo/STIXTwoText-Italic.otf",
+                              "STIXTwo/STIXTwoText-Medium.otf", "STIXTwo/STIXTwoText-MediumItalic.otf",
+                              "STIXTwo/STIXTwoText-SemiBold.otf", "STIXTwo/STIXTwoText-SemiBoldItalic.otf",
+                              "STIXTwo/STIXTwoText-Bold.otf", "STIXTwo/STIXTwoText-BoldItalic.otf",
+                              "STIXTwo/STIXTwoMath-Regular.otf", "STIXTwo/OFL.txt",
+                              "SourceSans3/SourceSans3-Regular.otf", "SourceSans3/SourceSans3-It.otf",
+                              "SourceSans3/SourceSans3-Medium.otf", "SourceSans3/SourceSans3-MediumIt.otf",
+                              "SourceSans3/SourceSans3-Semibold.otf", "SourceSans3/SourceSans3-SemiboldIt.otf",
+                              "SourceSans3/SourceSans3-Bold.otf", "SourceSans3/SourceSans3-BoldIt.otf",
+                              "SourceSans3/LICENSE.md" })
+        CHECK(QFileInfo(fontDir + QLatin1Char('/') + QLatin1String(name)).isFile());
+    CHECK(readText(fontDir + QStringLiteral("/STIXTwo/OFL.txt")).contains(QStringLiteral("SIL OPEN FONT LICENSE Version 1.1")));
+    CHECK(readText(fontDir + QStringLiteral("/SourceSans3/LICENSE.md")).contains(QStringLiteral("Copyright 2010-2022 Adobe")));
 }
 
 void outputPathsAndPackages()
@@ -420,6 +617,44 @@ void templates(const QTemporaryDir& scratch)
     CHECK(readText(user + QStringLiteral(".bak")).startsWith(QStringLiteral("// my edits")));
     CHECK(!TypstExport::ensureUserTemplate(scratch.filePath(QStringLiteral("x/t.typ")),
                                            scratch.filePath(QStringLiteral("none.typ")), &error));
+
+    // The default template works without FastMD's fonts and documents the override.
+    CHECK(text.contains(QStringLiteral("#let fastmd-default-fonts = (")));
+    CHECK(text.contains(QStringLiteral("let fonts = settings.at(\"fonts\", default: none)")));
+    CHECK(text.contains(QStringLiteral("if fonts == none { fonts = fastmd-default-fonts }")));
+    CHECK(text.contains(QStringLiteral("fonts = (..fonts, serif:")));
+    CHECK(!text.contains(QStringLiteral("missing-fonts")));
+
+    // Custom or default is decided by content, not by the file existing.
+    const QString status = scratch.filePath(QStringLiteral("status/typst/template.typ"));
+    CHECK(!TypstExport::isCustomTemplate(status, builtIn));
+    CHECK(TypstExport::ensureUserTemplate(status, builtIn, &error));
+    CHECK(!TypstExport::isCustomTemplate(status, builtIn));
+    QString crlf = text;
+    crlf.replace(QStringLiteral("\r\n"), QStringLiteral("\n")).replace(QStringLiteral("\n"), QStringLiteral("\r\n"));
+    CHECK(writeText(status, crlf));
+    CHECK(!TypstExport::isCustomTemplate(status, builtIn));
+    CHECK(writeText(status, text + QStringLiteral("\n// margin tweak\n")));
+    CHECK(TypstExport::isCustomTemplate(status, builtIn));
+    // Restore brings the default back (and the status with it).
+    CHECK(TypstExport::restoreUserTemplate(status, builtIn, &error));
+    CHECK(!TypstExport::isCustomTemplate(status, builtIn));
+
+    // An unedited copy of an earlier built-in template is not custom: exports
+    // use the current template, and Edit Template refreshes the copy first.
+    const QString previous = readText(QStringLiteral(FASTMD_FIXTURES_DIR "/typst/fastmd-template-3.8.9.typ"));
+    CHECK(previous.contains(QStringLiteral("fastmd-fonts")));
+    CHECK(TypstExport::isBuiltInTemplateText(previous.toUtf8(), text.toUtf8()));
+    CHECK(writeText(status, previous));
+    CHECK(!TypstExport::isCustomTemplate(status, builtIn));
+    CHECK(TypstExport::ensureUserTemplate(status, builtIn, &error));
+    CHECK(readText(status) == text);
+    // An edited earlier template is the user's and stays untouched.
+    const QString editedPrevious = previous + QStringLiteral("// mine\n");
+    CHECK(writeText(status, editedPrevious));
+    CHECK(TypstExport::isCustomTemplate(status, builtIn));
+    CHECK(TypstExport::ensureUserTemplate(status, builtIn, &error));
+    CHECK(readText(status) == editedPrevious);
 }
 
 // ---------------------------------------------------------------------------
@@ -608,6 +843,190 @@ QString sampleMarkdown(bool images = true)
         }(), imageLines);
 }
 
+QString typographyMarkdown()
+{
+    return QStringLiteral(
+        "---\ntitle: Typography / Kiểu chữ\n---\n\n"
+        "# Kiểm tra kiểu chữ – Typography check\n\n"
+        "English body text with *italic*, **bold** and ***bold italic***. The quick brown fox jumps over the lazy dog.\n\n"
+        "Tiếng Việt có dấu: Đây là đoạn văn bản dài để kiểm tra dấu thanh và dấu mũ chồng lên nhau — "
+        "ắ ằ ẳ ẵ ặ ấ ầ ẩ ẫ ậ ế ề ể ễ ệ ố ồ ổ ỗ ộ ớ ờ ở ỡ ợ ứ ừ ử ữ ự ỳ ỷ ỹ ỵ, Đ đ Ơ ơ Ư ư. "
+        "*Chữ nghiêng có dấu*, **chữ đậm có dấu**, ***đậm nghiêng***.\n\n"
+        "## Phần II. Hệ phương trình và ma trận\n\n"
+        "### 2.1 Đẳng thức trong dòng\n\n"
+        "Phân số $\\frac{4(m+1)}{m^2} \\ge 3$, tổng $\\sum_{k=1}^{n} k = \\frac{n(n+1)}{2}$, "
+        "hệ $\\begin{cases} x+my=2 \\\\ mx+y=m+1 \\end{cases}$ và căn $\\sqrt{a^2+b^2}$ trong câu.\n\n"
+        "#### 2.1.1 Công thức hiển thị\n\n"
+        "$$\\int_0^1 x^2\\,dx = \\frac{1}{3}, \\qquad A = \\begin{pmatrix}1&2\\\\3&4\\end{pmatrix}, \\qquad "
+        "\\det\\begin{vmatrix}a&b\\\\c&d\\end{vmatrix} = ad-bc$$\n\n"
+        "$$f(x)=\\begin{cases} x^2 & x>0 \\\\ 0 & x\\le 0 \\end{cases} \\qquad \\lim_{x\\to 0}\\frac{\\sin x}{x}=1$$\n\n"
+        "##### Mức 5\n\n###### Mức 6\n\n"
+        "| Bài | Nội dung | Đáp án |\n|:-:|:--|--:|\n"
+        "| 1 | Tìm $m$ để hệ có nghiệm duy nhất | $-1 < m < 1$ |\n"
+        "| 2 | Giải phương trình bậc hai | $x = \\frac{-b \\pm \\sqrt{\\Delta}}{2a}$ |\n\n"
+        "Mã `int main()` trong dòng và khối mã:\n\n"
+        "```cpp\nint main() { return 0; } // chú thích tiếng Việt: ổn định\n```\n\n"
+        "Ký hiệu: € £ ¥ © ® ™ § ¶ † ‡ • … ‰ ← → ↑ ↓ ⇒ ⇔ ∀ ∃ ∈ ∉ ⊂ ∪ ∩ ∞ ≈ ≠ ≤ ≥ ± × ÷ √ ° α β γ δ π Ω ✓ №\n");
+}
+
+// Each Font profile through the real pipeline: the resolved profile is the
+// one written, and the result recompiles with FastMD's fonts and no font
+// warnings. Kept for visual inspection with FASTMD_TYPST_TEST_KEEP.
+void fontProfileExports(const QString& scratchPath, const QString& keep)
+{
+    using TypstFonts::Profile;
+    const QString outDir = scratchPath + QStringLiteral("/profiles");
+    QDir().mkpath(outDir);
+    TypstExport::Job base;
+    base.markdown = typographyMarkdown();
+    base.documentPath = outDir + QStringLiteral("/Typography.md");
+    base.compilerPath = g_typst;
+    base.templateText = builtInTemplate();
+    base.settings = defaultSettings();
+    base.settings.headerFooter.headerEnabled = true;
+    base.settings.headerFooter.header[HeaderFooterOptions::Left] = QStringLiteral("Báo cáo – {file}");
+    base.settings.headerFooter.header[HeaderFooterOptions::Right] = QStringLiteral("Thứ Hai");
+    base.settings.headerFooter.footerEnabled = true;
+    base.settings.headerFooter.footer[HeaderFooterOptions::Center] = QStringLiteral("Trang {page} / {pages}");
+    base.settings.lang = TypstExport::documentLanguage(base.markdown);
+    CHECK(base.settings.lang == QStringLiteral("vi"));
+
+    const TypstFonts::Listing listing = TypstFonts::availableFamilies(g_typst, base.fontDir);
+    CHECK(listing.ok);
+    CHECK(listing.families.contains(QStringLiteral("stix two text"))
+          && listing.families.contains(QStringLiteral("stix two math"))
+          && listing.families.contains(QStringLiteral("source sans 3")));
+    CHECK(listing.families.contains(QStringLiteral("libertinus serif"))
+          && listing.families.contains(QStringLiteral("new computer modern math"))
+          && listing.families.contains(QStringLiteral("dejavu sans mono")));
+    const TypstFonts::Listing again = TypstFonts::availableFamilies(g_typst, base.fontDir);
+    CHECK(again.ok && again.cached && again.families == listing.families);
+    CHECK(!TypstFonts::availableFamilies(g_typst, base.fontDir, true).cached);
+
+    const QStringList withFonts { QStringLiteral("--font-path"), QDir::toNativeSeparators(base.fontDir) };
+    for (const Profile profile : { Profile::Automatic, Profile::Academic, Profile::WindowsNative, Profile::Modern,
+                                   Profile::TypstBuiltIn, Profile::TemplateDefined }) {
+        TypstExport::Job job = base;
+        job.fontProfile = profile;
+        const QString name = QStringLiteral("Typography-") + TypstFonts::key(profile);
+        job.pdfPath = outDir + QLatin1Char('/') + name + QStringLiteral(".pdf");
+        QString error;
+        QStringList warnings;
+        const bool ok = TypstExport::run(job, &error, &warnings);
+        CHECK(ok);
+        if (!ok)
+            std::printf("  %s: %s\n", qPrintable(name), qPrintable(error));
+        const QString typ = readText(outDir + QLatin1Char('/') + name + QStringLiteral(".typ"));
+        const TypstFonts::Resolution expected = TypstFonts::resolve(profile, listing.families);
+        if (profile == Profile::TemplateDefined) {
+            CHECK(typ.contains(QStringLiteral("  fonts: none,")));
+        } else {
+            CHECK(typ.contains(QStringLiteral("profile: \"%1\",").arg(TypstFonts::key(expected.used))));
+        }
+        // Official Typst 0.13+ embeds New Computer Modern: no variant needed.
+        if (profile == Profile::TypstBuiltIn) {
+            CHECK(!expected.compatibility);
+            CHECK(typ.contains(QStringLiteral("serif: (\"New Computer Modern\", ")));
+        }
+        CHECK(warnings.isEmpty() == expected.note.isEmpty());
+        std::printf("  %s -> %s\n", qPrintable(TypstFonts::key(profile)), qPrintable(TypstFonts::key(expected.used)));
+        const RunResult r = compileTyp(outDir + QLatin1Char('/') + name + QStringLiteral(".typ"), withFonts);
+        CHECK(r.exitCode == 0);
+        CHECK(!r.err.contains(QStringLiteral("unknown font family")));
+        if (!r.err.isEmpty())
+            std::printf("  %s recompile: %s\n", qPrintable(name), qPrintable(r.err));
+        if (!keep.isEmpty()) {
+            QDir().mkpath(keep);
+            for (const QString& suffix : { QStringLiteral(".pdf"), QStringLiteral(".typ") }) {
+                QFile::remove(keep + QLatin1Char('/') + name + suffix);
+                QFile::copy(outDir + QLatin1Char('/') + name + suffix, keep + QLatin1Char('/') + name + suffix);
+            }
+        }
+    }
+    CHECK(TypstFonts::resolve(Profile::Automatic, listing.families).used == Profile::Academic);
+}
+
+std::pair<bool, TypstFonts::Profile> resolveWith(TypstFonts::Profile profile, const QString& fontDir,
+                                                 QString* error, QString* note)
+{
+    TypstExport::Job job;
+    job.compilerPath = g_typst;
+    job.fontDir = fontDir;
+    job.fontProfile = profile;
+    const bool ok = TypstExport::resolveFonts(job, error, note);
+    return { ok, job.settings.fontProfile };
+}
+
+// Fallback and diagnostics against the real compiler, with Typst's own
+// switches hiding system and then embedded fonts.
+void fontFallbackWithHiddenFonts()
+{
+    using TypstFonts::Profile;
+    const QString bundled = TypstFonts::bundledFontDir();
+    QString error;
+    QString note;
+    const auto restore = [] {
+        qunsetenv("TYPST_IGNORE_EMBEDDED_FONTS");
+        qunsetenv("TYPST_IGNORE_SYSTEM_FONTS");
+        TypstFonts::clearCache();
+    };
+    qputenv("TYPST_IGNORE_SYSTEM_FONTS", "true");
+    TypstFonts::clearCache();
+    // Typst 0.13 has no TYPST_IGNORE_* variables: nothing can be hidden there.
+    const TypstFonts::Listing probe = TypstFonts::availableFamilies(g_typst, QString(), true);
+    if (!probe.ok || probe.families.contains(QStringLiteral("cambria"))) {
+        ++skipped;
+        std::printf("SKIP hidden-font fallback cases: this Typst ignores TYPST_IGNORE_SYSTEM_FONTS\n");
+        restore();
+        return;
+    }
+
+    // Only Typst's embedded fonts and FastMD's: Academic is complete.
+    auto [ok, used] = resolveWith(Profile::Automatic, bundled, &error, &note);
+    CHECK(ok && used == Profile::Academic && note.isEmpty());
+    // Windows fonts hidden: the explicit choice falls back and says why.
+    std::tie(ok, used) = resolveWith(Profile::WindowsNative, bundled, &error, &note);
+    CHECK(ok && used == Profile::Academic);
+    CHECK(note.contains(QStringLiteral("Windows Native")) && note.contains(QStringLiteral("Cambria")));
+    // FastMD's folder missing too: Typst Built-in, silently for Automatic.
+    note.clear();
+    std::tie(ok, used) = resolveWith(Profile::Automatic, QString(), &error, &note);
+    CHECK(ok && used == Profile::TypstBuiltIn && note.isEmpty());
+    std::tie(ok, used) = resolveWith(Profile::Academic, QString(), &error, &note);
+    CHECK(ok && used == Profile::TypstBuiltIn && note.contains(QStringLiteral("STIX Two Text")));
+
+    // No embedded fonts either: a clear error, while Template-defined needs
+    // no profile and runs no discovery.
+    qputenv("TYPST_IGNORE_EMBEDDED_FONTS", "true");
+    TypstFonts::clearCache();
+    error.clear();
+    std::tie(ok, used) = resolveWith(Profile::Automatic, QString(), &error, &note);
+    CHECK(!ok && error.contains(QStringLiteral("No complete font profile")));
+    error.clear();
+    std::tie(ok, used) = resolveWith(Profile::TemplateDefined, QString(), &error, &note);
+    CHECK(ok && used == Profile::TemplateDefined && error.isEmpty());
+    restore();
+}
+
+// A program that cannot list fonts is a discovery failure, not missing
+// fonts; a compiler that is gone is reported as missing.
+void fontDiscoveryFailures(const QTemporaryDir& scratch)
+{
+    const QString fake = scratch.filePath(QStringLiteral("fonts-fake/typst.exe"));
+    QDir().mkpath(QFileInfo(fake).absolutePath());
+    QFile::copy(QStringLiteral("C:/Windows/System32/where.exe"), fake);
+    TypstExport::Job job;
+    job.compilerPath = fake;
+    QString error;
+    QString note;
+    bool missing = true;
+    CHECK(!TypstExport::resolveFonts(job, &error, &note, &missing));
+    CHECK(!missing && error.contains(QStringLiteral("could not list the fonts")));
+    job.compilerPath = scratch.filePath(QStringLiteral("nothing/typst.exe"));
+    CHECK(!TypstExport::resolveFonts(job, &error, &note, &missing));
+    CHECK(missing);
+}
+
 // Opt-in: FASTMD_TYPST_TEST_DOC=<file.md> FASTMD_TYPST_TEST_OUT=<dir> runs a real
 // document through the Professional PDF pipeline and leaves the .typ/.pdf there.
 void realDocumentExport(const QString& markdownPath, const QString& outDir)
@@ -661,11 +1080,9 @@ void fullExport(const QString& scratchPath, const QString& keep)
     job.settings.title = job.settings.context.title;
     job.settings.authors = { QStringLiteral("Tổ Toán") };
     job.settings.lang = TypstExport::documentLanguage(markdown);
-    for (const QString& family : TypstExport::optionalTemplateFonts()) {
-        if (!QFontDatabase::hasFamily(family))
-            job.settings.missingFonts << family;
-    }
     CHECK(job.settings.lang == QStringLiteral("vi"));
+    CHECK(job.fontProfile == TypstFonts::Profile::Automatic);
+    CHECK(!job.fontDir.isEmpty());
 
     QString error;
     QStringList warnings;
@@ -687,6 +1104,10 @@ void fullExport(const QString& scratchPath, const QString& keep)
     CHECK(typ.contains(QStringLiteral("#pagebreak()")));
     CHECK(typ.contains(QStringLiteral("cases(")));
     CHECK(!typ.contains(QStringLiteral("../")));
+    // Automatic resolves to Academic (bundled fonts) and no path to FastMD's
+    // font folder is written into the source.
+    CHECK(typ.contains(QStringLiteral("profile: \"academic\",")));
+    CHECK(!typ.contains(QStringLiteral("typst/fonts")) && !typ.contains(QStringLiteral("typst\\\\fonts")));
     CHECK(warnings.isEmpty());
     if (!warnings.isEmpty())
         std::printf("  warnings: %s\n", qPrintable(warnings.join(QStringLiteral(" | "))));
@@ -729,28 +1150,43 @@ void fullExport(const QString& scratchPath, const QString& keep)
     CHECK(!TypstExport::run(gone, &error, nullptr, &compilerMissing));
     CHECK(compilerMissing);
 
-    // The exported .typ compiles on its own after the workspace is gone, and
-    // with only Typst's embedded fonts it compiles without font warnings.
+    // The exported .typ compiles on its own after the workspace is gone. With
+    // FastMD's font folder (and no system fonts at all) the Academic profile
+    // is complete: no font warnings.
     const QString moved = scratchPath + QStringLiteral("/moved");
     QDir().mkpath(moved + QStringLiteral("/Report.assets"));
     QFile::copy(outDir + QStringLiteral("/Report.typ"), moved + QStringLiteral("/Report.typ"));
     for (const QString& name : QDir(outDir + QStringLiteral("/Report.assets")).entryList(QDir::Files))
         QFile::copy(outDir + QStringLiteral("/Report.assets/") + name, moved + QStringLiteral("/Report.assets/") + name);
     QDir(scratchPath + QStringLiteral("/export")).removeRecursively();
-    RunResult r = compileTyp(moved + QStringLiteral("/Report.typ"));
+    const QStringList bundledOnly { QStringLiteral("--ignore-system-fonts"), QStringLiteral("--font-path"),
+                                    QDir::toNativeSeparators(TypstFonts::bundledFontDir()) };
+    RunResult r = compileTyp(moved + QStringLiteral("/Report.typ"), bundledOnly);
     CHECK(r.exitCode == 0);
     CHECK(!r.err.contains(QStringLiteral("unknown font family")));
     if (r.exitCode != 0 || !r.err.isEmpty())
         std::printf("  recompile: %s\n", qPrintable(r.err));
 
+    // On a computer without FastMD's fonts it still compiles: each role falls
+    // back to the Typst Built-in family (Typst names the missing ones).
+    r = compileTyp(moved + QStringLiteral("/Report.typ"), { QStringLiteral("--ignore-system-fonts") });
+    CHECK(r.exitCode == 0);
+    if (r.exitCode != 0)
+        std::printf("  without fonts: %s\n", qPrintable(r.err));
+    QFile::rename(moved + QStringLiteral("/Report.pdf"), moved + QStringLiteral("/Embedded.pdf"));
+    r = compileTyp(moved + QStringLiteral("/Report.typ"), bundledOnly);
+    CHECK(r.exitCode == 0);
+
+    // The Typst Built-in profile needs nothing but Typst.
     QString embeddedOnly = readText(moved + QStringLiteral("/Report.typ"));
-    QString all;
-    for (const QString& family : TypstExport::optionalTemplateFonts())
-        all += TypstExport::stringLiteral(family) + QStringLiteral(", ");
-    embeddedOnly.replace(QRegularExpression(QStringLiteral(R"(missing-fonts: \([^)]*\),)")),
-                         QStringLiteral("missing-fonts: (") + all + QStringLiteral("),"));
-    writeText(moved + QStringLiteral("/Embedded.typ"), embeddedOnly);
-    r = compileTyp(moved + QStringLiteral("/Embedded.typ"), { QStringLiteral("--ignore-system-fonts") });
+    const QRegularExpression fontsRe(QStringLiteral(R"(  fonts: \((.|\n)*?\n  \),\n)"));
+    CHECK(fontsRe.match(embeddedOnly).hasMatch());
+    embeddedOnly.replace(fontsRe, QStringLiteral("  fonts: ")
+                                      + TypstExport::fontsEntry(TypstFonts::Profile::TypstBuiltIn)
+                                      + QStringLiteral(",\n"));
+    CHECK(embeddedOnly.contains(QStringLiteral("profile: \"typst-built-in\",")));
+    writeText(moved + QStringLiteral("/BuiltIn.typ"), embeddedOnly);
+    r = compileTyp(moved + QStringLiteral("/BuiltIn.typ"), { QStringLiteral("--ignore-system-fonts") });
     CHECK(r.exitCode == 0);
     CHECK(!r.err.contains(QStringLiteral("unknown font family")));
     if (!r.err.isEmpty())
@@ -759,7 +1195,7 @@ void fullExport(const QString& scratchPath, const QString& keep)
     if (!keep.isEmpty()) {
         QDir().mkpath(keep);
         for (const QString& name : { QStringLiteral("Report.pdf"), QStringLiteral("Report.typ"),
-                                     QStringLiteral("Embedded.pdf") }) {
+                                     QStringLiteral("Embedded.pdf"), QStringLiteral("BuiltIn.pdf") }) {
             QFile::remove(keep + QLatin1Char('/') + name);
             QFile::copy(moved + QLatin1Char('/') + name, keep + QLatin1Char('/') + name);
         }
@@ -803,6 +1239,7 @@ int main(int argc, char* argv[])
     versionParsing();
     discoveryAndCache(scratch);
     settingsDictionary();
+    fontProfiles();
     outputPathsAndPackages();
     imageRewriting(scratch);
     publication(scratch);
@@ -819,6 +1256,9 @@ int main(int argc, char* argv[])
         QDir().mkpath(dir);
         md2pdfRegressionCases(dir);
         fullExport(scratch.path(), qEnvironmentVariable("FASTMD_TYPST_TEST_KEEP"));
+        fontProfileExports(scratch.path(), qEnvironmentVariable("FASTMD_TYPST_TEST_KEEP"));
+        fontFallbackWithHiddenFonts();
+        fontDiscoveryFailures(scratch);
         if (qEnvironmentVariableIsSet("FASTMD_TYPST_TEST_DOC") && qEnvironmentVariableIsSet("FASTMD_TYPST_TEST_OUT"))
             realDocumentExport(qEnvironmentVariable("FASTMD_TYPST_TEST_DOC"), qEnvironmentVariable("FASTMD_TYPST_TEST_OUT"));
     }

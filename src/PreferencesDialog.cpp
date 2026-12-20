@@ -11,6 +11,7 @@
 #include "ThemedMessageBox.h"
 #include "TypstCompiler.h"
 #include "TypstExport.h"
+#include "TypstFonts.h"
 #include "TypstSetup.h"
 
 #include <array>
@@ -254,6 +255,7 @@ PreferencesDialog::PreferencesDialog(QWidget* parent)
     m_openImagesExternallyCheckbox->setChecked(s.value(QStringLiteral("files/openImagesExternally"), false).toBool());
     m_showExportSuccessDialogCheckbox->setChecked(
         s.value(QStringLiteral("export/showSuccessDialog"), true).toBool());
+    setTypstFontProfile(TypstFonts::stored());
     setHomeFolder(s.value(QStringLiteral("workspace/homeFolder"),
                           QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).toString());
     updateFileAssociationUi();
@@ -289,6 +291,7 @@ PreferencesDialog::PreferencesDialog(QWidget* parent)
         s.setValue(QStringLiteral("files/openHtmlExternally"), m_openHtmlExternallyCheckbox->isChecked());
         s.setValue(QStringLiteral("files/openImagesExternally"), m_openImagesExternallyCheckbox->isChecked());
         s.setValue(QStringLiteral("export/showSuccessDialog"), m_showExportSuccessDialogCheckbox->isChecked());
+        TypstFonts::store(typstFontProfile());
         s.setValue(QStringLiteral("workspace/homeFolder"), selectedHomeFolder);
         s.setValue(QStringLiteral("defaultNewDocMode"), m_defaultModeMarkdownRadio->isChecked() ?
             static_cast<int>(EditorMode::Markdown) : static_cast<int>(EditorMode::PlainText));
@@ -687,6 +690,38 @@ void PreferencesDialog::refreshTypstStatus()
         : tr("Compiler: Not configured"));
     m_typstStatusLabel->setToolTip(compiler.isValid() ? QDir::toNativeSeparators(compiler.path) : QString());
     m_restoreTemplateButton->setEnabled(QFileInfo::exists(TypstExport::userTemplatePath()));
+    m_typstTemplateCustom = TypstExport::isCustomTemplate(TypstExport::userTemplatePath(),
+                                                          TypstExport::builtInTemplatePath());
+    updateTypstTemplateStatus();
+}
+
+// Whether the template is custom comes from its content only: FastMD never
+// guesses from Typst source whether it sets its own fonts.
+void PreferencesDialog::updateTypstTemplateStatus()
+{
+    if (!m_typstTemplateStatusLabel || !m_typstFontProfileCombo)
+        return;
+    QString text;
+    if (!m_typstTemplateCustom)
+        text = tr("Template: Default");
+    else if (typstFontProfile() == TypstFonts::Profile::TemplateDefined)
+        text = tr("Template: Custom");
+    else
+        text = tr("Template: Custom (may override font profile)");
+    m_typstTemplateStatusLabel->setText(text);
+    m_typstTemplateStatusLabel->setToolTip(m_typstTemplateCustom
+        ? QDir::toNativeSeparators(TypstExport::userTemplatePath()) : QString());
+}
+
+TypstFonts::Profile PreferencesDialog::typstFontProfile() const
+{
+    return TypstFonts::fromKey(m_typstFontProfileCombo->currentData().toString());
+}
+
+void PreferencesDialog::setTypstFontProfile(TypstFonts::Profile profile)
+{
+    const int index = m_typstFontProfileCombo->findData(TypstFonts::key(profile));
+    m_typstFontProfileCombo->setCurrentIndex(index >= 0 ? index : 0);
 }
 
 void PreferencesDialog::setupFilesTab(QWidget* tab)
@@ -774,6 +809,34 @@ void PreferencesDialog::setupFilesTab(QWidget* tab)
     m_typstStatusLabel->setProperty("secondaryText", true);
     m_typstStatusLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
     exportGroup->addWidget(m_typstStatusLabel);
+    // Choosing a profile runs nothing: it is resolved against the compiler's
+    // fonts only when a Professional PDF is exported.
+    auto* fontProfileRow = new QHBoxLayout();
+    fontProfileRow->setSpacing(8);
+    auto* fontProfileLabel = new QLabel(tr("Font profile:"), tab);
+    fontProfileLabel->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    m_typstFontProfileCombo = new CompactComboBox(tab);
+    m_typstFontProfileCombo->setProperty("preferencesCombo", true);
+    m_typstFontProfileCombo->setMinimumWidth(260);
+    m_typstFontProfileCombo->setFixedHeight(32);
+    for (const TypstFonts::Profile profile : TypstFonts::Choices)
+        m_typstFontProfileCombo->addItem(TypstFonts::displayName(profile), TypstFonts::key(profile));
+    const QString fontProfileTip = tr("Select a coordinated font set for Professional PDF exports. "
+                                      "Custom templates may override the selected font profile.");
+    m_typstFontProfileCombo->setToolTip(fontProfileTip);
+    m_typstFontProfileCombo->setAccessibleName(tr("Professional PDF font profile"));
+    m_typstFontProfileCombo->setAccessibleDescription(fontProfileTip);
+    fontProfileLabel->setBuddy(m_typstFontProfileCombo);
+    fontProfileRow->addWidget(fontProfileLabel, 0, Qt::AlignVCenter);
+    fontProfileRow->addWidget(m_typstFontProfileCombo, 0, Qt::AlignVCenter);
+    fontProfileRow->addStretch();
+    exportGroup->addLayout(fontProfileRow);
+    m_typstTemplateStatusLabel = new QLabel(tab);
+    m_typstTemplateStatusLabel->setProperty("secondaryText", true);
+    m_typstTemplateStatusLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    exportGroup->addWidget(m_typstTemplateStatusLabel);
+    connect(m_typstFontProfileCombo, &QComboBox::currentIndexChanged, this,
+            &PreferencesDialog::updateTypstTemplateStatus);
     auto* typstRow = new QHBoxLayout();
     typstRow->setSpacing(8);
     auto* locateCompilerButton = new QPushButton(tr("Locate Compiler…"), tab);
@@ -1053,7 +1116,8 @@ void PreferencesDialog::setupFontsTab(QWidget* tab)
         "Preview applies to Browser Preview and HTML export too. Code blocks, math "
         "and diagrams keep their own fonts. Vietnamese letters a font does not have "
         "are drawn from Segoe UI. Choose Default to restore the original font. "
-        "Professional PDF (Typst) takes its fonts and spacing from its template only."), tab);
+        "Professional PDF (Typst) takes its fonts from Files > Font profile and its "
+        "spacing from its template."), tab);
     note->setWordWrap(true);
     note->setProperty("secondaryText", true);
     layout->addWidget(note);

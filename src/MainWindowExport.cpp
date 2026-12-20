@@ -46,7 +46,6 @@
 #include <QFutureWatcher>
 #include <QtConcurrent>
 #include <QApplication>
-#include <QFontDatabase>
 #include <QPointer>
 
 #include <functional>
@@ -613,10 +612,8 @@ void MainWindow::doExportProfessionalPdf()
             settings.keywords << keyword.trimmed();
     }
     settings.lang = TypstExport::documentLanguage(markdown);
-    for (const QString& family : TypstExport::optionalTemplateFonts()) {
-        if (!QFontDatabase::hasFamily(family))
-            settings.missingFonts << family;
-    }
+    // Resolved on the worker against the fonts this Typst really sees.
+    job.fontProfile = TypstFonts::stored();
 
     auto messages = std::make_shared<ExportTaskMessages>();
     const QString typName = QFileInfo(outputs.typ).fileName();

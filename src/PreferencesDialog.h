@@ -6,6 +6,7 @@
 #include "DocumentModel.h"
 #include "DocumentSpacing.h"
 #include "PreferencesTargets.h"
+#include "TypstFonts.h"
 
 class QCheckBox;
 class QComboBox;
@@ -107,6 +108,9 @@ public:
     void refreshTypstStatus();
     // Edit Template closes the dialog as OK; the caller then opens the file.
     bool editTemplateRequested() const { return m_editTemplateRequested; }
+    // Saved as typst/fontProfile on OK; never changed by the template buttons.
+    TypstFonts::Profile typstFontProfile() const;
+    void setTypstFontProfile(TypstFonts::Profile profile);
 
 private:
     void setupGeneralTab(QWidget* tab);
@@ -114,6 +118,7 @@ private:
     void setupEditorTab(QWidget* tab);
     void setupFontsTab(QWidget* tab);
     void updateSpellCheckUi();
+    void updateTypstTemplateStatus();
     void updateFileAssociationUi();
     bool associateExtensions(const QStringList& extensions, QString* errorMessage = nullptr);
 
@@ -141,6 +146,9 @@ private:
     QCheckBox*   m_showExportSuccessDialogCheckbox = nullptr;
     QLabel*      m_typstStatusLabel = nullptr;
     QPushButton* m_restoreTemplateButton = nullptr;
+    QComboBox*   m_typstFontProfileCombo = nullptr;
+    QLabel*      m_typstTemplateStatusLabel = nullptr;
+    bool         m_typstTemplateCustom = false;
     bool         m_editTemplateRequested = false;
     QSpinBox*    m_recentFilesLimitSpin = nullptr;
     QSpinBox*    m_recentFilesStartPageSpin = nullptr;

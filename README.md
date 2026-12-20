@@ -148,6 +148,8 @@ FastMD builds on these open-source components:
 | [dom_smoothie](https://github.com/niklak/dom_smoothie), a port of [Mozilla Readability](https://github.com/mozilla/readability), and other Rust crates | Web page import and AnyDoc helper (bundled tool) | MIT, Apache 2.0, MPL 2.0 and others |
 | [Material Icons](https://fonts.google.com/icons)                                    | UI icons                                                               | Apache 2.0          |
 | [Codicons](https://github.com/microsoft/vscode-codicons)                            | Title-bar icons                                                        | CC BY 4.0           |
+| [STIX Two Text and STIX Two Math](https://github.com/stipub/stixfonts) 2.13 b171, © The STIX Fonts Project Authors | Bundled fonts for Professional PDF (Academic font profile) | SIL OFL 1.1 |
+| [Source Sans 3](https://github.com/adobe-fonts/source-sans) 3.052R, © Adobe         | Bundled font for Professional PDF (Academic font profile)              | SIL OFL 1.1         |
 | [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) | Preview and Terminal host (runtime installed separately, not bundled)  | Microsoft SDK Terms |
 
 Full notices are in the app under **Help → Third-Party Licenses**, and on the [third-party notices page](https://skypediacode.github.io/fastmd/licenses.html).
@@ -157,3 +159,5 @@ Full notices are in the app under **Help → Third-Party Licenses**, and on the 
 ## License
 
 FastMD is open source software released under the [MIT License](LICENSE). You may use, copy, modify, merge, publish, distribute, sublicense, and sell it. Every copy or substantial portion of the source must keep the copyright notice and license text.
+
+The fonts bundled in `typst\fonts` for Professional PDF export (STIX Two Text, STIX Two Math and Source Sans 3) are not covered by the MIT License: they keep their own SIL Open Font License 1.1, whose full text ships beside them (`typst\fonts\STIXTwo\OFL.txt`, `typst\fonts\SourceSans3\LICENSE.md`) and in [`resources/licenses`](resources/licenses).

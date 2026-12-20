@@ -504,10 +504,40 @@ in the Command Palette (`F1`).
   the PDF's folder, and images embedded in the document, are copied to
   `Report.assets`; remote images appear as links. The paper size,
   orientation, margins and header/footer come from **File ▸ Page Setup…**;
-  fonts and spacing come only from the Typst template, which **Preferences ▸
+  spacing and layout come from the Typst template, which **Preferences ▸
   Files ▸ Export ▸ Edit Template…** opens for editing (**Restore Template…**
   puts the original back and keeps your copy as `template.typ.bak`). Mermaid
   diagrams are exported as code.
+- **Font profile** (same place) chooses the PDF's fonts as one coordinated
+  set:
+
+  | Profile | Text | Sans-serif | Code | Math |
+  |---|---|---|---|---|
+  | Academic | STIX Two Text | Source Sans 3 | DejaVu Sans Mono | STIX Two Math |
+  | Windows Native | Cambria | Calibri | Consolas | Cambria Math |
+  | Modern (sans-serif body and headings) | Cambria | Segoe UI | Consolas | Cambria Math |
+  | Typst Built-in (LaTeX style) | New Computer Modern | New Computer Modern | DejaVu Sans Mono | New Computer Modern Math |
+
+  Typst Built-in needs only the fonts inside Typst; on a Typst without New
+  Computer Modern it uses Libertinus Serif for text instead.
+  **Automatic (Recommended)** uses Academic, whose fonts come with FastMD,
+  then Windows Native, then Typst Built-in: the first one whose fonts are all
+  available. A profile you pick yourself is used when it is complete;
+  otherwise FastMD uses the Automatic choice and says why after the export,
+  without changing the setting. **Template-defined** leaves the fonts to the
+  template. A custom template that sets its own fonts wins over the profile;
+  the status line under the menu shows **Template: Custom** when your
+  template differs from FastMD's. The bundled fonts are given to Typst only
+  for the export; they are not installed in Windows.
+- To compile an exported `.typ` yourself with the same fonts, give Typst
+  FastMD's font folder: `typst compile --font-path "<FastMD folder>\typst\fonts"
+  Report.typ` (or set `TYPST_FONT_PATHS` to it). The Microsoft Store version
+  keeps its files in a protected folder, so there, or on another computer,
+  copy `typst\fonts` from the portable FastMD or install STIX Two
+  (github.com/stipub/stixfonts) and Source Sans 3
+  (github.com/adobe-fonts/source-sans). Without them the file still compiles:
+  each missing font is replaced by the Typst Built-in one, and Typst names
+  the missing fonts in warnings. The `.typ` holds no path to FastMD.
 - **Page Setup** affects printed pages and PDF export, not the editor or live
   preview. **Reopen Closed Tab** can restore an unsaved scratch document too.
 

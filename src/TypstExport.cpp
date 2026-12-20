@@ -6,6 +6,7 @@
 #include "ExportManager.h"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -252,8 +253,39 @@ QString settingsBlock(const Settings& s)
     out += QStringLiteral("    keywords: %1,\n").arg(stringArray(s.keywords));
     out += QStringLiteral("    lang: %1,\n").arg(stringLiteral(lang));
     out += QStringLiteral("  ),\n");
+    out += QStringLiteral("  fonts: %1,\n").arg(fontsEntry(s.fontProfile, s.fontCompatibility));
     out += QStringLiteral("  missing-fonts: %1,\n").arg(stringArray(s.missingFonts));
     out += QStringLiteral(")\n");
+    return out;
+}
+
+QString fontsEntry(TypstFonts::Profile profile, bool compatibility)
+{
+    const TypstFonts::Families f = TypstFonts::families(profile, compatibility);
+    if (f.serif.isEmpty())
+        return QStringLiteral("none");
+    const TypstFonts::Families fallback = TypstFonts::embeddedFallback();
+    const auto role = [](const QStringList& candidates) {
+        QStringList unique;
+        for (const QString& family : candidates) {
+            if (!unique.contains(family))
+                unique << family;
+        }
+        return stringArray(unique);
+    };
+    // Text faces lack many symbols (arrows, relations, ∀ ∈ √ ∞): the profile's
+    // math font, drawn by the same designers, supplies them before Typst's.
+    const QString style = f.sansBody ? QStringLiteral("\"sans\"") : QStringLiteral("\"serif\"");
+    QString out;
+    out += QStringLiteral("(\n");
+    out += QStringLiteral("    profile: %1,\n").arg(stringLiteral(TypstFonts::key(profile)));
+    out += QStringLiteral("    serif: %1,\n").arg(role({ f.serif, f.math, fallback.serif }));
+    out += QStringLiteral("    sans: %1,\n").arg(role({ f.sans, f.math, fallback.sans }));
+    out += QStringLiteral("    mono: %1,\n").arg(role({ f.mono, fallback.mono }));
+    out += QStringLiteral("    math: %1,\n").arg(role({ f.math, fallback.math }));
+    out += QStringLiteral("    body: %1,\n").arg(style);
+    out += QStringLiteral("    heading: %1,\n").arg(style);
+    out += QStringLiteral("  )");
     return out;
 }
 
@@ -447,10 +479,44 @@ QString userTemplatePath()
         + QStringLiteral("/typst/template.typ");
 }
 
+bool isBuiltInTemplateText(const QByteArray& text, const QByteArray& currentBuiltIn)
+{
+    // SHA-256 of earlier built-in templates (CR removed), newest first. Add
+    // the outgoing version here whenever fastmd-template.typ changes, so an
+    // unedited copy of it is not mistaken for a custom template.
+    static const char* const earlier[] = {
+        "1d2a1bb362df809d893a5258acc36353dddcdc533d923f50148384e6bb323111",
+        "b76d0c9995181b8acf1c2cf9f80afc291173c290cd0577112783c12e2b840920",
+    };
+    QByteArray normalized = text;
+    normalized.replace('\r', QByteArray());
+    QByteArray current = currentBuiltIn;
+    current.replace('\r', QByteArray());
+    if (!current.isEmpty() && normalized == current)
+        return true;
+    const QByteArray hash = QCryptographicHash::hash(normalized, QCryptographicHash::Sha256).toHex();
+    for (const char* known : earlier) {
+        if (hash == known)
+            return true;
+    }
+    return false;
+}
+
+bool isCustomTemplate(const QString& userPath, const QString& builtInPath)
+{
+    QFile user(userPath);
+    if (!user.open(QIODevice::ReadOnly))
+        return false;
+    QFile builtIn(builtInPath);
+    const QByteArray builtInText = builtIn.open(QIODevice::ReadOnly) ? builtIn.readAll() : QByteArray();
+    return !isBuiltInTemplateText(user.readAll(), builtInText);
+}
+
 QString templatePath()
 {
     const QString user = userTemplatePath();
-    return QFileInfo::exists(user) ? user : builtInTemplatePath();
+    const QString builtIn = builtInTemplatePath();
+    return isCustomTemplate(user, builtIn) ? user : builtIn;
 }
 
 QString luaFilterPath()
@@ -461,8 +527,30 @@ QString luaFilterPath()
 
 bool ensureUserTemplate(const QString& userPath, const QString& builtInPath, QString* error)
 {
-    if (QFileInfo::exists(userPath))
+    if (QFileInfo::exists(userPath)) {
+        QFile user(userPath);
+        QFile builtIn(builtInPath);
+        if (!user.open(QIODevice::ReadOnly) || !builtIn.open(QIODevice::ReadOnly))
+            return true;
+        const QByteArray userText = user.readAll();
+        const QByteArray builtInText = builtIn.readAll();
+        user.close();
+        QByteArray normalizedUser = userText;
+        normalizedUser.replace('\r', QByteArray());
+        QByteArray normalizedBuiltIn = builtInText;
+        normalizedBuiltIn.replace('\r', QByteArray());
+        if (normalizedUser == normalizedBuiltIn || !isBuiltInTemplateText(userText, builtInText))
+            return true;
+        // An unedited copy of an earlier built-in template: nothing of the
+        // user's is lost by bringing it up to date before it is edited.
+        QSaveFile file(userPath);
+        if (!file.open(QIODevice::WriteOnly) || file.write(builtInText) != builtInText.size() || !file.commit()) {
+            if (error)
+                *error = QObject::tr("Could not write %1.").arg(QDir::toNativeSeparators(userPath));
+            return false;
+        }
         return true;
+    }
     if (!QFileInfo::exists(builtInPath)) {
         if (error)
             *error = QObject::tr("FastMD's built-in Typst template is missing. Repair or reinstall FastMD.");
@@ -545,7 +633,52 @@ bool publish(const QList<QPair<QString, QString>>& moves, const QString& backupD
     return true;
 }
 
-bool run(const Job& job, QString* error, QStringList* warnings, bool* compilerMissing,
+bool resolveFonts(Job& job, QString* error, QString* note, bool* compilerMissing,
+                  const std::atomic_bool* cancel)
+{
+    job.settings.missingFonts.clear();
+    if (job.fontProfile == TypstFonts::Profile::TemplateDefined) {
+        job.settings.fontProfile = TypstFonts::Profile::TemplateDefined;
+        job.settings.fontCompatibility = false;
+        return true;
+    }
+    TypstFonts::Listing listing = TypstFonts::availableFamilies(job.compilerPath, job.fontDir, false, cancel);
+    TypstFonts::Resolution resolution;
+    if (listing.ok) {
+        resolution = TypstFonts::resolve(job.fontProfile, listing.families);
+        // Fonts installed since the list was cached could complete the first choice.
+        if (listing.cached && TypstFonts::fellBack(job.fontProfile, resolution)) {
+            listing = TypstFonts::availableFamilies(job.compilerPath, job.fontDir, true, cancel);
+            if (listing.ok)
+                resolution = TypstFonts::resolve(job.fontProfile, listing.families);
+        }
+    }
+    if (!listing.ok) {
+        if (compilerMissing)
+            *compilerMissing = listing.failedToStart;
+        if (error)
+            *error = listing.error;
+        return false;
+    }
+    if (!resolution.ok) {
+        if (error)
+            *error = resolution.error;
+        return false;
+    }
+    job.settings.fontProfile = resolution.used;
+    job.settings.fontCompatibility = resolution.compatibility;
+    for (const QString& family : optionalTemplateFonts()) {
+        if (!listing.families.contains(family.toCaseFolded()))
+            job.settings.missingFonts << family;
+    }
+    if (note)
+        *note = resolution.note;
+    if (!resolution.note.isEmpty())
+        qWarning("Professional PDF: %s", qPrintable(resolution.note));
+    return true;
+}
+
+bool run(const Job& sourceJob, QString* error, QStringList* warnings, bool* compilerMissing,
          const std::atomic_bool* cancel)
 {
     if (compilerMissing)
@@ -555,6 +688,12 @@ bool run(const Job& job, QString* error, QStringList* warnings, bool* compilerMi
             *error = message;
         return false;
     };
+    Job job = sourceJob;
+    QString fontNote;
+    if (!resolveFonts(job, error, &fontNote, compilerMissing, cancel))
+        return false;
+    if (warnings && !fontNote.isEmpty())
+        *warnings << fontNote;
     const QString luaFilter = luaFilterPath();
     if (luaFilter.isEmpty())
         return fail(QObject::tr("FastMD's Typst files are missing (typst\\fastmd-typst.lua). "
@@ -625,10 +764,13 @@ bool run(const Job& job, QString* error, QStringList* warnings, bool* compilerMi
         return fail(QObject::tr("Could not start Typst."));
 #endif
     typst.setWorkingDirectory(staging.path());
-    const QStringList args { QStringLiteral("compile"),
-                             QStringLiteral("--root"), QDir::toNativeSeparators(outputDir),
-                             QStringLiteral("--diagnostic-format"), QStringLiteral("short"),
-                             typName, pdfName };
+    QStringList args { QStringLiteral("compile"),
+                       QStringLiteral("--root"), QDir::toNativeSeparators(outputDir),
+                       QStringLiteral("--diagnostic-format"), QStringLiteral("short") };
+    // Bundled fonts are offered with every template, Template-defined included.
+    if (!job.fontDir.isEmpty())
+        args << QStringLiteral("--font-path") << QDir::toNativeSeparators(job.fontDir);
+    args << typName << pdfName;
     if (AppShutdown::started() || (cancel && cancel->load()))
         return false;
     typst.start(job.compilerPath, args);

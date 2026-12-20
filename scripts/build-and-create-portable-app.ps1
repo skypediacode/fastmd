@@ -245,10 +245,17 @@ Copy-Item "$BuildDir\ksyntaxhighlighting" -Destination $DistDir -Recurse
 # exports carry the app's visual identity (see ExportManager::exportViaConverter):
 #   docx/ -> --reference-doc (bordered tables)   odt/ -> --reference-doc
 #   epub/ -> --css   latex/ -> header   rtf/ -> template
-#   typst/ -> Professional PDF template and Lua filter (Typst itself is never bundled)
+#   typst/ -> Professional PDF template, Lua filter and fonts (typst\fonts:
+#             STIX Two and Source Sans 3 with their OFL licences; Typst itself
+#             is never bundled). The MSIX layout is copied from this folder.
 Write-Host "Bundling DOCX/ODT/EPUB/LaTeX/RTF/Typst export styling..."
 foreach ($fmtDir in @("docx", "odt", "epub", "latex", "rtf", "typst")) {
     Copy-Item "resources\$fmtDir" -Destination $DistDir -Recurse
+}
+foreach ($fontFile in @("typst\fonts\STIXTwo\STIXTwoText-Regular.otf", "typst\fonts\STIXTwo\STIXTwoMath-Regular.otf",
+                        "typst\fonts\STIXTwo\OFL.txt", "typst\fonts\SourceSans3\SourceSans3-Regular.otf",
+                        "typst\fonts\SourceSans3\LICENSE.md")) {
+    if (!(Test-Path (Join-Path $DistDir $fontFile))) { throw "Missing $fontFile in the package." }
 }
 
 # 4c. Bundle Weavon, the document converter (an external process, not linked),

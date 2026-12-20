@@ -35,6 +35,8 @@
     <file alias="licenses/webview2-SDK.txt">licenses/webview2-SDK.txt</file>
     <file alias="licenses/materialicons-Apache-2.0.txt">licenses/materialicons-Apache-2.0.txt</file>
     <file alias="licenses/codicons-CC-BY-4.0.txt">licenses/codicons-CC-BY-4.0.txt</file>
+    <file alias="licenses/stix-two-OFL-1.1.txt">licenses/stix-two-OFL-1.1.txt</file>
+    <file alias="licenses/source-sans-3-OFL-1.1.txt">licenses/source-sans-3-OFL-1.1.txt</file>
     <file alias="release-notes/CHANGELOG.md">../CHANGELOG.md</file>
     <file alias="guide/user-guide.md">guide/user-guide.md</file>
     <file alias="welcome/welcome.md">welcome/welcome.md</file>

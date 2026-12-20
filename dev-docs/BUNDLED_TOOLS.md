@@ -40,6 +40,26 @@ bundled, downloaded or pinned. The filter and `resources/typst/fastmd-template.t
 are adapted from the md2pdf project's filter and template, with the same logic; packaging
 copies `resources/typst/` next to the executable like the other export styling.
 
+### Professional PDF fonts (bundled)
+
+`resources/typst/fonts/` holds the static OTF files of
+[STIX Two](https://github.com/stipub/stixfonts) 2.13 b171 (`zipfiles/static_otf.zip`
+at tag `v2.13b171`: Text Regular, Italic, Medium, MediumItalic, SemiBold,
+SemiBoldItalic, Bold, BoldItalic, and Math Regular) and
+[Source Sans 3](https://github.com/adobe-fonts/source-sans) 3.052R
+(`OTF-source-sans-3.052R.zip`: Regular, It, Medium, MediumIt, Semibold,
+SemiboldIt, Bold, BoldIt), each with its upstream licence file (`OFL.txt`,
+`LICENSE.md`, SIL OFL 1.1; also in `resources/licenses/` for Help ▸ Third-Party
+Licenses). Static rather than variable fonts: Typst 0.13 reads only the default
+instance of a variable font, so bold would be synthesized. DejaVu Sans Mono,
+Libertinus Serif, New Computer Modern and New Computer Modern Math are embedded
+in the official Typst CLI (0.13.1 and 0.15.1 checked) and are not duplicated;
+the Typst Built-in profile uses only those. Size: 17 font files, 5.63 MB (about 3.6 MB
+zipped). The fonts are only passed to Typst with `--font-path` during export;
+they are never installed or loaded at startup. To update, replace the files from
+the upstream release archives, keep the file names, and update the versions in
+`LicensesDialog.cpp`, the README credits and `docs/licenses.html`.
+
 ### URL import
 
 AnyDoc 0.2.5 has no HTML reader. The same wrapper runs a separate offline

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "HeaderFooter.h"
+#include "TypstFonts.h"
 
 #include <QList>
 #include <QMarginsF>
@@ -37,16 +38,27 @@ struct Settings {
     QStringList authors;
     QStringList keywords;
     QString lang = QStringLiteral("en");
+    // The resolved Font profile written as `fonts`; TemplateDefined writes
+    // `fonts: none` so the template uses its own defaults.
+    TypstFonts::Profile fontProfile = TypstFonts::Profile::TemplateDefined;
+    bool fontCompatibility = false; // Typst Built-in's Libertinus Serif variant
+    // Kept for templates made before font profiles, which skip these.
     QStringList missingFonts;
 };
 
 // `#let fastmd-settings = (...)`, the only interface between FastMD and a template.
 QString settingsBlock(const Settings& settings);
 
+// `fonts: (...)` for a concrete profile: each role lists the profile's family,
+// for text roles its math font, then the embedded fallback family. `none`
+// for anything else.
+QString fontsEntry(TypstFonts::Profile profile, bool compatibility = false);
+
 // Front matter `lang`, else "vi" for Vietnamese text, else "en".
 QString documentLanguage(const QString& markdown);
 
-// Families the built-in template may ask for that Typst does not embed.
+// Families templates from before font profiles ask for; reported in
+// `missing-fonts` when Typst does not see them.
 QStringList optionalTemplateFonts();
 
 // Report.pdf -> Report.typ and Report.assets next to it.
@@ -81,10 +93,17 @@ bool importsPackages(const QString& text);
 
 QString builtInTemplatePath();
 QString userTemplatePath();
-// The user's template when it exists, otherwise the built-in one.
+// True when the text is one of FastMD's own built-in templates, this
+// version's or an earlier one (line endings ignored).
+bool isBuiltInTemplateText(const QByteArray& text, const QByteArray& currentBuiltIn);
+// True when `userPath` exists and holds something other than a built-in
+// template: a copy nobody edited is not a custom template.
+bool isCustomTemplate(const QString& userPath, const QString& builtInPath);
+// The user's template when it is custom, otherwise the built-in one.
 QString templatePath();
 QString luaFilterPath();
-// Creates `userPath` from `builtInPath` when it does not exist yet.
+// Creates `userPath` from `builtInPath` when it does not exist yet, or
+// brings an unedited copy of an earlier built-in template up to date.
 bool ensureUserTemplate(const QString& userPath, const QString& builtInPath, QString* error);
 // Replaces `userPath` with `builtInPath`, keeping the old file as <name>.bak.
 bool restoreUserTemplate(const QString& userPath, const QString& builtInPath, QString* error);
@@ -100,11 +119,22 @@ struct Job {
     QString compilerPath;
     QString templateText;
     Settings settings;
+    // The Font profile preference; run() resolves it into settings.fontProfile.
+    TypstFonts::Profile fontProfile = TypstFonts::Profile::Automatic;
+    // FastMD's bundled fonts, passed to Typst with --font-path.
+    QString fontDir = TypstFonts::bundledFontDir();
 };
 
+// Resolves job.fontProfile against the families job.compilerPath sees and
+// fills job.settings.fontProfile and missingFonts. TemplateDefined runs no
+// discovery. `note` explains an explicit profile that could not be used.
+bool resolveFonts(Job& job, QString* error, QString* note, bool* compilerMissing = nullptr,
+                  const std::atomic_bool* cancel = nullptr);
+
 // The whole pipeline, on a worker thread. `warnings` collects problems that
-// did not stop the export (images left out). `compilerMissing` is set when the
-// compiler could not be started at all, so the caller can look for it again.
+// did not stop the export (images left out, a Font profile replaced).
+// `compilerMissing` is set when the compiler could not be started at all, so
+// the caller can look for it again.
 bool run(const Job& job, QString* error, QStringList* warnings, bool* compilerMissing = nullptr,
          const std::atomic_bool* cancel = nullptr);
 
