@@ -69,6 +69,13 @@
   let body-size = 11pt
   let heading-sizes = (14.4pt, 13pt, 11pt, 11pt, 11pt, 11pt)
   let heading-weights = ("bold", "semibold", "semibold", "semibold", "semibold", "semibold")
+  // Space above and below headings, levels 1 to 4 (5 and 6 reuse level 4).
+  let heading-gaps = (
+    (above: 2em, below: 1em),
+    (above: 1.2em, below: 0.8em),
+    (above: 1.0em, below: 0.7em),
+    (above: 0.9em, below: 0.6em),
+  )
   let number-headings = false // true: 1., 1.1., like LaTeX \section
   let justify = true
   // ---------------------------------------------------------------------------
@@ -97,6 +104,7 @@
     height: pg.height,
     flipped: pg.landscape,
     margin: pg.margin,
+    header-ascent: 40%,
     header: if settings.header != none {
       fastmd-band(settings.header, sans, rule: "below")
     },
@@ -107,17 +115,14 @@
   set text(font: serif, size: body-size, lang: doc.lang)
   set par(justify: justify, first-line-indent: 0pt, leading: 0.65em, spacing: 0.8em)
 
-  // Headings: larger levels get more room above than below, so each heading
-  // stays with the text it introduces.
+  // Headings: more room above than below, so each heading belongs to the text
+  // it introduces. Levels 5 and 6 use the level 4 spacing.
   set heading(numbering: if number-headings { "1.1." } else { none })
   show heading: it => {
     let i = calc.min(it.level, 6) - 1
+    let gap = heading-gaps.at(calc.min(i, 3))
     set text(font: serif, size: heading-sizes.at(i), weight: heading-weights.at(i))
-    set block(
-      above: if it.level == 1 { 1.8em } else if it.level == 2 { 1.4em } else { 1.2em },
-      below: if it.level == 1 { 1.4em } else if it.level == 2 { 1.1em } else { 0.9em },
-      sticky: true,
-    )
+    set block(above: gap.above, below: gap.below, sticky: true)
     it
   }
 
@@ -157,8 +162,11 @@
     it,
   )
 
-  // Block quotes: indented with a thin rule.
+  // Block quotes: indented with a thin rule. The spacing matches paragraphs,
+  // so a heading above a quote keeps its gap as it does above a paragraph.
   show quote.where(block: true): it => block(
+    above: 0.8em,
+    below: 0.8em,
     inset: (left: 10pt, y: 2pt),
     stroke: (left: 1.2pt + luma(65%)),
     it.body,

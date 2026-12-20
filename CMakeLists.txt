@@ -859,16 +859,38 @@ add_custom_command(TARGET FastMD POST_BUILD
 # corresponding converter format the app's visual identity (see ExportManager):
 #   epub/  -> --css stylesheet         latex/ -> --include-in-header
 #   rtf/   -> --template               typst/ -> Professional PDF template + Lua filter
-# (odt/ and docx/ are bundled just above.) All but typst/ are optional at
-# runtime: ExportManager falls back to the converter's defaults if one is
-# missing. Professional PDF refuses to run without typst/.
-foreach(_fmtdir epub latex rtf typst)
+# (odt/ and docx/ are bundled just above; typst/ is bundled by its own build
+# dependency below.) epub/, latex/ and rtf/ are optional at runtime:
+# ExportManager falls back to the converter's defaults if one is missing.
+foreach(_fmtdir epub latex rtf)
     add_custom_command(TARGET FastMD POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory
                 "${CMAKE_SOURCE_DIR}/resources/${_fmtdir}"
                 "$<TARGET_FILE_DIR:FastMD>/${_fmtdir}"
         COMMENT "Bundling ${_fmtdir} export styling")
 endforeach()
+
+# Bundle the Professional PDF template and Lua filter next to the executable.
+# This is a build dependency rather than a POST_BUILD action: a POST_BUILD copy
+# runs only when the executable relinks, so editing only fastmd-template.typ
+# would leave the already-built executable using the stale template.
+file(GLOB_RECURSE FASTMD_TYPST_RESOURCES CONFIGURE_DEPENDS
+    "${CMAKE_SOURCE_DIR}/resources/typst/*")
+set(FASTMD_TYPST_RESOURCES_STAMP
+    "${CMAKE_CURRENT_BINARY_DIR}/fastmd-typst-resources.stamp")
+add_custom_command(
+    OUTPUT "${FASTMD_TYPST_RESOURCES_STAMP}"
+    COMMAND ${CMAKE_COMMAND} -E make_directory
+            "$<TARGET_FILE_DIR:FastMD>/typst"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_SOURCE_DIR}/resources/typst"
+            "$<TARGET_FILE_DIR:FastMD>/typst"
+    DEPENDS ${FASTMD_TYPST_RESOURCES}
+    COMMAND ${CMAKE_COMMAND} -E touch "${FASTMD_TYPST_RESOURCES_STAMP}"
+    COMMENT "Bundling typst export styling")
+add_custom_target(FastMDTypstResources
+    DEPENDS "${FASTMD_TYPST_RESOURCES_STAMP}")
+add_dependencies(FastMD FastMDTypstResources)
 
 # Bundle KSyntaxHighlighting syntax definitions (FastMD's own Markdown
 # definition plus the upstream per-language definitions used for fenced code
