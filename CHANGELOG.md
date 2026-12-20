@@ -1,5 +1,10 @@
 # FastMD Changelog
 
+## [3.9.1] - 2026-12-20
+
+### Changed
+- Updated Typst to 0.15.1 and switched Professional PDF typography to variable fonts.
+
 ## [3.9.0] - 2026-12-20
 
 ### Added
