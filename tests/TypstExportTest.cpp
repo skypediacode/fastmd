@@ -140,12 +140,16 @@ void versionParsing()
     CHECK(TypstCompiler::parseVersion(QString()).isEmpty());
     CHECK(!TypstCompiler::isSupportedVersion(QStringLiteral("0.12.0")));
     CHECK(!TypstCompiler::isSupportedVersion(QStringLiteral("0.12.9")));
-    CHECK(TypstCompiler::isSupportedVersion(QStringLiteral("0.13.0")));
+    CHECK(!TypstCompiler::isSupportedVersion(QStringLiteral("0.13.0")));
+    CHECK(!TypstCompiler::isSupportedVersion(QStringLiteral("0.14.2")));
+    CHECK(!TypstCompiler::isSupportedVersion(QStringLiteral("0.15.0")));
+    CHECK(TypstCompiler::isSupportedVersion(QStringLiteral("0.15.1")));
+    CHECK(TypstCompiler::isSupportedVersion(QStringLiteral("0.16.0")));
     CHECK(TypstCompiler::isSupportedVersion(QStringLiteral("0.15.1")));
     CHECK(TypstCompiler::isSupportedVersion(QStringLiteral("1.0.0")));
     CHECK(!TypstCompiler::isSupportedVersion(QStringLiteral("0.13")));
     CHECK(!TypstCompiler::isSupportedVersion(QStringLiteral("x.y.z")));
-    CHECK(TypstCompiler::minimumVersion() == QStringLiteral("0.13.0"));
+    CHECK(TypstCompiler::minimumVersion() == QStringLiteral("0.15.1"));
 }
 
 void discoveryAndCache(const QTemporaryDir& scratch)
@@ -239,7 +243,7 @@ void settingsDictionary()
     block = TypstExport::settingsBlock(settings);
     CHECK(block.contains(QStringLiteral("profile: \"academic\",")));
     CHECK(block.contains(QStringLiteral("serif: (\"STIX Two Text\", \"STIX Two Math\", \"Libertinus Serif\"),")));
-    CHECK(block.contains(QStringLiteral("sans: (\"Source Sans 3\", \"STIX Two Math\", \"Libertinus Serif\"),")));
+    CHECK(block.contains(QStringLiteral("sans: (\"SourceSans3VF\", \"STIX Two Math\", \"Libertinus Serif\"),")));
     CHECK(block.contains(QStringLiteral("mono: (\"DejaVu Sans Mono\",),")));
     CHECK(block.contains(QStringLiteral("math: (\"STIX Two Math\", \"New Computer Modern Math\"),")));
     CHECK(block.contains(QStringLiteral("body: \"serif\",")) && block.contains(QStringLiteral("heading: \"serif\",")));
@@ -348,7 +352,7 @@ void fontProfiles()
                                "Modern is available through manual selection only."));
     CHECK(TypstFonts::description(Profile::Academic)
           == QStringLiteral("Professional scientific and academic typography.\n\n"
-                            "Serif: STIX Two Text\nSans-serif: Source Sans 3\n"
+                            "Serif: STIX Two Text\nSans-serif: SourceSans3VF\n"
                             "Monospace: DejaVu Sans Mono\nMath: STIX Two Math"));
     CHECK(TypstFonts::description(Profile::WindowsNative)
           == QStringLiteral("Familiar Windows document typography.\n\n"
@@ -387,7 +391,7 @@ void fontProfiles()
     CHECK(!QSettings().contains(key));
 
     CHECK(TypstFonts::requiredFamilies(Profile::Academic)
-          == QStringList({ QStringLiteral("STIX Two Text"), QStringLiteral("Source Sans 3"),
+          == QStringList({ QStringLiteral("STIX Two Text"), QStringLiteral("SourceSans3VF"),
                            QStringLiteral("DejaVu Sans Mono"), QStringLiteral("STIX Two Math") }));
     CHECK(TypstFonts::requiredFamilies(Profile::TypstBuiltIn)
           == QStringList({ QStringLiteral("New Computer Modern"), QStringLiteral("DejaVu Sans Mono"),
@@ -400,7 +404,7 @@ void fontProfiles()
 
     const QSet<QString> embedded = familySet({ "Libertinus Serif", "DejaVu Sans Mono", "New Computer Modern",
                                                "New Computer Modern Math" });
-    const QSet<QString> bundled = familySet({ "STIX Two Text", "STIX Two Math", "Source Sans 3" });
+    const QSet<QString> bundled = familySet({ "STIX Two Text", "STIX Two Math", "SourceSans3VF" });
     const QSet<QString> windows = familySet({ "Cambria", "Cambria Math", "Calibri", "Consolas", "Segoe UI" });
     const QSet<QString> everything = embedded + bundled + windows;
 
@@ -441,7 +445,7 @@ void fontProfiles()
     CHECK(r.ok && r.used == Profile::TypstBuiltIn);
     // Family names compare without case, as Typst does.
     r = TypstFonts::resolve(Profile::Automatic, TypstFonts::parseFamilies(QStringLiteral(
-        "STIX TWO TEXT\r\nstix two math\nSource Sans 3\nDejaVu Sans Mono\n\n")));
+        "STIX TWO TEXT\r\nstix two math\nSourceSans3VF\nDejaVu Sans Mono\n\n")));
     CHECK(r.ok && r.used == Profile::Academic);
 
     // Explicit choices are used when complete...
@@ -461,7 +465,7 @@ void fontProfiles()
     CHECK(TypstFonts::fellBack(Profile::Modern, r));
     r = TypstFonts::resolve(Profile::Academic, embedded + windows);
     CHECK(r.ok && r.used == Profile::WindowsNative);
-    CHECK(r.missing == QStringList({ QStringLiteral("STIX Two Text"), QStringLiteral("Source Sans 3"),
+    CHECK(r.missing == QStringList({ QStringLiteral("STIX Two Text"), QStringLiteral("SourceSans3VF"),
                                      QStringLiteral("STIX Two Math") }));
     CHECK(r.note.contains(QStringLiteral("Windows Native")));
     r = TypstFonts::resolve(Profile::WindowsNative, embedded);
@@ -482,17 +486,15 @@ void fontProfiles()
     // Bundled with the build: the template folder's fonts and their licences.
     const QString fontDir = TypstFonts::bundledFontDir();
     CHECK(!fontDir.isEmpty());
-    for (const char* name : { "STIXTwo/STIXTwoText-Regular.otf", "STIXTwo/STIXTwoText-Italic.otf",
-                              "STIXTwo/STIXTwoText-Medium.otf", "STIXTwo/STIXTwoText-MediumItalic.otf",
-                              "STIXTwo/STIXTwoText-SemiBold.otf", "STIXTwo/STIXTwoText-SemiBoldItalic.otf",
-                              "STIXTwo/STIXTwoText-Bold.otf", "STIXTwo/STIXTwoText-BoldItalic.otf",
+    for (const char* name : { "STIXTwo/STIXTwoTextVF-Roman.ttf", "STIXTwo/STIXTwoTextVF-Italic.ttf",
                               "STIXTwo/STIXTwoMath-Regular.otf", "STIXTwo/OFL.txt",
-                              "SourceSans3/SourceSans3-Regular.otf", "SourceSans3/SourceSans3-It.otf",
-                              "SourceSans3/SourceSans3-Medium.otf", "SourceSans3/SourceSans3-MediumIt.otf",
-                              "SourceSans3/SourceSans3-Semibold.otf", "SourceSans3/SourceSans3-SemiboldIt.otf",
-                              "SourceSans3/SourceSans3-Bold.otf", "SourceSans3/SourceSans3-BoldIt.otf",
+                              "SourceSans3/SourceSans3VF-Upright.otf", "SourceSans3/SourceSans3VF-Italic.otf",
                               "SourceSans3/LICENSE.md" })
         CHECK(QFileInfo(fontDir + QLatin1Char('/') + QLatin1String(name)).isFile());
+    // Variable fonts replace the static text faces: none may linger in the source tree.
+    for (const char* name : { "STIXTwo/STIXTwoText-Regular.otf", "STIXTwo/STIXTwoText-Bold.otf",
+                              "SourceSans3/SourceSans3-Regular.otf", "SourceSans3/SourceSans3-Bold.otf" })
+        CHECK(!QFileInfo(QStringLiteral(FASTMD_SOURCE_FONTS_DIR "/") + QLatin1String(name)).exists());
     CHECK(readText(fontDir + QStringLiteral("/STIXTwo/OFL.txt")).contains(QStringLiteral("SIL OPEN FONT LICENSE Version 1.1")));
     CHECK(readText(fontDir + QStringLiteral("/SourceSans3/LICENSE.md")).contains(QStringLiteral("Copyright 2010-2022 Adobe")));
 }

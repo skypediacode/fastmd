@@ -24,11 +24,11 @@
 // "Template-defined" `settings.fonts` is none and these defaults are used
 // instead (the Academic set).
 //
-// STIX Two and Source Sans 3 come with FastMD (its typst\fonts folder) and
+// STIX Two and Source Sans 3 (variable fonts) come with FastMD (its typst\fonts folder) and
 // are passed to Typst with --font-path; they are not installed in Windows.
 #let fastmd-default-fonts = (
   serif: ("STIX Two Text", "STIX Two Math", "Libertinus Serif"),
-  sans: ("Source Sans 3", "STIX Two Math", "Libertinus Serif"),
+  sans: ("SourceSans3VF", "STIX Two Math", "Libertinus Serif"),
   mono: ("DejaVu Sans Mono",),
   math: ("STIX Two Math", "New Computer Modern Math"),
   body: "serif",    // "serif" or "sans": paragraphs, lists, tables

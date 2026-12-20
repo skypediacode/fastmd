@@ -316,7 +316,7 @@ QString documentLanguage(const QString& markdown)
 QStringList optionalTemplateFonts()
 {
     return { QStringLiteral("STIX Two Text"), QStringLiteral("Times New Roman"),
-             QStringLiteral("Source Sans 3"), QStringLiteral("Segoe UI"), QStringLiteral("Arial"),
+             QStringLiteral("SourceSans3VF"), QStringLiteral("Segoe UI"), QStringLiteral("Arial"),
              QStringLiteral("Consolas"), QStringLiteral("Courier New"), QStringLiteral("STIX Two Math") };
 }
 

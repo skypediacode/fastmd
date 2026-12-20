@@ -70,7 +70,7 @@ namespace TypstCompiler {
 
 QString minimumVersion()
 {
-    return QStringLiteral("%1.%2.0").arg(MinimumMajor).arg(MinimumMinor);
+    return QStringLiteral("%1.%2.%3").arg(MinimumMajor).arg(MinimumMinor).arg(MinimumPatch);
 }
 
 QString parseVersion(const QString& versionOutput)
@@ -88,12 +88,17 @@ bool isSupportedVersion(const QString& version)
     const QStringList parts = version.split(QLatin1Char('.'));
     if (parts.size() != 3)
         return false;
-    bool okMajor = false, okMinor = false;
+    bool okMajor = false, okMinor = false, okPatch = false;
     const int major = parts.at(0).toInt(&okMajor);
     const int minor = parts.at(1).toInt(&okMinor);
-    if (!okMajor || !okMinor)
+    const int patch = parts.at(2).toInt(&okPatch);
+    if (!okMajor || !okMinor || !okPatch)
         return false;
-    return major > MinimumMajor || (major == MinimumMajor && minor >= MinimumMinor);
+    if (major != MinimumMajor)
+        return major > MinimumMajor;
+    if (minor != MinimumMinor)
+        return minor > MinimumMinor;
+    return patch >= MinimumPatch;
 }
 
 QString probe(const QString& path, QString* error)
@@ -169,7 +174,12 @@ Info discover(const QString& preferred)
 Info cached()
 {
     QSettings settings;
-    return { settings.value(kPathKey).toString(), settings.value(kVersionKey).toString() };
+    const QString version = settings.value(kVersionKey).toString();
+    // A Typst older than the minimum (e.g. cached before the minimum was
+    // raised) is dropped so the next export rediscovers one.
+    if (!isSupportedVersion(version))
+        return {};
+    return { settings.value(kPathKey).toString(), version };
 }
 
 void store(const Info& info)

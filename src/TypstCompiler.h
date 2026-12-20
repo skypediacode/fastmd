@@ -17,7 +17,8 @@ struct Info {
 
 // The oldest Typst whose output from FastMD's template and converter compiles.
 inline constexpr int MinimumMajor = 0;
-inline constexpr int MinimumMinor = 13;
+inline constexpr int MinimumMinor = 15;
+inline constexpr int MinimumPatch = 1;
 QString minimumVersion();
 
 // "typst 0.15.1 (8ace67d9)" -> "0.15.1"; empty when it is not Typst's banner.

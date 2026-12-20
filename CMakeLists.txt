@@ -872,7 +872,7 @@ foreach(_fmtdir epub latex rtf)
 endforeach()
 
 # Bundle the Professional PDF template, Lua filter and fonts (typst/fonts:
-# STIX Two and Source Sans 3, passed to Typst with --font-path, never
+# STIX Two and Source Sans 3 (variable), passed to Typst with --font-path, never
 # installed in Windows) next to the executable.
 # This is a build dependency rather than a POST_BUILD action: a POST_BUILD copy
 # runs only when the executable relinks, so editing only fastmd-template.typ
@@ -992,7 +992,8 @@ if(FASTMD_BUILD_TESTS)
     target_compile_definitions(TypstExportTest PRIVATE
         $<TARGET_PROPERTY:FastMD,COMPILE_DEFINITIONS>
         FASTMD_QT_PLATFORMS_DIR="$<TARGET_FILE_DIR:Qt6::Core>/../plugins/platforms"
-        FASTMD_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures")
+        FASTMD_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures"
+        FASTMD_SOURCE_FONTS_DIR="${CMAKE_SOURCE_DIR}/resources/typst/fonts")
     target_compile_options(TypstExportTest PRIVATE
         $<TARGET_PROPERTY:FastMD,COMPILE_OPTIONS>)
     target_link_libraries(TypstExportTest PRIVATE

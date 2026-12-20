@@ -496,7 +496,7 @@ in the Command Palette (`F1`).
   exactly as it looks on screen. **Export PDF ▸ Professional PDF (Typst)…**
   typesets the document with [Typst](https://typst.app) instead: justified
   text, native math, tables that break across pages, sticky headings. It needs
-  Typst 0.13 or later, which FastMD does not bundle; the first time, FastMD
+  Typst 0.15.1 or later, which FastMD does not bundle; the first time, FastMD
   looks for it and, if it is missing, offers **Install** (runs
   `winget install typst` in a console window), **Copy Command** and **Locate
   Typst…**. It writes two files from one Save As: `Report.pdf` and
@@ -513,7 +513,7 @@ in the Command Palette (`F1`).
 
   | Profile | Text | Sans-serif | Code | Math |
   |---|---|---|---|---|
-  | Academic | STIX Two Text | Source Sans 3 | DejaVu Sans Mono | STIX Two Math |
+  | Academic | STIX Two Text | Source Sans 3 (SourceSans3VF) | DejaVu Sans Mono | STIX Two Math |
   | Windows Native | Cambria | Calibri | Consolas | Cambria Math |
   | Modern (sans-serif body and headings) | Cambria | Segoe UI | Consolas | Cambria Math |
   | Typst Built-in (LaTeX style) | New Computer Modern | New Computer Modern | DejaVu Sans Mono | New Computer Modern Math |

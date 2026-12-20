@@ -50,7 +50,7 @@ Families families(Profile profile, bool compatibility)
 {
     switch (profile) {
     case Profile::Academic:
-        return { QStringLiteral("STIX Two Text"), QStringLiteral("Source Sans 3"),
+        return { QStringLiteral("STIX Two Text"), QStringLiteral("SourceSans3VF"),
                  QStringLiteral("DejaVu Sans Mono"), QStringLiteral("STIX Two Math"), false };
     case Profile::WindowsNative:
         return { QStringLiteral("Cambria"), QStringLiteral("Calibri"),
