@@ -1,5 +1,13 @@
 # FastMD Changelog
 
+## [3.9.0] - 2026-12-20
+
+### Added
+- Professional PDF now offers coordinated font profiles for academic, Windows, modern, and Typst built-in typography. FastMD bundles licensed STIX Two and Source Sans 3 fonts for consistent output, and explains each profile in Preferences.
+
+### Changed
+- Refined Professional PDF heading spacing and the gap below the document header.
+
 ## [3.8.9] - 2026-12-19
 
 ### Added
