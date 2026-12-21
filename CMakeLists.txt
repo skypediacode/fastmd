@@ -184,6 +184,7 @@ set(SOURCES
     src/RatePrompt.cpp
     src/UpdateProgressDialog.cpp
     src/MainWindowTextIO.cpp
+    src/MainWindowLinks.cpp
     src/MainWindowFile.cpp
     src/ImportManager.cpp
     src/UrlImportDialog.cpp
@@ -200,6 +201,7 @@ set(SOURCES
     src/TextTransforms.cpp
     src/MarkdownFormatting.cpp
     src/MarkdownEditorScroll.cpp
+    src/MarkdownEditorLinks.cpp
     src/MarkdownInlineFormatting.cpp
     src/MarkdownMathFormatting.cpp
     src/MarkdownToc.cpp
@@ -233,6 +235,8 @@ set(SOURCES
     src/ConPtySession.cpp
     src/TerminalProfiles.cpp
     src/TerminalLinks.cpp
+    src/LinkNavigation.cpp
+    src/MarkdownLinks.cpp
     src/TerminalSession.cpp
     src/TerminalController.cpp
     src/TerminalView.cpp
@@ -432,6 +436,17 @@ if(FASTMD_BUILD_TESTS)
     add_executable(TerminalLinksTest tests/TerminalLinksTest.cpp src/TerminalLinks.cpp)
     target_include_directories(TerminalLinksTest PRIVATE src)
     target_link_libraries(TerminalLinksTest PRIVATE Qt6::Core)
+
+    add_executable(LinkNavigationTest tests/LinkNavigationTest.cpp
+        src/LinkNavigation.cpp src/TerminalLinks.cpp src/MarkdownToc.cpp)
+    target_include_directories(LinkNavigationTest PRIVATE src)
+    target_compile_options(LinkNavigationTest PRIVATE /utf-8)
+    target_link_libraries(LinkNavigationTest PRIVATE Qt6::Core shlwapi)
+
+    add_executable(MarkdownLinksTest tests/MarkdownLinksTest.cpp src/MarkdownLinks.cpp)
+    target_include_directories(MarkdownLinksTest PRIVATE src)
+    target_compile_options(MarkdownLinksTest PRIVATE /utf-8)
+    target_link_libraries(MarkdownLinksTest PRIVATE Qt6::Core)
 
     add_executable(TerminalShellIntegrationTest tests/TerminalShellIntegrationTest.cpp
         src/ConPtySession.cpp src/TerminalProfiles.cpp src/TerminalLinks.cpp)
@@ -735,7 +750,7 @@ target_link_libraries(FastMD PRIVATE
 )
 
 if(WIN32)
-    target_link_libraries(FastMD PRIVATE dwmapi shell32 ole32 oleaut32 runtimeobject
+    target_link_libraries(FastMD PRIVATE dwmapi shell32 shlwapi ole32 oleaut32 runtimeobject
         "${WEBVIEW2_LOADER_LIB}" version)
     target_link_libraries(FastMDLauncher PRIVATE shell32)
 endif()
@@ -1023,6 +1038,18 @@ if(FASTMD_BUILD_TESTS)
     target_compile_options(MarkdownEditorColumnSelectionTest PRIVATE
         $<TARGET_PROPERTY:FastMD,COMPILE_OPTIONS>)
     target_link_libraries(MarkdownEditorColumnSelectionTest PRIVATE
+        $<TARGET_PROPERTY:FastMD,LINK_LIBRARIES> Qt6::Test)
+
+    qt_add_executable(MarkdownEditorLinkTest
+        tests/MarkdownEditorLinkTest.cpp
+        ${_workspace_test_sources})
+    target_include_directories(MarkdownEditorLinkTest PRIVATE
+        $<TARGET_PROPERTY:FastMD,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(MarkdownEditorLinkTest PRIVATE
+        $<TARGET_PROPERTY:FastMD,COMPILE_DEFINITIONS>)
+    target_compile_options(MarkdownEditorLinkTest PRIVATE
+        $<TARGET_PROPERTY:FastMD,COMPILE_OPTIONS>)
+    target_link_libraries(MarkdownEditorLinkTest PRIVATE
         $<TARGET_PROPERTY:FastMD,LINK_LIBRARIES> Qt6::Test)
 
     qt_add_executable(MarkdownEditorPageBreakTest

@@ -144,6 +144,7 @@ void MarkdownEditor::applyScrollPosition(double lines, bool allowOffset)
 
 void MarkdownEditor::onVerticalScrollValueChanged()
 {
+    clearLinkHover();
     if (m_applyingScroll)
         return;
     // Someone else scrolled -- keyboard, scrollbar, Find, Go To, an edit, or

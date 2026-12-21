@@ -6,6 +6,7 @@
 #include "TabWidget.h"
 #include "StartupSettings.h"
 #include "NavigationHistory.h"
+#include "LinkNavigation.h"
 #include "FileChangeSuppressionTracker.h"
 
 #include <QMainWindow>
@@ -313,7 +314,8 @@ private slots:
     void showTabContextMenu(int index, QPoint globalPos);
     void showTabBarContextMenu(QPoint globalPos);
     void showPreviewContextMenu(const QPoint& globalPos, bool hasSelection, int sourceLine,
-                                const QString& mermaidSvg, const QString& mermaidPngDataUrl);
+                                const QString& mermaidSvg, const QString& mermaidPngDataUrl,
+                                const QString& linkHref);
     // Shared by the preview's right-click "Refresh" entry and its forwarded
     // F5 (PreviewWidget::Command::RefreshPreview) -- see connectEditor().
     void refreshActivePreview();
@@ -519,6 +521,19 @@ private:
     // A resolved Terminal Ctrl+Click on a file: opened in FastMD when FastMD
     // can show it, otherwise only revealed in Explorer -- never launched.
     void openTerminalFileLink(const QString& path, int line, int column);
+    // Whether openFilePath() would show this existing file itself rather than
+    // hand it to the shell.
+    static bool canOpenNatively(const QString& path);
+
+    // MainWindowLinks.cpp. The one place a link in a document is acted on,
+    // whichever of Editor, Preview or viewer it came from.
+    void followLink(const QString& href, const QString& sourcePath,
+                    bool preferDefaultApplication = false);
+    void openLinkTarget(const LinkNavigation::Target& target, LinkNavigation::Found found,
+                        bool preferDefaultApplication);
+    void goToFragment(TabPage* page, const QString& fragment, bool justOpened);
+    void addLinkActions(QMenu* menu, const QString& href, const QString& sourcePath);
+    void showLinkMessage(const QString& text);
     // Saves the docked splitter height only after the panel has actually been
     // laid out in this window. A newly-created panel that goes straight into a
     // detached window has only a transient header-height allocation.

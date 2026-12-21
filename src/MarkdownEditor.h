@@ -8,6 +8,7 @@
 #include <QPair>
 #include <QTextEdit>
 #include <KSyntaxHighlighting/Definition>
+#include "MarkdownLinks.h"
 
 class LineNumberArea;
 class MarkdownHighlighter;
@@ -22,6 +23,7 @@ class QFocusEvent;
 class QShowEvent;
 class QHideEvent;
 class QMouseEvent;
+class QMenu;
 
 class MarkdownEditor : public QPlainTextEdit {
     Q_OBJECT
@@ -211,6 +213,11 @@ signals:
     void lineNumberWidthChanged(int width);
     // MainWindow resolves the document path to its containing folder.
     void terminalRequested(const QString& filePath);
+    // Ctrl+Click on a Markdown link; `href` is the destination as authored.
+    void linkActivated(const QString& href);
+    // The context menu is about to open over a link. Handled synchronously:
+    // the receiver appends its actions to `menu`.
+    void linkMenuRequested(QMenu* menu, const QString& href);
     // Once per rendered scroll step, whoever caused it.
     void scrollPositionChanged();
 
@@ -222,6 +229,8 @@ protected:
     void resizeEvent(QResizeEvent* event) override;
     void changeEvent(QEvent* event) override;
     bool event(QEvent* event) override;
+    bool viewportEvent(QEvent* event) override;
+    void keyReleaseEvent(QKeyEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
@@ -248,6 +257,19 @@ private:
         int startColumn = 0;
         int endColumn = 0;
     };
+
+    // MarkdownEditorLinks.cpp: Ctrl+hover and Ctrl+Click on Markdown links.
+    struct LinkRange {
+        QString href;
+        int start = -1;  // document positions
+        int end = -1;
+        bool isValid() const { return end > start; }
+    };
+    LinkRange linkAt(const QPoint& viewportPos);
+    void    updateLinkHover(const QPoint& viewportPos, Qt::KeyboardModifiers modifiers);
+    void    clearLinkHover();
+    void    scheduleLinkHover();
+    void    appendLinkHoverSelection(QList<QTextEdit::ExtraSelection>& selections) const;
 
     void    repaintAfterHighlightingChange();
     void    repositionLineNumberArea();
@@ -348,6 +370,13 @@ private:
 
     QVector<QPair<int, int>> m_searchMatches;
     int                       m_searchCurrentIndex = -1;
+
+    LinkRange           m_hoveredLink;
+    QString             m_pressedLinkHref;
+    QPoint              m_linkPressPos;
+    // Built on the first Ctrl+hover after an edit, never while typing.
+    MarkdownLinks::Index m_linkIndex;
+    int                 m_linkIndexRevision = -1;
 
     QStringList         m_tempImages;
     bool                m_blockSelectionActive = false;

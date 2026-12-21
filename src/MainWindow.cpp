@@ -3155,6 +3155,15 @@ void MainWindow::connectEditor(MarkdownEditor* editor, PreviewWidget* preview)
             this, [this](int delta) { if (delta > 0) zoomIn(); else zoomOut(); });
     connect(editor, &MarkdownEditor::terminalRequested,
             this, &MainWindow::openTerminalAtFile);
+    // Queued: following a link can switch tabs under the mouse event.
+    connect(editor, &MarkdownEditor::linkActivated, this, [this, editor](const QString& href) {
+        if (editor == m_activeEditor)
+            followLink(href, editor->documentPath());
+    }, Qt::QueuedConnection);
+    connect(editor, &MarkdownEditor::linkMenuRequested, this,
+            [this, editor](QMenu* menu, const QString& href) {
+        addLinkActions(menu, href, editor->documentPath());
+    });
     if (preview) {
         connect(preview, &PreviewWidget::zoomRequested,
                 this, [this](int delta) { if (delta > 0) zoomIn(); else zoomOut(); });
@@ -3180,22 +3189,9 @@ void MainWindow::connectEditor(MarkdownEditor* editor, PreviewWidget* preview)
                         m_lblLinkTarget->show();
                     }
                 });
-        connect(preview, &PreviewWidget::linkRequested, this, [this](const QString& rawUrl) {
-            const QUrl url(rawUrl);
-            QString path = url.isLocalFile() ? url.toLocalFile() : QString();
-            if (path.isEmpty() && url.host().compare(QStringLiteral("fastmd.doc"), Qt::CaseInsensitive) == 0) {
-                const QString base = m_tabs && m_tabs->currentModel()
-                    ? m_tabs->currentModel()->filePath() : QString();
-                if (!base.isEmpty())
-                    path = QDir(QFileInfo(base).absolutePath()).filePath(url.path(QUrl::FullyDecoded));
-            }
-            if (!path.isEmpty() && QFileInfo::exists(path)
-                && SyntaxDefinitionResolver::isEditableTextFile(path)) {
-                recordNavigationDeparture();
-                openFilePath(path);
-            } else {
-                QDesktopServices::openUrl(url);
-            }
+        connect(preview, &PreviewWidget::linkRequested, this, [this, preview](const QString& href) {
+            if (preview == m_activePreview && m_tabs->currentModel())
+                followLink(href, m_tabs->currentModel()->filePath());
         });
         connect(preview, &PreviewWidget::editorFocusRequested,
                 this, [this, editor] {

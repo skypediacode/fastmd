@@ -10,6 +10,7 @@ struct Heading {
     int level = 0;
     QString title;
     QString slug;
+    int line = 0;  // 1-based, in the Markdown passed to analyze()
 };
 
 struct Result {
@@ -27,5 +28,8 @@ struct Result {
 Result analyze(const QString& markdown);
 QString render(const Result& result, const QString& lineEnding = QStringLiteral("\n"));
 bool hasHeadings(const QString& markdown);
+// 1-based line of the heading or HTML id/name anchor a decoded link fragment
+// names, or 0. Accepts GitHub's spelling of a slug as well as FastMD's.
+int lineForFragment(const QString& markdown, const QString& fragment);
 
 } // namespace MarkdownToc

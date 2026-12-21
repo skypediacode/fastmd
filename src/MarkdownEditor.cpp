@@ -292,6 +292,7 @@ MarkdownEditor::MarkdownEditor(QWidget* parent, int fontPixelSize)
     FASTMD_MARK("      editor: layout configured");
 
     m_lineNumbers = new LineNumberArea(this);
+    viewport()->setMouseTracking(true);
 
     m_debounce = new QTimer(this);
     m_debounce->setSingleShot(true);
@@ -401,6 +402,7 @@ void MarkdownEditor::focusInEvent(QFocusEvent* event)
 
 void MarkdownEditor::focusOutEvent(QFocusEvent* event)
 {
+    clearLinkHover();
     QPlainTextEdit::focusOutEvent(event);
     updateLineHighlight();
     if (hasBlockSelection())
@@ -553,6 +555,11 @@ void MarkdownEditor::contextMenuEvent(QContextMenuEvent* event)
     m_contextCommandBar->setIconColor(palette().color(QPalette::Text));
     m_contextCommandBar->setCommands(stdCut, stdCopy, stdPaste, stdSelectAll, stdDelete);
     m_contextCommandBar->attachTo(m_contextMenu);
+
+    if (const LinkRange link = linkAt(event->pos()); link.isValid()) {
+        emit linkMenuRequested(m_contextMenu, link.href);
+        m_contextMenu->addSeparator();
+    }
 
     // Spelling actions are added only when the click landed on a word this
     // editor has already flagged; everything below is untouched otherwise.
@@ -1273,6 +1280,7 @@ void MarkdownEditor::onUpdateRequest(const QRect& rect, int dy)
 
 void MarkdownEditor::onTextChanged()
 {
+    clearLinkHover();
     static bool firstInputHandled = false;
     if (!firstInputHandled) {
         firstInputHandled = true;
@@ -1416,6 +1424,8 @@ void MarkdownEditor::keyPressEvent(QKeyEvent* event)
         firstKeyEventHandled = true;
         FASTMD_MARK("first editor key event handled");
     }
+    if (event->key() == Qt::Key_Control && !event->isAutoRepeat())
+        scheduleLinkHover();
     if (!m_snippetStops.isEmpty() &&
         (event->key() == Qt::Key_Tab || event->key() == Qt::Key_Backtab) &&
         !(event->modifiers() & ~Qt::ShiftModifier)) {
@@ -1524,6 +1534,12 @@ void MarkdownEditor::mousePressEvent(QMouseEvent* event)
     if (hasBlockSelection())
         clearBlockSelection();
 
+    m_pressedLinkHref.clear();
+    if (event->button() == Qt::LeftButton && event->modifiers() == Qt::ControlModifier) {
+        m_linkPressPos = event->position().toPoint();
+        m_pressedLinkHref = linkAt(m_linkPressPos).href;
+    }
+
     QPlainTextEdit::mousePressEvent(event);
 }
 
@@ -1542,6 +1558,13 @@ void MarkdownEditor::mouseMoveEvent(QMouseEvent* event)
         return;
     }
 
+    if (event->buttons() == Qt::NoButton)
+        updateLinkHover(event->position().toPoint(), event->modifiers());
+    else if (!m_pressedLinkHref.isEmpty()
+             && (event->position().toPoint() - m_linkPressPos).manhattanLength()
+                 >= QApplication::startDragDistance())
+        m_pressedLinkHref.clear();
+
     QPlainTextEdit::mouseMoveEvent(event);
 }
 
@@ -1555,6 +1578,14 @@ void MarkdownEditor::mouseReleaseEvent(QMouseEvent* event)
     }
 
     QPlainTextEdit::mouseReleaseEvent(event);
+
+    if (event->button() == Qt::LeftButton && !m_pressedLinkHref.isEmpty()) {
+        const QString href = std::exchange(m_pressedLinkHref, {});
+        if (event->modifiers() == Qt::ControlModifier && !textCursor().hasSelection()) {
+            clearLinkHover();
+            emit linkActivated(href);
+        }
+    }
 }
 
 // Pointers above or below the gutter resolve one line past the visible edge,
@@ -3312,6 +3343,8 @@ void MarkdownEditor::updateLineHighlight()
             selections.append(sel);
         }
     }
+
+    appendLinkHoverSelection(selections);
 
     setExtraSelections(selections);
 }

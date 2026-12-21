@@ -17,12 +17,12 @@
  *     { type: 'resync', seq }                   patch refused: send the whole body
  *     { type: 'blocksMismatch', seq }           host's block split != this DOM
  *     { type: 'scroll', fraction }              user scrolled
- *     { type: 'openExternal', url }             link click -> open in browser
- *     { type: 'linkHover', url }                link destination entered/left
+ *     { type: 'openLink', href }                link click, destination as authored
+ *     { type: 'linkHover', href }               link destination entered/left
  *     { type: 'zoom', delta }                   Ctrl+wheel over the preview
  *     { type: 'outlineClicked' }                Outline button clicked
  *     { type: 'previewFlash', line }            double-click on mapped content
- *     { type: 'contextMenu', x, y, hasSelection } right-click inside the Preview
+ *     { type: 'contextMenu', x, y, hasSelection, linkHref } right-click inside the Preview
  *
  *   Additional host -> page message:
  *     { type: 'outlinePopupOpen', open }        force the Outline button's
@@ -1053,18 +1053,44 @@
     window.scrollBy({ top: ev.deltaY, left: 0, behavior: 'instant' });
   }, { passive: false });
 
-  // Intercept link activation: everything opens in the default browser. This is
-  // belt-and-suspenders with the host's NavigationStarting guard.
+  // The destination as authored. Never a.href: that is already resolved against
+  // this shell's own origin, which turns notes.md into a dead web address.
+  function linkHref(a) {
+    return a ? a.getAttribute('href') || a.getAttribute('xlink:href') || '' : '';
+  }
+
+  function linkAt(node) {
+    return node && node.closest ? node.closest('a') : null;
+  }
+
+  // MD4C percent-encodes non-ASCII destinations; heading ids are plain text.
+  function findAnchor(fragment) {
+    var decoded = fragment;
+    try { decoded = decodeURIComponent(fragment); } catch (e) { /* literal '%' */ }
+    var names = [fragment, decoded];
+    for (var i = 0; i < names.length; i++) {
+      var el = document.getElementById(names[i]) ||
+               document.querySelector('[name="' + CSS.escape(names[i]) + '"]');
+      if (el) return el;
+    }
+    return null;
+  }
+
+  // Intercept link activation: the page scrolls to its own anchors and the host
+  // decides everything else.
   document.addEventListener('click', function (ev) {
-    var a = ev.target && ev.target.closest ? ev.target.closest('a') : null;
+    var a = linkAt(ev.target);
     if (!a) return;
     if (!hostBridge) return;
-    var href = a.getAttribute('href') || '';
+    var href = linkHref(a);
     ev.preventDefault();
     if (!href) return;
     if (href.charAt(0) === '#') {
-      var el = document.getElementById(href.slice(1)) ||
-               document.querySelector('[name="' + href.slice(1) + '"]');
+      var el = findAnchor(href.slice(1));
+      if (!el && href.length > 1) {
+        post({ type: 'openLink', href: href });
+        return;
+      }
       var isFootnoteTarget = el && el.id && el.id.indexOf('fn-') === 0;
       var isFootnoteBacklink = el && el.id && el.id.indexOf('fnref-') === 0;
       if (isFootnoteTarget || isFootnoteBacklink) {
@@ -1080,7 +1106,15 @@
       post({ type: 'focusEditor' });
       return;
     }
-    post({ type: 'openExternal', url: a.href || href });
+    post({ type: 'openLink', href: href });
+  }, true);
+
+  // A middle click would otherwise ask for a new window.
+  document.addEventListener('auxclick', function (ev) {
+    var a = linkAt(ev.target);
+    if (!a || !hostBridge || ev.button !== 1) return;
+    ev.preventDefault();
+    a.click();
   }, true);
 
   // One reusable, rendered-DOM footnote popover. It is deliberately outside
@@ -1199,20 +1233,20 @@
     var a = node && node.closest ? node.closest('a') : null;
     if (!a || a.closest('#footnote-popover') || footnoteReference(a) ||
         a.classList.contains('footnote-backref')) return null;
-    return (a.href || a.getAttribute('href')) ? a : null;
+    return linkHref(a) ? a : null;
   }
 
   function clearHoveredLink() {
     if (!hoveredLink) return;
     hoveredLink = null;
-    post({ type: 'linkHover', url: '' });
+    post({ type: 'linkHover', href: '' });
   }
 
   content.addEventListener('mouseover', function (ev) {
     var a = previewLinkForHover(ev.target);
     if (!a || a === hoveredLink) return;
     hoveredLink = a;
-    post({ type: 'linkHover', url: a.href || a.getAttribute('href') || '' });
+    post({ type: 'linkHover', href: linkHref(a) });
   });
   content.addEventListener('mouseout', function (ev) {
     if (!hoveredLink || (ev.relatedTarget && hoveredLink.contains(ev.relatedTarget))) return;
@@ -1384,7 +1418,7 @@
     var svg = diagram ? diagram.querySelector('svg') : null;
     if (!svg) {
       post({ type: 'contextMenu', x: ev.clientX, y: ev.clientY, hasSelection: hasSelection,
-        sourceLine: sourceLine });
+        sourceLine: sourceLine, linkHref: linkHref(previewLinkForHover(ev.target)) });
       return;
     }
     var mermaidSvg = svg.outerHTML;
@@ -1616,8 +1650,7 @@
         case 'scrollToSourceLine': scrollToSourceLine(msg.line || 0, !!msg.flash); break;
         case 'smoothScrolling':  smoothWheel = msg.enabled !== false; break;
         case 'scrollToAnchor':
-          var t = document.getElementById(msg.id) ||
-                  document.querySelector('[name="' + msg.id + '"]');
+          var t = findAnchor(msg.id);
           if (t) t.scrollIntoView({ behavior: 'auto', block: 'start' });
           break;
         case 'outlinePopupOpen':

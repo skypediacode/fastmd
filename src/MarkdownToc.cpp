@@ -139,7 +139,7 @@ static Result analyzeUncached(const QString& markdown)
             continue;
 
         const QString slug = slugify(rawTitle, usedSlugs);
-        result.headings.append({ level, cleanTitle(rawTitle), slug });
+        result.headings.append({ level, cleanTitle(rawTitle), slug, lineNumber + 1 });
         result.slugs.append(slug);
     }
 
@@ -222,6 +222,45 @@ QString render(const Result& result, const QString& lineEnding)
 bool hasHeadings(const QString& markdown)
 {
     return !analyze(markdown).headings.isEmpty();
+}
+
+int lineForFragment(const QString& markdown, const QString& fragment)
+{
+    if (fragment.isEmpty())
+        return 0;
+    const Result result = analyze(markdown);
+    for (const Heading& heading : result.headings) {
+        if (heading.slug == fragment)
+            return heading.line;
+    }
+
+    if (markdown.contains(fragment)) {
+        const QRegularExpression anchorRe(
+            QStringLiteral(R"RX(<[A-Za-z][^>]*\b(?:id|name)\s*=\s*["']?%1["'\s>/])RX")
+                .arg(QRegularExpression::escape(fragment)),
+            QRegularExpression::CaseInsensitiveOption);
+        if (const QRegularExpressionMatch match = anchorRe.match(markdown); match.hasMatch())
+            return int(QStringView(markdown).left(match.capturedStart()).count(QLatin1Char('\n'))) + 1;
+    }
+
+    // GitHub drops punctuation where FastMD writes a hyphen ("whats-new" for
+    // "what-s-new", "a--b" for "a-b"); the letters and digits agree.
+    const auto letters = [](const QString& slug) {
+        QString out;
+        for (const QChar ch : slug) {
+            if (ch.isLetterOrNumber())
+                out += ch.toLower();
+        }
+        return out;
+    };
+    const QString wanted = letters(fragment);
+    if (wanted.isEmpty())
+        return 0;
+    for (const Heading& heading : result.headings) {
+        if (letters(heading.slug) == wanted)
+            return heading.line;
+    }
+    return 0;
 }
 
 } // namespace MarkdownToc

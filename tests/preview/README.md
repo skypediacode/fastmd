@@ -275,3 +275,21 @@ rm build/preview/fonttest.*
 ```
 
 Expect `FONTTEST_VERDICT ALL PASSED`.
+
+## 7. `linktest` — link activation
+
+What the page posts to the host for link clicks, middle clicks, hover and the
+context menu (always the destination as authored, never the browser-resolved
+`a.href`), and which anchors it scrolls to itself.
+
+```sh
+cp tests/preview/linktest.* build/preview/
+"/c/Program Files/Google/Chrome/Application/chrome.exe" \
+  --headless=new --disable-gpu --allow-file-access-from-files \
+  --virtual-time-budget=20000 --user-data-dir=/tmp/fastmd-linktest \
+  --dump-dom "file:///$(cygpath -m "$(pwd)")/build/preview/linktest.html" \
+  | sed -n '/LINKTEST_BEGIN/,/LINKTEST_END/p'
+rm build/preview/linktest.*
+```
+
+Expect `LINKTEST_VERDICT ALL PASSED`.

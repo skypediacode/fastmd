@@ -1125,22 +1125,26 @@ void MainWindow::ensureTerminalPanel()
     });
 }
 
-void MainWindow::openTerminalFileLink(const QString& path, int line, int column)
+bool MainWindow::canOpenNatively(const QString& path)
 {
     const QString suffix = QFileInfo(path).suffix();
-    const bool viewer = suffix.compare(QStringLiteral("pdf"), Qt::CaseInsensitive) == 0
+    return suffix.compare(QStringLiteral("pdf"), Qt::CaseInsensitive) == 0
         || suffix.compare(QStringLiteral("html"), Qt::CaseInsensitive) == 0
         || suffix.compare(QStringLiteral("htm"), Qt::CaseInsensitive) == 0
         || suffix.compare(QStringLiteral("svg"), Qt::CaseInsensitive) == 0
-        || ImageFormats::isImageFile(path);
+        || ImageFormats::isImageFile(path)
+        || SyntaxDefinitionResolver::isLikelyEditableTextFile(path);
+}
+
+void MainWindow::openTerminalFileLink(const QString& path, int line, int column)
+{
     const OpenDocumentRef existing = findOpenDocument(path);
     // openFilePath()'s default path hands anything it cannot edit to the
     // shell, which would run an .exe or .bat named in terminal output. Decide
     // here instead, and pass openUnsupportedAsSource so even a file that stops
     // looking like text before it is read opens as a source tab, not a program.
     if (!existing.page
-        && (TerminalLinks::isShellShortcut(path)
-            || (!viewer && !SyntaxDefinitionResolver::isLikelyEditableTextFile(path)))) {
+        && (TerminalLinks::isShellShortcut(path) || !canOpenNatively(path))) {
         WorkspaceFileOps::revealInExplorer(path, false);
         return;
     }
@@ -3093,7 +3097,8 @@ void MainWindow::showTabBarContextMenu(QPoint globalPos)
 // ---------------------------------------------------------------------------
 void MainWindow::showPreviewContextMenu(const QPoint& globalPos, bool hasSelection, int sourceLine,
                                         const QString& mermaidSvg,
-                                        const QString& mermaidPngDataUrl)
+                                        const QString& mermaidPngDataUrl,
+                                        const QString& linkHref)
 {
     if (!m_activePreview) return;
     PreviewWidget* preview = m_activePreview;
@@ -3108,6 +3113,10 @@ void MainWindow::showPreviewContextMenu(const QPoint& globalPos, bool hasSelecti
         menu.setShowAnimationStyle(AlignedMenu::ContextMenu);
         menu.setShowAnimationDuration(80);
 
+        if (!linkHref.isEmpty()) {
+            addLinkActions(&menu, linkHref, page->model->filePath());
+            menu.addSeparator();
+        }
         QAction* copy = menu.addAction(tr("Copy"));
         copy->setEnabled(hasSelection);
         connect(copy, &QAction::triggered, preview, &PreviewWidget::copy);
@@ -3216,6 +3225,11 @@ void MainWindow::showPreviewContextMenu(const QPoint& globalPos, bool hasSelecti
         if (m_actExportHtml) menu.addAction(m_actExportHtml);
         menu.exec(globalPos);
         return;
+    }
+
+    if (!linkHref.isEmpty() && page) {
+        addLinkActions(&menu, linkHref, page->model->filePath());
+        menu.addSeparator();
     }
 
     QAction* actCopy = menu.addAction(tr("Copy"));

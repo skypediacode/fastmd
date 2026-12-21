@@ -1,4 +1,5 @@
 #include "PreviewWidget.h"
+#include "LinkNavigation.h"
 #include "DarkTheme.h"
 #include "ExportManager.h"
 #include "FontPreferences.h"
@@ -15,7 +16,6 @@
 #include <QUrl>
 #include <QLabel>
 #include <QVBoxLayout>
-#include <QDesktopServices>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QCoreApplication>
@@ -348,6 +348,16 @@ public:
         }
     }
 
+    // Queued: a WebView2 callback must return before a tab or dialog opens.
+    void requestLink(const QString& href)
+    {
+        QPointer<PreviewWidget> guard(q);
+        QMetaObject::invokeMethod(q, [guard, href] {
+            if (guard)
+                emit guard->linkRequested(href);
+        }, Qt::QueuedConnection);
+    }
+
     void applyLocalDriveMappings()
     {
         // Chromium blocks file: subresources in the HTTPS preview shell.
@@ -373,7 +383,7 @@ public:
     {
         QPointer<PreviewWidget> guard(q);
 
-        // Web messages from the page (rendered / scroll / openExternal / ready).
+        // Web messages from the page (rendered / scroll / openLink / ready).
         EventRegistrationToken t{};
         webview->add_WebMessageReceived(
             Callback<ICoreWebView2WebMessageReceivedEventHandler>(
@@ -417,7 +427,7 @@ public:
         }
 
         // HTML/SVG tabs are document viewers: keep the opened file (and its
-        // anchors) in FastMD, but hand every other navigation to the OS.
+        // anchors) in place, and route every other navigation as a link.
         webview->add_NavigationStarting(
             Callback<ICoreWebView2NavigationStartingEventHandler>(
                 [this, guard](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
@@ -433,11 +443,11 @@ public:
                             if (target.adjusted(QUrl::RemoveFragment) == openedFile)
                                 return S_OK;
                             args->put_Cancel(TRUE);
-                            QDesktopServices::openUrl(target);
+                            requestLink(uri);
                         } else if (!q->isReadOnlyDocumentViewer() && u.rfind(kShellOrigin, 0) != 0 && u.rfind(L"about:", 0) != 0
                                    && target != QUrl::fromLocalFile(q->m_readOnlyFilePath)) {
                             args->put_Cancel(TRUE);
-                            QDesktopServices::openUrl(target);
+                            requestLink(uri);
                         }
                     }
                     return S_OK;
@@ -478,14 +488,17 @@ public:
                     return S_OK;
                 }).Get(), &t);
 
-        // target=_blank / window.open -> open externally, never a popup.
+        // target=_blank / window.open -> followed as a link, never a popup. A shell
+        // URL here is a relative link the browser already resolved wrongly.
         webview->add_NewWindowRequested(
             Callback<ICoreWebView2NewWindowRequestedEventHandler>(
-                [guard](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT {
+                [this, guard](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT {
                     args->put_Handled(TRUE);
                     LPWSTR uri = nullptr;
                     if (SUCCEEDED(args->get_Uri(&uri)) && uri) {
-                        QDesktopServices::openUrl(QUrl(QString::fromWCharArray(uri)));
+                        const QString target = QString::fromWCharArray(uri);
+                        if (guard && !target.startsWith(QString::fromWCharArray(kShellOrigin)))
+                            requestLink(target);
                         CoTaskMemFree(uri);
                     }
                     return S_OK;
@@ -498,15 +511,23 @@ public:
                         if (!guard || !guard->isReadOnlyDocumentViewer())
                             return S_OK;
                         BOOL hasSelection = FALSE;
+                        QString linkHref;
                         if (ComPtr<ICoreWebView2ContextMenuTarget> target;
                             SUCCEEDED(args->get_ContextMenuTarget(&target)) && target) {
                             target->get_HasSelection(&hasSelection);
+                            LPWSTR link = nullptr;
+                            BOOL hasLink = FALSE;
+                            if (SUCCEEDED(target->get_HasLinkUri(&hasLink)) && hasLink
+                                && SUCCEEDED(target->get_LinkUri(&link)) && link) {
+                                linkHref = QString::fromWCharArray(link);
+                                CoTaskMemFree(link);
+                            }
                         }
                         args->put_Handled(TRUE);
-                        QMetaObject::invokeMethod(guard, [guard, hasSelection]() {
+                        QMetaObject::invokeMethod(guard, [guard, hasSelection, linkHref]() {
                             if (guard) {
                                 emit guard->contextMenuRequested(QCursor::pos(), hasSelection, -1,
-                                                                 {}, {});
+                                                                 {}, {}, linkHref);
                             }
                         }, Qt::QueuedConnection);
                         return S_OK;
@@ -1455,12 +1476,15 @@ void PreviewWidget::handleWebMessage(const QString& json)
         m_scrollFractionPosted = false;
         if (!m_refreshing)
             emit scrolled(m_lastScrollFraction);
-    } else if (type == "openExternal") {
-        const QString url = o.value("url").toString();
-        if (!url.isEmpty())
-            emit linkRequested(url);
+    } else if (type == "openLink") {
+        const QString href = o.value("href").toString();
+        if (!href.isEmpty())
+            emit linkRequested(href);
     } else if (type == "linkHover") {
-        emit linkHoverChanged(o.value("url").toString());
+        const QString href = o.value("href").toString();
+        const QString destination =
+            LinkNavigation::describe(LinkNavigation::classify(href, m_basePath));
+        emit linkHoverChanged(destination.isEmpty() ? href : destination);
     } else if (type == "zoom") {
         emit zoomRequested(o.value("delta").toInt());
     } else if (type == "htmlViewerZoom") {
@@ -1493,7 +1517,8 @@ void PreviewWidget::handleWebMessage(const QString& json)
         const int sourceLine = o.value("sourceLine").toInt();
         emit contextMenuRequested(mapToGlobal(QPoint(x, y)), hasSelection, sourceLine,
                                   o.value("mermaidSvg").toString(),
-                                  o.value("mermaidPngDataUrl").toString());
+                                  o.value("mermaidPngDataUrl").toString(),
+                                  o.value("linkHref").toString());
     }
 }
 

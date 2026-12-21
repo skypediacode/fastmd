@@ -201,15 +201,17 @@ signals:
     // The user right-clicked inside the Preview. `globalPos` is already mapped
     // to screen coordinates; Mermaid payloads are empty for ordinary content.
     void contextMenuRequested(const QPoint& globalPos, bool hasSelection, int sourceLine,
-                              const QString& mermaidSvg, const QString& mermaidPngDataUrl);
+                              const QString& mermaidSvg, const QString& mermaidPngDataUrl,
+                              const QString& linkHref);
 
     // Preview-to-Editor source highlighting (see resources/preview/preview.js):
     // emitted when the user double-clicks mapped content in the Preview.
     void previewFlashRequested(int line);
     void taskToggleRequested(int startLine, int endLine, bool checked);
     void editorFocusRequested();
-    void linkRequested(const QString& url);
-    // An empty URL means the pointer left the link. The host owns the status
+    // A link was activated; `href` is its destination as authored.
+    void linkRequested(const QString& href);
+    // The resolved destination, for display. Empty means the pointer left the link. The host owns the status
     // presentation so the WebView page never needs a competing hover tooltip.
     void linkHoverChanged(const QString& url);
     void mindMapSvgReady(const QString& svg);
