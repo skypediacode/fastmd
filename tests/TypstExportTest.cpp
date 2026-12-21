@@ -8,11 +8,13 @@
 
 #include "ExportManager.h"
 #include "HeaderFooter.h"
+#include "PdfExportHost.h"
 #include "TypstCompiler.h"
 #include "TypstExport.h"
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -966,6 +968,247 @@ QString typographyMarkdown()
         "Ký hiệu: € £ ¥ © ® ™ § ¶ † ‡ • … ‰ ← → ↑ ↓ ⇒ ⇔ ∀ ∃ ∈ ∉ ⊂ ∪ ∩ ∞ ≈ ≠ ≤ ≥ ± × ÷ √ ° α β γ δ π Ω ✓ №\n");
 }
 
+// A body must compile with the built-in template and with earlier ones, which
+// users may have customized.
+void checkCompiles(const QString& dir, const QString& name, const QString& body)
+{
+    RunResult r = compileTyp(buildTyp(dir, name, body));
+    CHECK(r.exitCode == 0);
+    if (r.exitCode != 0)
+        std::printf("  %s: %s\n", qPrintable(name), qPrintable(r.err));
+    const QString old = readText(QStringLiteral(FASTMD_FIXTURES_DIR "/typst/fastmd-template-3.8.9.typ"));
+    const QString path = dir + QLatin1Char('/') + name + QStringLiteral("-old.typ");
+    CHECK(writeText(path, TypstExport::assemble(TypstExport::settingsBlock(defaultSettings()), old, body)));
+    r = compileTyp(path);
+    CHECK(r.exitCode == 0);
+    if (r.exitCode != 0)
+        std::printf("  %s with the 3.8.9 template: %s\n", qPrintable(name), qPrintable(r.err));
+}
+
+void chemistryAndMath(const QString& dir)
+{
+    // mhchem notation -> what it must become inside upright(...).
+    const std::pair<const char*, const char*> chemistry[] = {
+        { "H2O", "\"H\"_(2)\"O\"" },
+        { "SO4^2-", "\"SO\"_(4) \"\"^(2 -)" },
+        { "Na+", "\"Na\"^(+)" },
+        { "[Cu(NH3)4]^2+", "[\"Cu\"(\"NH\"_(3))_(4)]^(2 +)" },
+        { "2 H2 + O2 -> 2 H2O", "2 thin \"H\"_(2) + \"O\"_(2) arrow.r.long 2 thin \"H\"_(2)\"O\"" },
+        { "N2 + 3H2 <=> 2NH3", "\"N\"_(2) + 3 thin \"H\"_(2) harpoons.rtlb 2 thin \"NH\"_(3)" },
+        { "^{227}_{90}Th+", "attach(\"Th\", tl: 227, bl: 90)^(+)" },
+        { "CuSO4.5H2O", "\"CuSO\"_(4)class(\"normal\", dot.c) 5 thin \"H\"_(2)\"O\"" },
+        { "CH2=CH-CH3", "\"CH\"_(2)class(\"normal\", =)\"CH\"class(\"normal\", -)\"CH\"_(3)" },
+        { "BaSO4 v", "\"BaSO\"_(4) med class(\"normal\", arrow.b)" },
+        { "NaCl(aq)", "\"NaCl\"\"(aq)\"" },
+        { "nH2O", "italic(n) thin \"H\"_(2)\"O\"" },
+    };
+    QString markdown;
+    for (const auto& [source, expected] : chemistry)
+        markdown += QStringLiteral("$\\ce{%1}$\n\n").arg(QLatin1String(source));
+    QString body = typstBody(markdown);
+    for (const auto& [source, expected] : chemistry) {
+        const QString typst = QStringLiteral("$upright(%1)$").arg(QLatin1String(expected));
+        CHECK(body.contains(typst));
+        if (!body.contains(typst))
+            std::printf("  \\ce{%s}: missing %s\n", source, qPrintable(typst));
+    }
+    CHECK(!body.contains(QStringLiteral("\\ce")));
+    body += typstBody(QStringLiteral(
+        "$$\\ce{A ->[H2SO4][\\Delta] B <=>>[a] C + D ^}$$\n\n$\\pu{1.2e3 kJ mol-1}$ $\\pu{5 kJ//mol}$ "
+        "$\\Delta H = \\ce{H2O} + x^2$ $\\ce{$x$ {text} C\\bond{~}D \\bar{\\nu}_e}$ $\\ce{}$ $\\ce{(((]] ^ _ -> [}$\n"));
+    checkCompiles(dir, QStringLiteral("chemistry"), body);
+
+    // Commands KaTeX knows and the converter gave up on or got wrong.
+    body = typstBody(QStringLiteral(
+        "$\\cfrac{1}{1+\\cfrac{1}{x}}$ $\\braket{a|b}$ $\\R \\to \\N$ $x \\bmod 2$ $37\\degree$ $\\textcolor{red}{x}$\n\n"
+        "$\\xleftrightarrow[b]{a}$ $\\xRightarrow{abc}$ $\\xrightleftharpoons{k}$ $\\dbinom{n}{k}$ $\\fbox{ab}$ $\\sout{x}$\n\n"
+        "$\\begin{rcases} a \\\\ b \\end{rcases}$ $\\begin{Vmatrix} a & b \\\\ c & d \\end{Vmatrix}$ "
+        "$\\begin{bmatrix*}[r] 1 & -2 \\\\ -3 & 4 \\end{bmatrix*}$ $\\sqrt{\\begin{matrix} 1 \\\\ 2 \\end{matrix}}$\n\n"
+        "$$\\left[\\begin{array}{cc|c} 1 & 2 & 3 \\\\ \\hline 4 & 5 & 6 \\end{array}\\right]$$\n\n"
+        "$$\\left\\{\\begin{aligned} x &= \\frac12 \\\\ y &= 2 \\end{aligned}\\right.$$\n\n"
+        "$$\\left.\\frac{x^2}{2}\\right|_0^1 \\tag{7}$$\n\n"
+        "$$\\begin{align} a &= b \\tag{1} \\\\ c &= d \\tag{2} \\end{align}$$\n\n"
+        "$$\\def\\sq#1{#1^2} \\sq{x} + \\href{https://a.example/b_c}{y} + \\overparen{AB} + \\frac{}{b}$$\n\n"
+        "$\\frac{a}{\\frac{b}{c}}$ and \\\\(y^2\\\\).\n"));
+    CHECK(!body.contains(QLatin1Char('`')));
+    CHECK(body.contains(QStringLiteral("frac(a, b / c)"))); // not a / b / c, which is (a/b)/c
+    CHECK(body.contains(QStringLiteral("delim: \"‖\"")));
+    CHECK(body.contains(QStringLiteral("augment: #(hline: (1,), vline: (2,)")));
+    CHECK(body.contains(QStringLiteral("numbering: _ => [$upright(\"(7)\")$]")));
+    CHECK(body.contains(QStringLiteral("(1)")) && body.contains(QStringLiteral("(2)")));
+    CHECK(body.contains(QStringLiteral("$y^2$")));
+    checkCompiles(dir, QStringLiteral("katex"), body);
+
+    // Not convertible: the source is shown, the document goes on.
+    body = typstBody(QStringLiteral("Before $\\unknowncommand{x}$ and $\\frac{a$ after.\n"));
+    CHECK(body.contains(QStringLiteral("`\\unknowncommand{x}`")));
+    CHECK(body.contains(QStringLiteral("after.")));
+    checkCompiles(dir, QStringLiteral("bad-math"), body);
+}
+
+void literalText(const QString& dir)
+{
+    // Read as a citation, LaTeX, a line block and an example list before.
+    const QString body = typstBody(QStringLiteral(
+        "Ask @john about C:\\Users\\new and \\LaTeX.\n\n| not a table\n\n(@) not a list\n\n"
+        "[to it](#ôn-tập-i-phần-2) [again](#setup-1)\n\n"
+        "# Ôn tập I – Phần 2\n\n# Setup\n\n# Setup\n\n:folder:, :globe: :phone: :email: :rocket: `:folder:` ``a ` :globe:``\n\n    :phone:\n"));
+    CHECK(body.contains(QStringLiteral("📁, 🌍 📱 ✉️ 🚀 `:folder:`")));
+    CHECK(body.contains(QStringLiteral("a ` :globe:")) && body.contains(QStringLiteral(":phone:")));
+    CHECK(body.contains(QStringLiteral("Ask \\@john")));
+    CHECK(!body.contains(QStringLiteral("#cite")));
+    CHECK(body.contains(QStringLiteral("Users\\\\new")) && body.contains(QStringLiteral("\\\\LaTeX")));
+    CHECK(body.contains(QStringLiteral("| not a table")));
+    CHECK(body.count(QStringLiteral("#link(")) == 2);
+    checkCompiles(dir, QStringLiteral("literal"), body);
+}
+
+void htmlBlocks(const QString& dir)
+{
+    QString body = typstBody(QStringLiteral(
+        "<table>\n<caption>Sales</caption>\n"
+        "<thead><tr><th rowspan=\"2\">Region</th><th colspan=\"2\" align=\"center\">Quarter</th></tr>\n"
+        "<tr><th>Q1</th><th>Q2</th></tr></thead>\n"
+        "<tbody><tr><td>North <b>bold</b> $x^2$</td><td style=\"text-align: right\">10</td><td>20</td></tr>\n"
+        "<tr><td>short</td></tr></tbody>\n<tfoot><tr><td>Total</td><td>1</td><td>2</td></tr></tfoot>\n</table>\n"));
+    CHECK(body.contains(QStringLiteral("table.cell(rowspan: 2)[Region], table.cell(colspan: 2, align: center)[Quarter]")));
+    CHECK(body.contains(QStringLiteral("[North #strong[bold] $x^2$], table.cell(align: right)[10], [20]")));
+    CHECK(body.contains(QStringLiteral("[short], [], []")));
+    CHECK(body.contains(QStringLiteral("table.footer([Total], [1], [2],)")));
+    CHECK(body.contains(QStringLiteral("caption: [Sales]")));
+    checkCompiles(dir, QStringLiteral("html-table"), body);
+
+    body = typstBody(QStringLiteral(
+        "<table><tr><td>plain</td><td><ul><li>one<li>two</ul></td></tr></table>\n\n"
+        "<ol start=\"3\"><li>three</li></ol>\n\n<dl><dt>T1<dt>T2<dd>shared</dl>\n\n"
+        "<details><summary>More</summary>\n\nhidden **text**\n\n</details>\n\n"
+        "<p align=\"center\">middle</p>\n\n<h2 id=\"here\">Heading</h2>\n\n<blockquote>said</blockquote>\n\n"
+        "<pre>a &lt; b\n  c</pre>\n\n<hr>\n\nx <span style=\"color: red\">red</span> <mark>hi</mark>\n"));
+    CHECK(body.contains(QStringLiteral("#set table(fill: none)")) && body.contains(QStringLiteral("- two")));
+    CHECK(body.contains(QStringLiteral("start: 3")));
+    CHECK(body.contains(QStringLiteral("/ T1: #none")) && body.contains(QStringLiteral("/ T2: shared")));
+    CHECK(body.contains(QStringLiteral("#strong[More]")) && body.contains(QStringLiteral("hidden #strong[text]")));
+    CHECK(body.contains(QStringLiteral("#align(center)[")) && body.contains(QStringLiteral("== Heading")));
+    CHECK(body.contains(QStringLiteral("a < b")) && body.contains(QStringLiteral("#divider()")));
+    CHECK(body.contains(QStringLiteral("#text(fill: rgb(\"#ff0000\"))[red]")));
+    checkCompiles(dir, QStringLiteral("html-blocks"), body);
+
+    // Malformed: nothing is lost and the rest of the document is unaffected.
+    body = typstBody(QStringLiteral(
+        "<table><tr><td>a<td>b<tr><td colspan=\"9\" rowspan=\"0\">c</table>\n\n</table></ul>\n\n"
+        "<table><tr></tr></table>\n\n<table><tr><td>unclosed\n\nAfter *that*.\n"));
+    for (const char* text : { "[a], [b]", "[c]", "unclosed", "After #emph[that]." })
+        CHECK(body.contains(QLatin1String(text)));
+    checkCompiles(dir, QStringLiteral("html-malformed"), body);
+}
+
+void definitionLists(const QString& dir)
+{
+    const QString body = typstBody(QStringLiteral(
+        "Apple\n**Pear**\n: A fruit\n: Food\n\nA\n: first\nB\n: second\n\nText line one\nline two\n\n"
+        "- [x] done\n- [ ] open\n\n> - [X] quoted\n"));
+    CHECK(body.contains(QStringLiteral("/ Apple: #none")));
+    CHECK(QRegularExpression(QStringLiteral(R"(/ #strong\[Pear\]: #block\[\s*A fruit\s+Food\s*\])")).match(body).hasMatch());
+    CHECK(body.contains(QStringLiteral("/ A: first")) && body.contains(QStringLiteral("/ B: second")));
+    CHECK(QRegularExpression(QStringLiteral("Text line one[\\s\\\\]+line two")).match(body).hasMatch());
+    CHECK(body.contains(QStringLiteral("☑ done")) && body.contains(QStringLiteral("☐ open"))
+          && body.contains(QStringLiteral("☑ quoted")));
+    checkCompiles(dir, QStringLiteral("definitions"), body);
+}
+
+void mermaidDiagrams(const QString& scratchPath)
+{
+    const QString out = scratchPath + QStringLiteral("/mermaid/out");
+    QDir().mkpath(out);
+    TypstExport::Job job;
+    job.markdown = QStringLiteral(
+        "# Diagrams\n\n```mermaid\nflowchart LR\n  A[\"One\"] --> B{Two}\n```\n\n"
+        "- in a list\n\n  ```mermaid\n  sequenceDiagram\n    Alice->>Bob: Hi\n  ```\n\n"
+        "```mermaid\nflowchart LR\n  A[\"One\"] --> B{Two}\n```\n\n"
+        "```mermaid\nflowchart LR\n  A --> ]][[\n```\n\n"
+        "```mermaid\nflowchart TD\n%1```\n\n```js\nlet mermaid = 1;\n```\n\nThe end $\\ce{H2O}$.\n")
+        .arg([] {
+            QString chain;
+            for (int i = 0; i < 40; ++i)
+                chain += QStringLiteral("  N%1 --> N%2\n").arg(i).arg(i + 1);
+            return chain;
+        }());
+    job.pdfPath = out + QStringLiteral("/Report.pdf");
+    job.compilerPath = g_typst;
+    job.templateText = builtInTemplate();
+    job.settings = defaultSettings();
+    QString error;
+    QStringList warnings;
+    CHECK(TypstExport::run(job, &error, &warnings));
+    if (!error.isEmpty())
+        std::printf("  mermaid: %s\n", qPrintable(error));
+    const QString typ = readText(out + QStringLiteral("/Report.typ"));
+    if (warnings.size() == 1 && warnings.first().contains(QStringLiteral("WebView2"))) {
+        ++skipped;
+        std::printf("SKIP Mermaid diagrams: no WebView2 Runtime\n");
+        CHECK(typ.count(QStringLiteral("lang: \"mermaid\"")) == 5);
+        return;
+    }
+    CHECK(warnings.size() == 1); // the invalid one
+    CHECK(!typ.contains(QStringLiteral("fastmd-mermaid:")));
+    static const QRegularExpression imageRe(QStringLiteral(
+        R"re(#image\("(Report\.assets/diagram-\d+\.pdf)", width: ([\d.]+)pt, alt: "Mermaid diagram: )re"));
+    QStringList paths;
+    double widest = 0;
+    for (auto it = imageRe.globalMatch(typ); it.hasNext();) {
+        const QRegularExpressionMatch match = it.next();
+        paths << match.captured(1);
+        widest = qMax(widest, match.captured(2).toDouble());
+    }
+    CHECK(paths.size() == 4);
+    CHECK(paths.size() == 4 && paths.at(0) == paths.at(2)); // drawn once
+    CHECK(widest > 0 && widest <= job.settings.pageSizeMm.width() * 72 / 25.4);
+    paths.removeDuplicates();
+    CHECK(paths.size() == 3);
+    for (const QString& path : paths) {
+        QFile file(out + QLatin1Char('/') + path);
+        CHECK(file.open(QIODevice::ReadOnly));
+        const QByteArray pdf = file.readAll();
+        CHECK(pdf.startsWith("%PDF"));
+        CHECK(pdf.count("/Type /Page\n") + pdf.count("/Type /Page ") + pdf.count("/Type /Page/") <= 1);
+        CHECK(!pdf.contains("/Subtype /Image")); // vector
+    }
+    CHECK(typ.contains(QStringLiteral("#strong[Mermaid diagram error] <fastmd-callout-title>")));
+    CHECK(typ.contains(QStringLiteral("A --> ]][[")));
+    CHECK(typ.contains(QStringLiteral("let mermaid = 1;")) && typ.contains(QStringLiteral("The end")));
+
+    // The .typ and its assets work on their own, in another folder.
+    const QString moved = scratchPath + QStringLiteral("/mermaid/moved");
+    CHECK(QDir().rename(out, moved));
+    CHECK(QFile::remove(moved + QStringLiteral("/Report.pdf")));
+    const RunResult r = compileTyp(moved + QStringLiteral("/Report.typ"));
+    CHECK(r.exitCode == 0);
+    if (r.exitCode != 0)
+        std::printf("  mermaid standalone: %s\n", qPrintable(r.err));
+}
+
+// More nodes than the converter lets a filter change: the block by block route.
+void largeDocument()
+{
+    QString markdown = QStringLiteral("[to the end](#the-end)[^n]\n\n");
+    const QString paragraph = QStringLiteral("a b c d e ").repeated(100) + QStringLiteral("\n\n");
+    for (int i = 0; i < 1700; ++i)
+        markdown += paragraph;
+    markdown += QStringLiteral("<table><tr><th>H</th></tr>\n<tr><td>cell <b>x</b></td></tr></table>\n\n"
+                               "$$\\ce{H2O}$$\n\n[ref][later]\n\n# The end\n\n[later]: https://a.example\n\n[^n]: Note.\n");
+    QString error;
+    QString body;
+    CHECK(ExportManager::markdownToTypstBody(markdown, TypstExport::luaFilterPath(), &body, &error));
+    if (!error.isEmpty())
+        std::printf("  large document: %s\n", qPrintable(error));
+    CHECK(body.size() > 1600000);
+    CHECK(body.contains(QStringLiteral("#link(<the-end>)[to the end]#footnote[Note.")));
+    CHECK(body.contains(QStringLiteral("[cell #strong[x]]")));
+    CHECK(body.contains(QStringLiteral("$ upright(\"H\"_(2)\"O\") $")));
+    CHECK(body.contains(QStringLiteral("#link(\"https://a.example\")[ref]")));
+    CHECK(body.trimmed().endsWith(QStringLiteral("<the-end>")));
+}
+
 // Each Font profile through the real pipeline: the resolved profile is the
 // one written, and the result recompiles with FastMD's fonts and no font
 // warnings. Kept for visual inspection with FASTMD_TYPST_TEST_KEEP.
@@ -1124,8 +1367,10 @@ void fontDiscoveryFailures(const QTemporaryDir& scratch)
     CHECK(missing);
 }
 
-// Opt-in: FASTMD_TYPST_TEST_DOC=<file.md> FASTMD_TYPST_TEST_OUT=<dir> runs a real
-// document through the Professional PDF pipeline and leaves the .typ/.pdf there.
+// Opt-in: FASTMD_TYPST_TEST_DOC=<file.md> FASTMD_TYPST_TEST_OUT=<dir> runs only
+// this: a real document through the Professional PDF pipeline, leaving the
+// .typ/.pdf there. QT_LOGGING_RULES="fastmd.typst*.debug=true" prints the time
+// of each stage; FASTMD_TYPST_TEST_REPEAT=<n> exports n times.
 void realDocumentExport(const QString& markdownPath, const QString& outDir)
 {
     QDir().mkpath(outDir);
@@ -1139,10 +1384,19 @@ void realDocumentExport(const QString& markdownPath, const QString& outDir)
     job.settings.lang = TypstExport::documentLanguage(job.markdown);
     QString error;
     QStringList warnings;
-    const bool ok = TypstExport::run(job, &error, &warnings);
+    bool ok = false;
+    for (int n = qMax(1, qEnvironmentVariableIntValue("FASTMD_TYPST_TEST_REPEAT")); n > 0; --n) {
+        QElapsedTimer timer;
+        timer.start();
+        warnings.clear();
+        ok = TypstExport::run(job, &error, &warnings);
+        std::printf("  exported in %lld ms\n", timer.elapsed());
+    }
     CHECK(ok);
     if (!ok)
         std::printf("  real document: %s\n", qPrintable(error));
+    for (const QString& warning : warnings)
+        std::printf("  warning: %s\n", qPrintable(warning));
     CHECK(QFileInfo(outDir + QStringLiteral("/Real.pdf")).size() > 1000);
     CHECK(QFileInfo(outDir + QStringLiteral("/Real.typ")).isFile());
 }
@@ -1349,16 +1603,27 @@ int main(int argc, char* argv[])
                     qPrintable(TypstCompiler::minimumVersion()));
     } else {
         std::printf("  Typst: %s\n", qPrintable(QDir::toNativeSeparators(g_typst)));
+        if (qEnvironmentVariableIsSet("FASTMD_TYPST_TEST_DOC") && qEnvironmentVariableIsSet("FASTMD_TYPST_TEST_OUT")) {
+            realDocumentExport(qEnvironmentVariable("FASTMD_TYPST_TEST_DOC"), qEnvironmentVariable("FASTMD_TYPST_TEST_OUT"));
+            PdfExportHost::shutdown();
+            std::printf("%d checks, %d failures, %d skipped\n", checks, failures, skipped);
+            return failures ? 1 : 0;
+        }
         const QString dir = scratch.filePath(QStringLiteral("regression"));
         QDir().mkpath(dir);
         md2pdfRegressionCases(dir);
         elementRendering(dir);
+        chemistryAndMath(dir);
+        literalText(dir);
+        htmlBlocks(dir);
+        definitionLists(dir);
+        mermaidDiagrams(scratch.path());
+        largeDocument();
         fullExport(scratch.path(), qEnvironmentVariable("FASTMD_TYPST_TEST_KEEP"));
         fontProfileExports(scratch.path(), qEnvironmentVariable("FASTMD_TYPST_TEST_KEEP"));
         fontFallbackWithHiddenFonts();
         fontDiscoveryFailures(scratch);
-        if (qEnvironmentVariableIsSet("FASTMD_TYPST_TEST_DOC") && qEnvironmentVariableIsSet("FASTMD_TYPST_TEST_OUT"))
-            realDocumentExport(qEnvironmentVariable("FASTMD_TYPST_TEST_DOC"), qEnvironmentVariable("FASTMD_TYPST_TEST_OUT"));
+        PdfExportHost::shutdown();
     }
 
     std::printf("%d checks, %d failures, %d skipped\n", checks, failures, skipped);

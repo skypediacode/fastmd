@@ -531,13 +531,16 @@ in the Command Palette (`F1`).
   `winget install typst` in a console window), **Copy Command** and **Locate
   Typst…**. It writes two files from one Save As: `Report.pdf` and
   `Report.typ`, the Typst source, which compiles on its own. Images outside
-  the PDF's folder, and images embedded in the document, are copied to
-  `Report.assets`; remote images appear as links. The paper size,
+  the PDF's folder, images embedded in the document and Mermaid diagrams are
+  saved in `Report.assets`; remote images appear as links. The paper size,
   orientation, margins and header/footer come from **File ▸ Page Setup…**;
   spacing and layout come from the Typst template, which **Preferences ▸
   Files ▸ Export ▸ Edit Template…** opens for editing (**Restore Template…**
   puts the original back and keeps your copy as `template.typ.bak`). Mermaid
-  diagrams are exported as code.
+  diagrams are vector drawings with selectable text and need the WebView2
+  Runtime (without it they are exported as code), chemistry (`\ce`, `\pu`) is
+  typeset as math, and HTML tables keep their merged cells. A formula Typst
+  cannot express is shown as its source, and the export says so.
 - **Font profile** (same place) chooses the PDF's fonts as one coordinated
   set (hover a profile in the list to see its fonts):
 

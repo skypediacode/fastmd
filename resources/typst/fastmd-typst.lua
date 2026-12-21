@@ -1,43 +1,51 @@
 -- fastmd-typst.lua
 -- Weavon (Pandoc-compatible) Lua filter for FastMD's Professional PDF export.
--- Ported from the md2pdf filter by the FastMD author, then extended with
--- alerts, inline HTML, HTML anchors, task marks and repeated footnotes.
--- It fixes the parts of a Markdown document that the Typst writer drops or
--- renders badly:
+-- Ported from the md2pdf filter by the FastMD author, then extended. It fixes
+-- the parts of a Markdown document that the Typst writer drops or renders
+-- badly:
 --   <div style="break-after: page;"></div>   -> page break (#pagebreak)
 --   <br>                                      -> line break (#linebreak)
 --   <img src="..." alt="..." width="...">     -> image
 --       alone in a paragraph/block it becomes a #figure captioned with alt,
 --       inside a sentence an inline #image.
---   Math with multi-line environments (cases, array, matrix, aligned...) ->
---       native Typst (cases(...), mat(...), rows aligned on &); the TeX to
---       Typst converter turns cases and one-column matrices into "{a \\ b"
---       and drops matrix delimiters.
+--   Math and chemistry -> native Typst (fastmd-math.lua, fastmd-chemistry.lua,
+--       loaded with the first formula).
+--   ```mermaid -> #image("fastmd-mermaid:<source>"), which TypstExport
+--       replaces by the rendered diagram.
 --   Tables: fixed column ratios are removed so Typst sizes columns by
 --       content (`auto` columns).
 --   > [!NOTE] ...                             -> quote with a bold title and
 --       the label <fastmd-callout-note>
 --   <kbd>, <u>, <sub>, <sup>, <b>, <a>...     -> the matching Typst markup
---   - [x] task                                -> "☑" as in the preview
 --   A footnote cited again                    -> #footnote(<label>)
--- Other HTML (<p>, <style>, plain <div>...) keeps the default behavior.
+-- Block-level HTML (<table>, <ul>, <details>...) is turned into ordinary
+-- elements first, by fastmd-html.lua.
 --
 -- The output must compile with any template, including customized copies of
 -- older ones: write only native Typst, and pass extra meaning as labels the
 -- template may style (<fastmd-callout-*>, <fastmd-kbd>), never as calls to
 -- functions the template would have to define.
-
--- Top-down traversal: Para/Plain are handled before their RawInline children
--- change, so a paragraph holding only an image is recognized.
-traverse = "topdown"
+--
+-- Speed and size: the document reaches Lua one element at a time, and only
+-- what a function touches is copied. Never walk the whole document
+-- (a Pandoc function, doc:walk, a Blocks function): that copies it at once and fails
+-- on very large files ("the Lua AST reached the node limit"). Looking at
+-- every inline (Inlines, `for _, x in ipairs(el.content)`) costs more than
+-- the rest of the conversion, so it is done only in blocks that the first
+-- pass saw HTML in. A list hands over all its items, so lists have no function
+-- either; ExportManager writes finished tasks as "☑" beforehand.
 
 local function trim(s)
   return (s:gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
+local ENTITY = { amp = "&", lt = "<", gt = ">", quot = '"', apos = "'", nbsp = "\u{a0}" }
+
 local function attr_of(tag, name)
-  return tag:match(name .. '%s*=%s*"([^"]*)"')
-    or tag:match(name .. "%s*=%s*'([^']*)'")
+  local value = tag:match("%s" .. name .. '%s*=%s*"([^"]*)"')
+    or tag:match("%s" .. name .. "%s*=%s*'([^']*)'")
+    or tag:match("%s" .. name .. "%s*=%s*([^%s\"'>]+)")
+  return value and value:gsub("&(%a+);", ENTITY) or nil
 end
 
 local function is_br(text)
@@ -98,11 +106,15 @@ local function figure_call(tag)
   return "#figure(" .. img .. ", caption: [#" .. typst_str(alt) .. "])"
 end
 
+-- ---------------------------------------------------------------------------
+-- Pass 1: what the document contains
+-- ---------------------------------------------------------------------------
+
 -- Internal links (tables of contents) use GitHub-style anchors such as
 -- #1-5-dev-vs-..., while the reader creates other identifiers (dev-vs-...).
 -- Match on the heading's letters and digits (ignoring dashes, dots,
 -- brackets...) so the link reaches the right Typst label.
-local heading_ids = {}
+local ids = {}            -- labels the writer creates (headings, divs, spans)
 local heading_by_key = {}
 -- <a id="..."> / <a name="...">: name -> false until its label is written.
 local anchors = {}
@@ -118,87 +130,105 @@ local function anchor_of(text)
   return nil
 end
 
--- Keep only a-z and 0-9 (not %w, which depends on the Windows code page).
 local function key_of(s)
-  return (s:lower():gsub("[^a-z0-9]", ""))
+  s = pandoc.text.lower(s):gsub("[%z\1-\47\58-\96\123-\127]", "")
+  if s:find("[\xC2\xE2\xE3\xEF\xF0]") then -- punctuation, symbols and emoji beyond ASCII
+    s = s:gsub("\xC2[\x80-\xBF]", ""):gsub("\xE2[\x80-\xAF][\x80-\xBF]", ""):gsub("\xE3\x80[\x80-\x9F]", "")
+      :gsub("\xEF\xBC[\x80-\x8F]", ""):gsub("\xEF\xB8[\x80-\x8F]", ""):gsub("\xF0\x9F[\x80-\xBF][\x80-\xBF]", "")
+  end
+  return s
 end
 
-function Pandoc(doc)
-  doc:walk({
-    Header = function(h)
-      heading_ids[h.identifier] = true
-      local key = key_of(pandoc.utils.stringify(h.content))
-      if heading_by_key[key] == nil then
-        heading_by_key[key] = h.identifier
-      end
-    end,
-    RawInline = function(el)
-      local id = el.format == "html" and anchor_of(trim(el.text))
-      if id then
-        anchors[id] = false
-      end
-    end,
-  })
-  return nil
+-- Blocks holding text are counted in document order, the same way in passes 1
+-- and 2; html_blocks has the numbers of those with inline HTML. The blocks of
+-- a footnote are counted inside the block citing it, so HTML after a citation
+-- also marks the blocks around it.
+local count = 0
+local around = {}
+local html_blocks = {}
+
+local function next_block()
+  count = count + 1
 end
 
-function Link(el)
-  if el.target:sub(1, 1) ~= "#" then
-    return nil
+local survey = {
+  traverse = "topdown",
+  Para = next_block,
+  Plain = next_block,
+  LineBlock = next_block,
+  DefinitionList = next_block,
+  Header = function(h)
+    next_block()
+    ids[h.identifier] = true
+    local key = key_of(pandoc.utils.stringify(h.content))
+    heading_by_key[key] = heading_by_key[key] or {}
+    table.insert(heading_by_key[key], h.identifier)
+  end,
+  Note = function()
+    around[count + 1] = count
+  end,
+  Div = function(el)
+    if el.identifier ~= "" then ids[el.identifier] = true end
+  end,
+  Span = function(el)
+    if el.identifier ~= "" then ids[el.identifier] = true end
+  end,
+  RawInline = function(el)
+    if el.format ~= "html" then return nil end
+    local block = count
+    while block and not html_blocks[block] do
+      html_blocks[block] = true
+      block = around[block]
+    end
+    local id = anchor_of(trim(el.text))
+    if id then
+      anchors[id] = false
+    end
+  end,
+}
+
+-- ---------------------------------------------------------------------------
+-- Pass 2: inline HTML
+-- ---------------------------------------------------------------------------
+
+local math
+local function math_module()
+  if not math then
+    math = dofile(pandoc.path.join({ pandoc.path.directory(PANDOC_SCRIPT_FILE), "fastmd-math.lua" }))
   end
-  local id = el.target:sub(2)
-  if heading_ids[id] then
-    return nil
-  end
-  if anchors[id] ~= nil then
-    return pandoc.Inlines({
-      pandoc.RawInline("typst", "#link(label(" .. typst_str(id) .. "))["),
-      pandoc.Span(el.content),
-      pandoc.RawInline("typst", "]"),
-    })
-  end
-  local match = heading_by_key[key_of(id)]
-  if match then
-    el.target = "#" .. match
-    return el
-  end
-  -- No heading matches: keep the text without the link so Typst does not fail.
-  io.stderr:write("fastmd: kept the text of an internal link with no matching heading: " .. el.target .. "\n")
-  return el.content
+  return math
 end
 
--- <div style="break-after: page;"></div> is read as a Div (not a RawBlock).
--- break-before puts the break before the content, break-after after it.
-function Div(el)
-  local style = (el.attributes.style or ""):lower()
-  local has_class = false
-  for _, c in ipairs(el.classes) do
-    if c == "page-break" then has_class = true end
-  end
-  local before = style:find("break%-before%s*:%s*page") ~= nil
-    or style:find("page%-break%-before%s*:%s*always") ~= nil
-  local after = has_class
-    or style:find("break%-after%s*:%s*page") ~= nil
-    or style:find("page%-break%-after%s*:%s*always") ~= nil
-  if not before and not after then
-    return nil
-  end
-  local blocks = {}
-  if before then
-    table.insert(blocks, pandoc.RawBlock("typst", "#pagebreak()"))
-  end
-  for _, b in ipairs(el.content) do
-    table.insert(blocks, b)
-  end
-  if after then
-    table.insert(blocks, pandoc.RawBlock("typst", "#pagebreak()"))
-  end
-  return blocks
+local function anchor_label(id)
+  anchors[id] = true
+  return pandoc.RawInline("typst", "#metadata(none)#label(" .. typst_str(id) .. ")")
+end
+
+-- Wraps inlines in a Typst call that takes content.
+local function wrapped(call, content)
+  local out = pandoc.Inlines({ pandoc.RawInline("typst", "#" .. call .. "[") })
+  out:extend(content)
+  out:insert(pandoc.RawInline("typst", "]"))
+  return out
+end
+
+-- style="color: ...; background-color: ...", or <font color="...">.
+local function colored(content, style, name)
+  local color = name or (";" .. style):match("[;%s]color%s*:%s*([^;]+)")
+  local back = style:match("background%-color%s*:%s*([^;]+)") or style:match("background%s*:%s*([^;]+)")
+  color = color and math_module().color(color)
+  back = back and math_module().color(back)
+  if color then content = wrapped("text(fill: " .. color .. ")", content) end
+  if back then content = wrapped("highlight(fill: " .. back .. ")", content) end
+  return (color or back) and content or nil
 end
 
 -- A paragraph (Para or Plain, e.g. inside <p align="center">) holding only an
 -- <img> tag becomes a captioned figure.
 local function single_image_block(el)
+  if #el.content > 5 then
+    return nil
+  end
   local items = {}
   for _, inl in ipairs(el.content) do
     if inl.t ~= "Space" and inl.t ~= "SoftBreak" then
@@ -218,14 +248,6 @@ local function single_image_block(el)
   return nil
 end
 
-function Para(el)
-  return single_image_block(el)
-end
-
-function Plain(el)
-  return single_image_block(el)
-end
-
 -- Inline HTML arrives as separate opening and closing tags; pair them and use
 -- the native element. Tags without a partner are left alone (and dropped).
 local INLINE_TAGS = {
@@ -233,13 +255,18 @@ local INLINE_TAGS = {
   sub = pandoc.Subscript, sup = pandoc.Superscript,
   s = pandoc.Strikeout, del = pandoc.Strikeout, strike = pandoc.Strikeout,
   b = pandoc.Strong, strong = pandoc.Strong,
-  i = pandoc.Emph, em = pandoc.Emph,
+  i = pandoc.Emph, em = pandoc.Emph, cite = pandoc.Emph, var = pandoc.Emph, dfn = pandoc.Emph,
+  mark = function(content) return pandoc.Span(content, { class = "mark" }) end,
+  small = function(content) return wrapped("text(size: 0.85em)", content) end,
+  big = function(content) return wrapped("text(size: 1.2em)", content) end,
+  q = function(content) return pandoc.Quoted("DoubleQuote", content) end,
 }
+local OTHER_TAGS = { code = true, samp = true, tt = true, kbd = true, a = true, font = true }
 
 local function html_element(name, tag, content)
   if INLINE_TAGS[name] then
     return INLINE_TAGS[name](content)
-  elseif name == "code" then
+  elseif name == "code" or name == "samp" or name == "tt" then
     return pandoc.Code(pandoc.utils.stringify(content))
   elseif name == "kbd" then
     local key = pandoc.utils.stringify(content)
@@ -249,6 +276,8 @@ local function html_element(name, tag, content)
     if href and href ~= "" then
       return pandoc.Link(content, href)
     end
+  elseif name == "font" then
+    return colored(content, "", attr_of(tag, "color") or "")
   end
   return nil
 end
@@ -261,67 +290,203 @@ local function open_tag(inl)
   return name and name:lower()
 end
 
-local function closes(inl, name)
-  return inl.t == "RawInline" and inl.format == "html"
-    and (inl.text:match("^</(%a+)%s*>") or ""):lower() == name
+local function close_tag(inl)
+  if inl.t ~= "RawInline" or inl.format ~= "html" then
+    return nil
+  end
+  local name = inl.text:match("^</(%a+)%s*>")
+  return name and name:lower()
 end
 
+-- One pass over the list with a stack of open tags, so a paragraph with many
+-- tags stays linear.
 local function pair_tags(list)
-  local out, changed, i = pandoc.Inlines({}), false, 1
-  while i <= #list do
-    local inl, last, element = list[i], nil, nil
+  local stack = {}
+  local out, changed = pandoc.Inlines({}), false
+  for _, inl in ipairs(list) do
     local name = open_tag(inl)
-    if name and (INLINE_TAGS[name] or name == "code" or name == "kbd" or name == "a") then
-      local depth = 1
-      for j = i + 1, #list do
-        if open_tag(list[j]) == name then
-          depth = depth + 1
-        elseif closes(list[j], name) then
-          depth = depth - 1
-          if depth == 0 then
-            last = j
-            break
-          end
+    local closed = not name and close_tag(inl)
+    local from
+    if closed then
+      for i = #stack, 1, -1 do
+        if stack[i].name == closed then
+          from = i
+          break
         end
       end
     end
-    if last then
-      local inner = pandoc.Inlines({})
-      for j = i + 1, last - 1 do
-        inner:insert(list[j])
+    if name and (INLINE_TAGS[name] or OTHER_TAGS[name]) then
+      table.insert(stack, { name = name, tag = inl, before = out })
+      out = pandoc.Inlines({})
+    elseif from then
+      -- Tags opened inside and never closed: keep what they hold.
+      while #stack > from do
+        local open = table.remove(stack)
+        open.before:insert(open.tag)
+        open.before:extend(out)
+        out = open.before
       end
-      inner = pair_tags(inner) or inner
-      local id = name == "a" and anchor_of(trim(inl.text))
-      if id and anchors[id] == false and not heading_ids[id] then
-        anchors[id] = true
-        out:insert(pandoc.RawInline("typst", "#metadata(none)#label(" .. typst_str(id) .. ")"))
-        changed = true
+      local open = table.remove(stack)
+      local content = out
+      out = open.before
+      local id = closed == "a" and anchor_of(trim(open.tag.text))
+      if id and anchors[id] == false and not ids[id] then
+        out:insert(anchor_label(id))
       end
-      element = #inner > 0 and html_element(name, inl.text, inner)
-      if element then
+      local element = #content > 0 and html_element(closed, open.tag.text, content)
+      if element and pandoc.utils.type(element) == "Inlines" then
+        out:extend(element)
+      elseif element then
         out:insert(element)
       else
-        out:extend(inner)
+        out:extend(content)
       end
       changed = true
-      i = last + 1
     else
       out:insert(inl)
-      i = i + 1
     end
+  end
+  while #stack > 0 do
+    local open = table.remove(stack)
+    open.before:insert(open.tag)
+    open.before:extend(out)
+    out = open.before
   end
   return changed and out or nil
 end
 
-function Inlines(list)
-  return pair_tags(list)
+local position = 0 -- counts like `count` in pass 1
+
+local function html_text(el)
+  position = position + 1
+  if not html_blocks[position] then
+    return nil
+  end
+  if el.t == "Para" or el.t == "Plain" then
+    local image = single_image_block(el)
+    if image then return image end
+  end
+  if el.content and el.t ~= "DefinitionList" and el.t ~= "LineBlock" then
+    el.content = el.content:walk({ Inlines = pair_tags })
+    return el
+  end
+  return el:walk({ Inlines = pair_tags })
+end
+
+local inline_html = {
+  traverse = "topdown",
+  Para = html_text,
+  Plain = html_text,
+  LineBlock = html_text,
+  DefinitionList = html_text,
+  Header = html_text,
+}
+
+-- ---------------------------------------------------------------------------
+-- Pass 3: everything else
+-- ---------------------------------------------------------------------------
+
+-- Top-down traversal: a block is handled before what it holds.
+local main = { traverse = "topdown" }
+
+function main.Link(el)
+  if el.target:sub(1, 1) ~= "#" then
+    return nil
+  end
+  local id = el.target:sub(2):gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end)
+  if ids[id] then
+    if el.target ~= "#" .. id then
+      el.target = "#" .. id
+      return el
+    end
+    return nil
+  end
+  if anchors[id] ~= nil then
+    return pandoc.Inlines({
+      pandoc.RawInline("typst", "#link(label(" .. typst_str(id) .. "))["),
+      pandoc.Span(el.content),
+      pandoc.RawInline("typst", "]"),
+    })
+  end
+  local key = key_of(id)
+  local match = key ~= "" and heading_by_key[key]
+  local nth = 1
+  if not match then -- GitHub numbers repeated headings: #setup, #setup-1, ...
+    local base, number = id:match("^(.+)%-(%d+)$")
+    match = base and heading_by_key[key_of(base)]
+    nth = number and tonumber(number) + 1 or 1
+  end
+  if match then
+    el.target = "#" .. (match[nth] or match[1])
+    return el
+  end
+  -- No heading matches: keep the text without the link so Typst does not fail.
+  io.stderr:write("fastmd: kept the text of an internal link with no matching heading: " .. el.target .. "\n")
+  return el.content
+end
+
+-- <span style="color: ...">
+function main.Span(el)
+  local style = el.attributes.style
+  if style and el.identifier == "" then
+    return colored(el.content, style)
+  end
+  return nil
+end
+
+-- <div style="break-after: page;"></div> is read as a Div (not a RawBlock).
+-- break-before puts the break before the content, break-after after it.
+-- <div align="center"> aligns its content.
+function main.Div(el)
+  local style = (el.attributes.style or ""):lower()
+  local has_class = false
+  for _, c in ipairs(el.classes) do
+    if c == "page-break" then has_class = true end
+  end
+  local before = style:find("break%-before%s*:%s*page") ~= nil
+    or style:find("page%-break%-before%s*:%s*always") ~= nil
+  local after = has_class
+    or style:find("break%-after%s*:%s*page") ~= nil
+    or style:find("page%-break%-after%s*:%s*always") ~= nil
+  local align = (el.attributes.align or style:match("text%-align%s*:%s*(%a+)") or ""):lower()
+  if align ~= "center" and align ~= "right" then align = nil end
+  if (not before and not after and not align) or el.identifier ~= "" then
+    return nil
+  end
+  local blocks = {}
+  if before then
+    table.insert(blocks, pandoc.RawBlock("typst", "#pagebreak()"))
+  end
+  if align then
+    table.insert(blocks, pandoc.RawBlock("typst", "#align(" .. align .. ")["))
+  end
+  for _, b in ipairs(el.content) do
+    table.insert(blocks, b)
+  end
+  if align then
+    table.insert(blocks, pandoc.RawBlock("typst", "]"))
+  end
+  if after then
+    table.insert(blocks, pandoc.RawBlock("typst", "#pagebreak()"))
+  end
+  return blocks
+end
+
+-- A Mermaid fence: TypstExport renders the source and puts the diagram's file
+-- in place of this name (or shows the source when it cannot be rendered).
+function main.CodeBlock(el)
+  if el.classes[1] ~= "mermaid" then
+    return nil
+  end
+  local source = el.text:gsub("\\", "\\\\"):gsub('"', '\\"'):gsub("\r", ""):gsub("\n", "\\n")
+  return pandoc.RawBlock("typst", '#image("fastmd-mermaid:' .. source .. '")')
 end
 
 -- Alerts: "> [!NOTE]" opens a quote. The label carries the type; a template
 -- that does not know it still shows a quote with a bold title.
 local CALLOUTS = { NOTE = true, TIP = true, IMPORTANT = true, WARNING = true, CAUTION = true }
 
-function BlockQuote(el)
+function main.BlockQuote(el)
   local first = el.content[1]
   if not first or (first.t ~= "Para" and first.t ~= "Plain") or first.content[1].t ~= "Str" then
     return nil
@@ -352,26 +517,40 @@ function BlockQuote(el)
   return blocks
 end
 
--- The reader marks a finished task "☒"; the preview and Standard PDF show "☑".
-local function check_marks(el)
+-- Terms sharing a definition arrive as one term with line breaks. A Typst term
+-- hangs its second line, so each becomes a term of its own, the last one with
+-- the definitions.
+function main.DefinitionList(el)
+  local out, changed = {}, false
   for _, item in ipairs(el.content) do
-    local block = item[1]
-    local first = block and (block.t == "Plain" or block.t == "Para") and block.content[1]
-    if first and first.t == "Str" and first.text == "\xE2\x98\x92" then
-      block.content[1] = pandoc.Str("\xE2\x98\x91")
+    local term, definitions = pandoc.Inlines({}), item[2]
+    for _, inl in ipairs(item[1]) do
+      if inl.t == "LineBreak" or (inl.t == "RawInline" and inl.text == "#linebreak()") then
+        table.insert(out, { term, { pandoc.Blocks({ pandoc.Plain({ pandoc.RawInline("typst", "#none") }) }) } })
+        term, changed = pandoc.Inlines({}), true
+      else
+        term:insert(inl)
+      end
     end
+    for _, blocks in ipairs(definitions) do
+      -- The writer runs neighbouring Plain blocks together.
+      for i = 2, #blocks do
+        if blocks[i].t == "Plain" and blocks[i - 1].t == "Plain" then
+          blocks[i - 1] = pandoc.Para(blocks[i - 1].content)
+          changed = true
+        end
+      end
+    end
+    table.insert(out, { term, definitions })
   end
-  return el
+  return changed and pandoc.DefinitionList(out) or nil
 end
-
-BulletList = check_marks
-OrderedList = check_marks
 
 -- FastMD tags footnote definitions with `n`{=fastmd-note}. The writer repeats
 -- the whole note at every citation; later ones refer to the first instead.
 local seen_notes = {}
 
-function Note(el)
+function main.Note(el)
   local first = el.content[1]
   local tag = first and (first.t == "Para" or first.t == "Plain") and first.content[1]
   if not tag or tag.t ~= "RawInline" or tag.format ~= "fastmd-note" then
@@ -387,7 +566,9 @@ function Note(el)
   return pandoc.Inlines({ el, pandoc.RawInline("typst", label) })
 end
 
-function RawInline(el)
+local MEDIA = { video = true, audio = true, iframe = true, embed = true }
+
+function main.RawInline(el)
   if el.format ~= "html" then
     return nil
   end
@@ -402,10 +583,23 @@ function RawInline(el)
       return pandoc.RawInline("typst", "#" .. img)
     end
   end
+  -- <a name="..."> without a closing tag.
+  local id = anchor_of(text)
+  if id and anchors[id] == false and not ids[id] then
+    return anchor_label(id)
+  end
+  -- Nothing to print for a player: keep its address.
+  local name = text:match("^<(%a+)")
+  if name and MEDIA[name:lower()] then
+    local src = attr_of(text, "src")
+    if src and src ~= "" then
+      return pandoc.Link({ pandoc.Str(src) }, src)
+    end
+  end
   return nil
 end
 
-function RawBlock(el)
+function main.RawBlock(el)
   if el.format ~= "html" then
     return nil
   end
@@ -419,17 +613,16 @@ function RawBlock(el)
       return pandoc.RawBlock("typst", code)
     end
   end
-  return nil
+  local inline = main.RawInline(pandoc.RawInline("html", text))
+  return inline and pandoc.Plain({ inline }) or nil
 end
 
--- ---------------------------------------------------------------------------
 -- Tables: the reader sizes columns from the length of the |---| rule in the
 -- Markdown, so a column holding only a number can still be wide. Make every
 -- column `auto` so Typst measures the content: short columns fit tightly and
 -- long ones take the rest and wrap. A column without `:` is left-aligned, as
 -- in the preview; the writer's `auto` would inherit the figure's centering.
--- ---------------------------------------------------------------------------
-function Table(tbl)
+function main.Table(tbl)
   for i, spec in ipairs(tbl.colspecs) do
     local align = spec[1]
     if align == "AlignDefault" then align = "AlignLeft" end
@@ -438,248 +631,15 @@ function Table(tbl)
   return tbl
 end
 
--- ---------------------------------------------------------------------------
--- Multi-line math
--- ---------------------------------------------------------------------------
--- Split the TeX formula on \begin{...}...\end{...} environments, convert each
--- environment to Typst (recursing into cells and nested environments) and
--- hand the rest to the TeX -> Typst converter. Anything that cannot be
--- handled returns nil and the formula stays as the converter writes it.
-
-local CASES = { cases = true, dcases = true }
-local MATRIX = {
-  matrix = "none", smallmatrix = "none", pmatrix = '"("', bmatrix = '"["',
-  Bmatrix = '"{"', vmatrix = '"|"', Vmatrix = '"||"',
-}
-local ALIGNED = {
-  aligned = true, align = true, ["align*"] = true, split = true,
-  gathered = true, gather = true, ["gather*"] = true, eqnarray = true,
-  ["eqnarray*"] = true, alignedat = true,
-}
-local LEFT_DELIM = {
-  ["("] = '"("', ["["] = '"["', ["\\{"] = '"{"', ["|"] = '"|"',
-  ["\\|"] = '"||"', ["."] = "none",
-}
-
--- Environments can sit inside cells, hence the depth count; returns
--- (name, body, start, end).
-local function find_env(tex, init)
-  local pos = init
-  while true do
-    local s, e, name = tex:find("\\begin%s*{([%a*]+)}", pos)
-    if not s then
-      return nil
-    end
-    if CASES[name] or MATRIX[name] or ALIGNED[name] or name == "array" then
-      local depth, i = 1, e + 1
-      while depth > 0 do
-        local bs, be, bn = tex:find("\\begin%s*{([%a*]+)}", i)
-        local es, ee, en = tex:find("\\end%s*{([%a*]+)}", i)
-        if not es then
-          return nil
-        end
-        if bs and bs < es then
-          if bn == name then depth = depth + 1 end
-          i = be + 1
-        else
-          if en == name then depth = depth - 1 end
-          if depth == 0 then
-            return name, tex:sub(e + 1, es - 1), s, ee
-          end
-          i = ee + 1
-        end
-      end
-    end
-    pos = e + 1
+-- Every formula goes through fastmd-math.lua. One it cannot convert is shown
+-- as its source, like KaTeX does.
+function main.Math(el)
+  local code = math_module().formula(el.text, el.mathtype == "DisplayMath")
+  if code then
+    return pandoc.RawInline("typst", code)
   end
+  io.stderr:write("fastmd: formula shown as source: " .. el.text:sub(1, 60):gsub("%s+", " ") .. "\n")
+  return pandoc.Code(el.text)
 end
 
--- Split on a separator at the outermost level (ignoring {...} and nested
--- environments).
-local function split_top(s, sep)
-  local parts, buf, depth, i, n = {}, {}, 0, 1, #s
-  while i <= n do
-    local c = s:sub(i, i)
-    if c == "\\" then
-      if sep == "\\\\" and s:sub(i + 1, i + 1) == "\\" and depth == 0 then
-        table.insert(parts, table.concat(buf))
-        buf = {}
-        i = i + 2
-        local opt = s:match("^%s*%[[^%]]*%]", i) -- \\[2pt]
-        if opt then i = i + #opt end
-      else
-        local word = s:match("^\\(%a+)", i)
-        if word == "begin" then depth = depth + 1 elseif word == "end" then depth = depth - 1 end
-        table.insert(buf, s:sub(i, i + 1)) -- keep \x as is, including \{ \} \&
-        i = i + 2
-      end
-    else
-      if c == "{" then depth = depth + 1 elseif c == "}" then depth = depth - 1 end
-      if c == sep and depth == 0 then
-        table.insert(parts, table.concat(buf))
-        buf = {}
-      else
-        table.insert(buf, c)
-      end
-      i = i + 1
-    end
-  end
-  table.insert(parts, table.concat(buf))
-  return parts
-end
-
-local convert
-
--- A TeX fragment without environments -> Typst, through the converter. nil
--- if it cannot be converted.
-local function fragment(tex)
-  if tex:match("^%s*$") then
-    return ""
-  end
-  local out = pandoc.write(pandoc.Pandoc({ pandoc.Plain({ pandoc.Math("InlineMath", tex) }) }), "typst")
-  out = out:gsub("^%s+", ""):gsub("%s+$", "")
-  local inner = out:match("^%$(.*)%$$")
-  if not inner or out:sub(1, 2) == "\\$" then
-    return nil
-  end
-  inner = inner:gsub("^%s+", ""):gsub("%s+$", "")
-  -- Decimal comma ({,} -> \text{,}): a "," string joined to both numbers,
-  -- without Typst's punctuation space (Typst ignores spaces around ",").
-  inner = inner:gsub('%s*upright%(","%)%s*', '","')
-  return inner
-end
-
-local function rows_of(body)
-  local rows = split_top(body, "\\\\")
-  -- drop the empty last row left by a trailing \\
-  while #rows > 0 and rows[#rows]:match("^%s*$") do
-    table.remove(rows)
-  end
-  local out = {}
-  for _, r in ipairs(rows) do
-    local cells = {}
-    for _, c in ipairs(split_top(r, "&")) do
-      local t = convert(c)
-      if t == nil then return nil end
-      table.insert(cells, t == "" and '""' or t)
-    end
-    table.insert(out, cells)
-  end
-  return out
-end
-
-local function join_rows(rows, cell_sep, row_sep)
-  local lines = {}
-  for _, cells in ipairs(rows) do
-    table.insert(lines, table.concat(cells, cell_sep))
-  end
-  return table.concat(lines, row_sep)
-end
-
--- Returns Typst code, or nil on failure. Records in `flags` what was seen:
--- grid (cases/matrices, which fit in a line) and aligned (several rows
--- aligned on &).
-local flags
-function convert(tex)
-  local name, body, s, e = find_env(tex, 1)
-  if not name then
-    return fragment(tex)
-  end
-  local before, after = tex:sub(1, s - 1), tex:sub(e + 1)
-  local result
-
-  if name == "array" then
-    local spec
-    spec, body = body:match("^%s*{([^}]*)}(.*)$")
-    if not spec then return nil end
-    local lm, rm
-    local lstart, lstop, ltok = before:find("\\left%s*(\\?[{|]?[%(%[%.|]?)%s*$")
-    local rstart, rstop, rtok = after:find("^%s*\\right%s*(\\?[}|]?[%)%]%.|]?)")
-    if ltok and LEFT_DELIM[ltok] and rtok and rtok ~= "" then
-      lm, rm = ltok, rtok
-    end
-    if lm and rm then
-      before = before:sub(1, lstart - 1)
-      after = after:sub(rstop + 1)
-      if lm == "\\{" and rm == "." then
-        name = "cases"
-      else
-        local d = LEFT_DELIM[lm] or "none"
-        result = { kind = "mat", delim = d, align = spec:match("[lcr]") }
-      end
-    else
-      result = { kind = "mat", delim = "none", align = spec:match("[lcr]") }
-    end
-    if name == "array" then
-      name = "__mat"
-    end
-  end
-
-  if name == "alignedat" then
-    -- {n} is the column-pair count, not content.
-    body = body:gsub("^%s*{%s*%d+%s*}", "", 1)
-  end
-  local rows = rows_of(body)
-  if not rows then return nil end
-  local code
-  if CASES[name] then
-    local args = {}
-    for _, cells in ipairs(rows) do
-      table.insert(args, table.concat(cells, " quad "))
-    end
-    code = "cases(" .. table.concat(args, ", ") .. ")"
-    flags.grid = true
-  elseif MATRIX[name] or name == "__mat" then
-    local delim = MATRIX[name] or result.delim
-    local al = ""
-    if name == "__mat" and result.align and result.align ~= "c" then
-      al = ", align: #" .. (result.align == "l" and "left" or "right")
-    end
-    local d = delim == "none" and "#none" or delim
-    code = "mat(delim: " .. d .. al .. ", " .. join_rows(rows, ", ", "; ") .. ")"
-    flags.grid = true
-  else
-    code = join_rows(rows, " & ", " \\ ")
-    if #rows > 1 then flags.aligned = true end
-  end
-
-  local b = fragment(before)
-  if b == nil then return nil end
-  local a2 = convert(after) -- the rest may hold another environment
-  if a2 == nil then return nil end
-  local parts = {}
-  if b ~= "" then table.insert(parts, b) end
-  table.insert(parts, code)
-  if a2 ~= "" then table.insert(parts, a2) end
-  return table.concat(parts, " ")
-end
-
-function Math(el)
-  -- {,} is the decimal comma in TeX; Typst treats "," as punctuation and adds
-  -- a space ("0, 9"). Rewrite it as \text{,}; fragment() then gives the comma
-  -- the "normal" class.
-  local text, n = el.text:gsub("{,}", "\\text{,}")
-  if n == 0 and not text:find("\\begin%s*{") then
-    return nil
-  end
-  el = pandoc.Math(el.mathtype, text)
-  flags = { grid = false, aligned = false }
-  local ok, typ = pcall(convert, el.text)
-  if not ok or not typ then
-    io.stderr:write("fastmd: kept a math environment as converted by default: " .. el.text:sub(1, 60) .. "\n")
-    return nil
-  end
-  if el.mathtype == "DisplayMath" then
-    return pandoc.RawInline("typst", "$ " .. typ .. " $")
-  end
-  if flags.aligned then
-    -- Rows aligned on & cannot sit in a line of text: use display math.
-    return pandoc.RawInline("typst", "$ " .. typ .. " $")
-  end
-  if flags.grid then
-    -- Systems and matrices at display size so fractions and scripts inside
-    -- are not squeezed.
-    return pandoc.RawInline("typst", "$display(" .. typ .. ")$")
-  end
-  return pandoc.RawInline("typst", "$" .. typ .. "$")
-end
+return { survey, inline_html, main }

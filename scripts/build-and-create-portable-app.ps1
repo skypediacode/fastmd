@@ -252,6 +252,10 @@ Write-Host "Bundling DOCX/ODT/EPUB/LaTeX/RTF/Typst export styling..."
 foreach ($fmtDir in @("docx", "odt", "epub", "latex", "rtf", "typst")) {
     Copy-Item "resources\$fmtDir" -Destination $DistDir -Recurse
 }
+foreach ($typstFile in @("typst\fastmd-template.typ", "typst\fastmd-typst.lua", "typst\fastmd-math.lua", "typst\fastmd-chemistry.lua",
+                         "typst\fastmd-html.lua", "typst\fastmd-large.lua")) {
+    if (!(Test-Path (Join-Path $DistDir $typstFile))) { throw "Missing $typstFile in the package." }
+}
 foreach ($fontFile in @("typst\fonts\STIXTwo\STIXTwoTextVF-Roman.ttf", "typst\fonts\STIXTwo\STIXTwoTextVF-Italic.ttf", "typst\fonts\STIXTwo\STIXTwoMath-Regular.otf",
                         "typst\fonts\STIXTwo\OFL.txt", "typst\fonts\SourceSans3\SourceSans3VF-Upright.otf", "typst\fonts\SourceSans3\SourceSans3VF-Italic.otf",
                         "typst\fonts\SourceSans3\LICENSE.md")) {

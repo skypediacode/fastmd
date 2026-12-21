@@ -274,6 +274,7 @@ set(SOURCES
     src/ExportManagerConverter.cpp
     src/ExportFormats.cpp
     src/TypstCompiler.cpp
+    src/TypstDiagrams.cpp
     src/TypstExport.cpp
     src/TypstFonts.cpp
     src/TypstSetup.cpp

@@ -34,9 +34,9 @@ Pandoc's own data files, which is why Help ▸ Licenses keeps a separate
 ### Typst (not bundled)
 
 *Professional PDF (Typst)* uses Weavon's `typst` writer with
-`resources/typst/fastmd-typst.lua` and compiles with a Typst the user
-installed (minimum 0.13.0; `winget install typst` is offered). Typst is never
-bundled, downloaded or pinned. The filter and `resources/typst/fastmd-template.typ`
+the Lua filters in `resources/typst/` and compiles with a Typst the user
+installed (minimum 0.15.1; `winget install typst` is offered). Typst is never
+bundled, downloaded or pinned. `fastmd-typst.lua` and `resources/typst/fastmd-template.typ`
 are adapted from the md2pdf project's filter and template, with the same logic; packaging
 copies `resources/typst/` next to the executable like the other export styling.
 

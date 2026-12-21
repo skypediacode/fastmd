@@ -4,13 +4,16 @@
 #include "AppShutdown.h"
 #include "ConverterProcess.h"
 #include "ExportManager.h"
+#include "TypstDiagrams.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
+#include <QLoggingCategory>
 #include <QObject>
 #include <QProcess>
 #include <QRegularExpression>
@@ -20,7 +23,12 @@
 #include <QTemporaryDir>
 #include <QUrl>
 
+// Stage timings: QT_LOGGING_RULES="fastmd.typst.debug=true".
+Q_LOGGING_CATEGORY(lcTypst, "fastmd.typst", QtWarningMsg)
+
 namespace {
+
+constexpr double kPointsPerMm = 72.0 / 25.4;
 
 QString number(double value)
 {
@@ -62,41 +70,6 @@ QString band(bool enabled, const QString (&cells)[HeaderFooterOptions::SlotCount
         .arg(TypstExport::slotParts(cells[HeaderFooterOptions::Left], context),
              TypstExport::slotParts(cells[HeaderFooterOptions::Center], context),
              TypstExport::slotParts(cells[HeaderFooterOptions::Right], context));
-}
-
-QString unescapeString(QStringView literal)
-{
-    QString out;
-    out.reserve(literal.size());
-    for (qsizetype i = 0; i < literal.size(); ++i) {
-        const QChar ch = literal.at(i);
-        if (ch != u'\\' || i + 1 >= literal.size()) {
-            out += ch;
-            continue;
-        }
-        const QChar next = literal.at(++i);
-        if (next == u'n') {
-            out += u'\n';
-        } else if (next == u't') {
-            out += u'\t';
-        } else if (next == u'r') {
-            out += u'\r';
-        } else if (next == u'u' && i + 1 < literal.size() && literal.at(i + 1) == u'{') {
-            const qsizetype close = literal.indexOf(u'}', i + 2);
-            bool ok = false;
-            const uint code = close > 0 ? literal.mid(i + 2, close - i - 2).toUInt(&ok, 16) : 0;
-            if (ok) {
-                const char32_t c = code;
-                out += QString::fromUcs4(&c, 1);
-                i = close;
-            } else {
-                out += next;
-            }
-        } else {
-            out += next;
-        }
-    }
-    return out;
 }
 
 // End (one past the closing parenthesis) of the call whose "(" is at `open`.
@@ -174,6 +147,52 @@ QString uniqueAssetName(const QString& source, QSet<QString>& taken)
     return name;
 }
 
+// The converter reports on several lines, formula by formula; a long document
+// would fill the message with them. One line per kind of problem instead.
+QStringList converterProblems(const QString& log)
+{
+    static const QString formula = QStringLiteral("fastmd: formula shown as source: ");
+    static const QString link = QStringLiteral("fastmd: kept the text of an internal link with no matching heading: ");
+    static const QRegularExpression position(QStringLiteral(R"( at \S.*document\.md line \d+ column \d+$)"));
+    QStringList formulas, links, others;
+    bool skipping = false;
+    for (const QString& raw : log.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+        const QString line = raw.trimmed();
+        if (line.startsWith(formula)) {
+            formulas << line.mid(formula.size());
+            skipping = false;
+        } else if (line.startsWith(link)) {
+            links << line.mid(link.size());
+            skipping = false;
+        } else if (line.startsWith(QStringLiteral("[WARNING] Could not convert TeX math"))
+                   || line.startsWith(QStringLiteral("[WARNING] Duplicate link reference"))) {
+            skipping = true; // and the indented details below it
+        } else if (!skipping || !raw.at(0).isSpace()) {
+            skipping = false;
+            others << QString(line).remove(position); // a line of the temporary copy
+        }
+    }
+    constexpr int shown = 5;
+    const auto listed = [](QStringList items) {
+        items.removeDuplicates();
+        const qsizetype more = items.size() - shown;
+        QString text = items.mid(0, shown).join(QStringLiteral(", "));
+        if (more > 0)
+            text += QObject::tr(" and %1 more").arg(more);
+        return text;
+    };
+    QStringList out;
+    if (!formulas.isEmpty())
+        out << QObject::tr("Formulas shown as their source: %1").arg(listed(formulas));
+    if (!links.isEmpty())
+        out << QObject::tr("Internal links with no matching heading: %1").arg(listed(links));
+    others.removeDuplicates();
+    out += others.mid(0, shown);
+    if (others.size() > shown)
+        out << QObject::tr("%1 more converter messages").arg(others.size() - shown);
+    return out;
+}
+
 bool movePath(const QString& from, const QString& to)
 {
     return QFileInfo(from).isDir() ? QDir().rename(from, to) : QFile::rename(from, to);
@@ -206,6 +225,41 @@ QString stringLiteral(const QString& text)
             out += ch;
     }
     out += u'"';
+    return out;
+}
+
+QString unescapeString(QStringView literal)
+{
+    QString out;
+    out.reserve(literal.size());
+    for (qsizetype i = 0; i < literal.size(); ++i) {
+        const QChar ch = literal.at(i);
+        if (ch != u'\\' || i + 1 >= literal.size()) {
+            out += ch;
+            continue;
+        }
+        const QChar next = literal.at(++i);
+        if (next == u'n') {
+            out += u'\n';
+        } else if (next == u't') {
+            out += u'\t';
+        } else if (next == u'r') {
+            out += u'\r';
+        } else if (next == u'u' && i + 1 < literal.size() && literal.at(i + 1) == u'{') {
+            const qsizetype close = literal.indexOf(u'}', i + 2);
+            bool ok = false;
+            const uint code = close > 0 ? literal.mid(i + 2, close - i - 2).toUInt(&ok, 16) : 0;
+            if (ok) {
+                const char32_t c = code;
+                out += QString::fromUcs4(&c, 1);
+                i = close;
+            } else {
+                out += next;
+            }
+        } else {
+            out += next;
+        }
+    }
     return out;
 }
 
@@ -334,7 +388,8 @@ OutputPaths outputPaths(const QString& pdfPath)
 }
 
 ImageRewrite rewriteImages(const QString& body, const QString& documentDir,
-                           const QString& outputDir, const QString& assetsName)
+                           const QString& outputDir, const QString& assetsName,
+                           const QString& temporaryDir)
 {
     ImageRewrite result;
     if (!body.contains(QStringLiteral("image("))) {
@@ -419,7 +474,9 @@ ImageRewrite rewriteImages(const QString& body, const QString& documentDir,
         QString publishPath;
         QString compilePath;
         const QString relative = output.relativeFilePath(local);
-        if (!QDir::isAbsolutePath(relative) && !relative.startsWith(QStringLiteral("../"))
+        const bool temporary = !temporaryDir.isEmpty()
+            && local.startsWith(QDir::cleanPath(temporaryDir) + QLatin1Char('/'), Qt::CaseInsensitive);
+        if (!temporary && !QDir::isAbsolutePath(relative) && !relative.startsWith(QStringLiteral("../"))
             && relative != QStringLiteral("..")) {
             publishPath = relative;
             compilePath = QStringLiteral("../") + relative;
@@ -701,28 +758,47 @@ bool run(const Job& sourceJob, QString* error, QStringList* warnings, bool* comp
         return fail(QObject::tr("FastMD's Typst files are missing (typst\\fastmd-typst.lua). "
                                 "Repair or reinstall FastMD."));
 
+    QElapsedTimer stage;
+    stage.start();
     QString body;
     QString converterError;
     QString converterWarnings;
     if (!ExportManager::markdownToTypstBody(job.markdown, luaFilter, &body, &converterError,
                                             &converterWarnings, cancel))
         return fail(converterError);
-    if (warnings) {
-        if (!converterWarnings.isEmpty())
-            *warnings += converterWarnings.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
-        static const QRegularExpression mermaidRe(QStringLiteral(R"(^\s*(```|~~~)\s*mermaid\b)"),
-                                                  QRegularExpression::MultilineOption);
-        if (job.markdown.contains(QStringLiteral("mermaid")) && mermaidRe.match(job.markdown).hasMatch())
-            *warnings << QObject::tr("Mermaid diagrams are shown as code.");
+    if (warnings)
+        *warnings += converterProblems(converterWarnings);
+    qCDebug(lcTypst, "markdown to typst: %lld ms", stage.restart());
+
+    // The browser runtime starts only for a document that has a diagram.
+    QTemporaryDir diagramDir;
+    if (TypstDiagrams::isPresent(body)) {
+        if (!diagramDir.isValid())
+            return fail(QObject::tr("Could not create a temporary folder."));
+        QSizeF area = job.settings.pageSizeMm;
+        if (job.settings.landscape)
+            area.transpose();
+        const QMarginsF& margins = job.settings.marginsMm;
+        area -= QSizeF(margins.left() + margins.right(), margins.top() + margins.bottom());
+        // Leave room for a heading above a diagram as tall as the page.
+        area = QSizeF(area.width(), area.height() * 0.88) * kPointsPerMm;
+        body = TypstDiagrams::render(body, diagramDir.path(), area, warnings, cancel);
+        if (cancel && cancel->load())
+            return false;
+        qCDebug(lcTypst, "diagrams: %lld ms", stage.restart());
     }
 
     const OutputPaths paths = outputPaths(job.pdfPath);
     const QString outputDir = QFileInfo(paths.pdf).absolutePath();
     const QString documentDir = job.documentPath.isEmpty() ? QString()
                                                            : QFileInfo(job.documentPath).absolutePath();
-    const ImageRewrite images = rewriteImages(body, documentDir, outputDir, paths.assetsName);
+    const ImageRewrite images = rewriteImages(body, documentDir, outputDir, paths.assetsName,
+                                              diagramDir.path());
     if (warnings)
-        *warnings += images.warnings;
+        for (const QString& warning : images.warnings) {
+            if (!warnings->contains(warning))
+                *warnings << warning;
+        }
 
     // Staged in the destination folder so publishing is a rename on one volume.
     // The compile copy sits one level down, hence the "../" image paths.
@@ -775,8 +851,13 @@ bool run(const Job& sourceJob, QString* error, QStringList* warnings, bool* comp
     args << typName << pdfName;
     if (AppShutdown::started() || (cancel && cancel->load()))
         return false;
+    qCDebug(lcTypst, "files: %lld ms", stage.restart());
     typst.start(job.compilerPath, args);
-    bool ok = ConverterProcess::waitForProcessBounded(typst, 10000, 180000, cancel);
+    // 14 MB of Markdown compiles in about 25 s; allow slow machines ten times that.
+    const int timeoutMs = 180000 + int(qMin<qsizetype>(images.compileBody.size() / 1000 * 20, 900000));
+    bool ok = ConverterProcess::waitForProcessBounded(typst, 10000, timeoutMs, cancel);
+    const bool timedOut = !ok && typst.error() == QProcess::Timedout;
+    qCDebug(lcTypst, "typst: %lld ms", stage.restart());
 #ifdef Q_OS_WIN
     if (!ok)
         processJob.stop();
@@ -796,6 +877,14 @@ bool run(const Job& sourceJob, QString* error, QStringList* warnings, bool* comp
     const QString stagedPdf = staging.filePath(pdfName);
     if (!ok || QFileInfo(stagedPdf).size() <= 0) {
         qWarning("Professional PDF: Typst failed (exit %d): %s", typst.exitCode(), qPrintable(diagnostics));
+        if (cancel && cancel->load())
+            return false;
+        if (timedOut)
+            return fail(QObject::tr("Typst took too long and was stopped. The document may be too large: "
+                                    "export it in parts, or use the standard PDF export."));
+        if (diagnostics.contains(QStringLiteral("memory allocation of")))
+            return fail(QObject::tr("Typst ran out of memory. The document is too large for this computer: "
+                                    "export it in parts, or use the standard PDF export."));
         if (diagnostics.size() > 2000)
             diagnostics = diagnostics.left(2000) + QStringLiteral("\n…");
         return fail(diagnostics.isEmpty() ? QObject::tr("Typst could not create the PDF.")

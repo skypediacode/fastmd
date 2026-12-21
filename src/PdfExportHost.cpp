@@ -19,6 +19,7 @@
 #include <QMarginsF>
 #include <QPointer>
 #include <QDeadlineTimer>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 
@@ -142,6 +143,63 @@ QByteArray printToPdfParams(const ExportManager::PdfExportOptions& options)
     return QJsonDocument(params).toJson(QJsonDocument::Compact);
 }
 
+// One diagram on one page of its own size, given by the @page rule that
+// kShowDiagramScript writes.
+QByteArray diagramPrintParams()
+{
+    const QJsonObject params {
+        { QStringLiteral("marginTop"), 0 },
+        { QStringLiteral("marginBottom"), 0 },
+        { QStringLiteral("marginLeft"), 0 },
+        { QStringLiteral("marginRight"), 0 },
+        { QStringLiteral("printBackground"), true },
+        { QStringLiteral("displayHeaderFooter"), false },
+        { QStringLiteral("generateTaggedPDF"), false },
+        { QStringLiteral("preferCSSPageSize"), true },
+        { QStringLiteral("pageRanges"), QStringLiteral("1") },
+        { QStringLiteral("transferMode"), QStringLiteral("ReturnAsStream") },
+    };
+    return QJsonDocument(params).toJson(QJsonDocument::Compact);
+}
+
+// The size (from the SVG's viewBox) or the error of every diagram on the page.
+const char kListDiagramsScript[] = R"JS(
+(function () {
+  var jobs = [].slice.call(document.querySelectorAll('.fastmd-diagram-job'));
+  var style = document.createElement('style');
+  document.head.appendChild(style);
+  window.fastmdDiagrams = { jobs: jobs, style: style };
+  return JSON.stringify(jobs.map(function (job) {
+    var error = job.querySelector('.mermaid-error-msg');
+    if (error) return { error: error.textContent };
+    var svg = job.querySelector('.mermaid-diagram svg');
+    if (!svg) return { error: '' };
+    var box = svg.viewBox && svg.viewBox.baseVal;
+    var rect = svg.getBoundingClientRect();
+    var w = box && box.width > 0 ? box.width : rect.width;
+    var h = box && box.height > 0 ? box.height : rect.height;
+    return { width: Math.ceil(w), height: Math.ceil(h) };
+  }));
+}())
+)JS";
+
+// Leaves only diagram %1 on the page, at %2 x %3 px in the corner. It stays
+// where it was rendered so the page's styles still apply to its labels.
+const char kShowDiagramScript[] = R"JS(
+(function (index, w, h) {
+  var d = window.fastmdDiagrams;
+  d.jobs.forEach(function (job, i) { job.style.display = i === index ? 'block' : 'none'; });
+  var svg = d.jobs[index].querySelector('.mermaid-diagram svg');
+  svg.style.cssText += ';display:block;margin:0;max-width:none;width:' + w + 'px;height:' + h + 'px';
+  for (var e = svg.parentElement; e; e = e.parentElement) {
+    e.style.cssText += ';margin:0!important;padding:0!important;border:0!important;min-height:0!important;'
+      + 'max-width:none!important;background:transparent!important;box-shadow:none!important;'
+      + 'width:' + w + 'px!important;height:' + h + 'px!important;overflow:hidden!important';
+  }
+  d.style.textContent = '@page{size:' + w + 'px ' + h + 'px;margin:0}';
+}(%1, %2, %3))
+)JS";
+
 ComPtr<ICoreWebView2PrintSettings> buildPrintSettings(ICoreWebView2Environment* env,
                                                        const ExportManager::PdfExportOptions& options)
 {
@@ -184,24 +242,12 @@ public:
         if (!ensureReady(error))
             return false;
 
-        // A navigation issued immediately after the controller/webview was
-        // just created can occasionally abort on its own (observed in
-        // practice: intermittent, only ever on the first export against a
-        // freshly created host) before the browser process has fully
-        // settled -- a known WebView2 quirk, not specific to this page. One
-        // retry clears it; a second real failure is treated as genuine.
-        for (int attempt = 0; attempt < 2; ++attempt) {
-            if (navigateAndWait(navigateUrl))
-                break;
-            if (attempt == 1) {
-                error = QStringLiteral("The page failed to load for PDF export.");
-                return false;
-            }
-        }
+        if (!load(navigateUrl, error))
+            return false;
 
         if (documentOutline) {
             QString devToolsFailure;
-            switch (printViaDevTools(outputPath, options, devToolsFailure, error)) {
+            switch (printViaDevTools(outputPath, printToPdfParams(options), devToolsFailure, error)) {
             case DevToolsPrint::Done:
                 return true;
             case DevToolsPrint::TimedOut:
@@ -281,6 +327,51 @@ public:
         return true;
     }
 
+    // Runs on the export host thread, like render().
+    bool renderDiagrams(const QString& navigateUrl, const QString& outputDir,
+                        QList<PdfExportHost::Diagram>& diagrams, const std::atomic_bool* cancel,
+                        QString& error)
+    {
+        if (!ensureReady(error) || !load(navigateUrl, error))
+            return false;
+        QJsonValue listed;
+        if (!evaluate(QString::fromLatin1(kListDiagramsScript), listed, error))
+            return false;
+        const QJsonArray entries = QJsonDocument::fromJson(listed.toString().toUtf8()).array();
+        const QByteArray printParams = diagramPrintParams();
+        diagrams.clear();
+        for (qsizetype i = 0; i < entries.size(); ++i) {
+            if (cancel && cancel->load()) {
+                error = QStringLiteral("The export was cancelled.");
+                return false;
+            }
+            const QJsonObject entry = entries.at(i).toObject();
+            PdfExportHost::Diagram diagram;
+            diagram.error = entry.value(QStringLiteral("error")).toString().trimmed();
+            const int width = entry.value(QStringLiteral("width")).toInt();
+            const int height = entry.value(QStringLiteral("height")).toInt();
+            if (width > 0 && height > 0) {
+                QJsonValue ignored;
+                if (!evaluate(QString::fromLatin1(kShowDiagramScript).arg(i).arg(width).arg(height), ignored, error))
+                    return false;
+                const QString path = QDir(outputDir).filePath(QStringLiteral("diagram-%1.pdf").arg(i + 1));
+                switch (printViaDevTools(path, printParams, diagram.error, error)) {
+                case DevToolsPrint::Done:
+                    diagram.pdfPath = path;
+                    diagram.sizePx = QSizeF(width, height);
+                    diagram.error.clear();
+                    break;
+                case DevToolsPrint::TimedOut:
+                    return false;
+                case DevToolsPrint::Unavailable:
+                    break;
+                }
+            }
+            diagrams.append(diagram);
+        }
+        return true;
+    }
+
     void teardown()
     {
         if (controller)
@@ -329,6 +420,42 @@ private:
             : QStringLiteral("PDF generation timed out.");
     }
 
+    bool load(const QString& url, QString& error)
+    {
+        // A navigation issued immediately after the controller/webview was
+        // just created can occasionally abort on its own (observed in
+        // practice: intermittent, only ever on the first export against a
+        // freshly created host) before the browser process has fully
+        // settled -- a known WebView2 quirk, not specific to this page. One
+        // retry clears it; a second real failure is treated as genuine.
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            if (navigateAndWait(url))
+                return true;
+        }
+        error = QStringLiteral("The page failed to load for PDF export.");
+        return false;
+    }
+
+    bool evaluate(const QString& script, QJsonValue& value, QString& error)
+    {
+        const QByteArray params = QJsonDocument(QJsonObject {
+            { QStringLiteral("expression"), script }, { QStringLiteral("returnByValue"), true } })
+            .toJson(QJsonDocument::Compact);
+        QJsonObject result;
+        const Call call = callDevTools(L"Runtime.evaluate", params, QDeadlineTimer(printTimeoutMs()), result, error);
+        if (call == Call::TimedOut)
+            retireAfterTimeout(error);
+        if (call != Call::Ok)
+            return false;
+        if (result.contains(QStringLiteral("exceptionDetails"))) {
+            error = result.value(QStringLiteral("exceptionDetails")).toObject()
+                        .value(QStringLiteral("text")).toString();
+            return false;
+        }
+        value = result.value(QStringLiteral("result")).toObject().value(QStringLiteral("value"));
+        return true;
+    }
+
     Call callDevTools(const wchar_t* method, const QByteArray& params, const QDeadlineTimer& deadline,
                       QJsonObject& result, QString& failure)
     {
@@ -373,7 +500,7 @@ private:
     // never held in memory several times over. Anything short of a complete
     // PDF reports Unavailable: the page is still loaded, so the caller prints
     // it through PrintToPdf instead, without bookmarks.
-    DevToolsPrint printViaDevTools(const QString& outputPath, const ExportManager::PdfExportOptions& options,
+    DevToolsPrint printViaDevTools(const QString& outputPath, const QByteArray& params,
                                    QString& failure, QString& error)
     {
         const wchar_t* method = L"Page.printToPDF";
@@ -384,7 +511,7 @@ private:
 #endif
         const QDeadlineTimer deadline(printTimeoutMs());
         QJsonObject result;
-        switch (callDevTools(method, printToPdfParams(options), deadline, result, failure)) {
+        switch (callDevTools(method, params, deadline, result, failure)) {
         case Call::TimedOut:
             retireAfterTimeout(error);
             return DevToolsPrint::TimedOut;
@@ -797,6 +924,24 @@ bool PdfExportHost::renderToPdf(const QString& navigateUrl, const QString& outpu
     QMetaObject::invokeMethod(worker, [worker, &navigateUrl, &outputPath, &options, documentOutline,
                                        &ok, &err]() {
         ok = worker->render(navigateUrl, outputPath, options, documentOutline, err);
+    }, Qt::BlockingQueuedConnection);
+    if (errorMessage)
+        *errorMessage = err;
+    return ok;
+}
+
+bool PdfExportHost::renderDiagrams(const QString& navigateUrl, const QString& outputDir,
+                                   QList<Diagram>* diagrams, const std::atomic_bool* cancel,
+                                   QString* errorMessage)
+{
+    QMutexLocker renderLocker(&renderMutex());
+    PdfExportHostWorker* worker = AppShutdown::started() ? nullptr : ensureWorker();
+    if (!worker)
+        return false;
+    bool ok = false;
+    QString err;
+    QMetaObject::invokeMethod(worker, [&]() {
+        ok = worker->renderDiagrams(navigateUrl, outputDir, *diagrams, cancel, err);
     }, Qt::BlockingQueuedConnection);
     if (errorMessage)
         *errorMessage = err;

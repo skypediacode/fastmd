@@ -25,6 +25,9 @@ inline constexpr int TemplateInterface = 1;
 // A Typst string literal ("..."), safe for any text.
 QString stringLiteral(const QString& text);
 
+// The text of a Typst string literal, given without its quotes.
+QString unescapeString(QStringView literal);
+
 // One header/footer slot as a Typst array of strings and page counters.
 QString slotParts(const QString& slotTemplate, const HeaderFooterContext& context);
 
@@ -74,7 +77,8 @@ OutputPaths outputPaths(const QString& pdfPath);
 // written to `outputDir`: images inside that folder keep a relative path,
 // other local images are copied to the assets folder, and images Typst cannot
 // read (remote, missing) become a visible placeholder. Embedded base64 data:
-// images are written to the assets folder too.
+// images are written to the assets folder too. Files in `temporaryDir` are
+// always copied.
 struct ImageRewrite {
     QString publishBody;  // for <outputDir>/Report.typ
     QString compileBody;  // for a staging folder one level below outputDir
@@ -84,7 +88,8 @@ struct ImageRewrite {
     bool needsAssets() const { return !copies.isEmpty() || !generated.isEmpty(); }
 };
 ImageRewrite rewriteImages(const QString& body, const QString& documentDir,
-                           const QString& outputDir, const QString& assetsName);
+                           const QString& outputDir, const QString& assetsName,
+                           const QString& temporaryDir = {});
 
 QString assemble(const QString& settingsBlock, const QString& templateText, const QString& body);
 

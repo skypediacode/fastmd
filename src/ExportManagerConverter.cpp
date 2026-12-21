@@ -19,6 +19,8 @@
 #include <QMessageBox>
 #include <QHash>
 #include <QDebug>
+#include <QElapsedTimer>
+#include <QLoggingCategory>
 #include <optional>
 #include <vector>
 
@@ -26,6 +28,8 @@
 #include <QtCore/private/qzipwriter_p.h>
 
 using ConverterProcess::waitForProcessBounded;
+
+Q_LOGGING_CATEGORY(lcConverter, "fastmd.typst.converter", QtWarningMsg)
 
 namespace {
 
@@ -294,6 +298,8 @@ static QString normalizeMarksForConverter(const QString& markdown, bool rtf)
 {
     const QString open = QStringLiteral("<mark>");
     const QString close = QStringLiteral("</mark>");
+    if (!markdown.contains(open, Qt::CaseInsensitive))
+        return markdown;
     QString out;
     out.reserve(markdown.size());
     bool inFence = false;
@@ -306,7 +312,8 @@ static QString normalizeMarksForConverter(const QString& markdown, bool rtf)
             while (first < markdown.size() && (markdown.at(first) == QLatin1Char(' ') || markdown.at(first) == QLatin1Char('\t')))
                 ++first;
             if (first + 2 < markdown.size()
-                && (markdown.mid(first, 3) == QStringLiteral("```") || markdown.mid(first, 3) == QStringLiteral("~~~"))) {
+                && (markdown.at(first) == QLatin1Char('`') || markdown.at(first) == QLatin1Char('~'))
+                && markdown.at(first + 1) == markdown.at(first) && markdown.at(first + 2) == markdown.at(first)) {
                 const QChar currentFence = markdown.at(first);
                 if (!inFence) { inFence = true; fence = currentFence; }
                 else if (fence == currentFence) inFence = false;
@@ -333,8 +340,8 @@ static QString normalizeMarksForConverter(const QString& markdown, bool rtf)
             }
         }
 
-        if ((i == 0 || markdown.at(i - 1) != QLatin1Char('\\'))
-            && markdown.mid(i, open.size()).compare(open, Qt::CaseInsensitive) == 0) {
+        if (markdown.at(i) == QLatin1Char('<') && (i == 0 || markdown.at(i - 1) != QLatin1Char('\\'))
+            && QStringView(markdown).mid(i, open.size()).compare(open, Qt::CaseInsensitive) == 0) {
             const int closeAt = markdown.indexOf(close, i + open.size(), Qt::CaseInsensitive);
             if (closeAt >= 0) {
                 const QString content = markdown.mid(i + open.size(), closeAt - i - open.size());
@@ -425,13 +432,85 @@ QString converterReaderFormat()
         + (ExportManager::renderSingleLineBreaksEnabled() ? QStringLiteral("+hard_line_breaks") : QString());
 }
 
+// The converter's dialect has features FastMD's Markdown does not: "@name"
+// became a bibliography citation, which stops Typst, "\word" outside math was
+// taken for LaTeX and dropped, and "| text" and "(@)" changed meaning. They are
+// text in the preview, which also reads "\\(...\\)" as math.
+QString typstReaderFormat()
+{
+    return converterReaderFormat() + QStringLiteral("+tex_math_double_backslash-citations-raw_tex-line_blocks-example_lists");
+}
+
+// Tags fastmd-html.lua rebuilds; other documents do not pay for that filter.
+bool hasBlockHtml(const QString& markdown)
+{
+    if (!markdown.contains(QStringLiteral("</")) && !markdown.contains(QStringLiteral("<hr")))
+        return false;
+    static const QRegularExpression blockRe(
+        QStringLiteral(R"(<(?:table|ul|ol|dl|details|blockquote|center|figure|pre|hr|p|h[1-6])\b)"),
+        QRegularExpression::CaseInsensitiveOption);
+    return blockRe.match(markdown).hasMatch();
+}
+
+// The converter's names for shortcodes it does not know or draws differently
+// from the preview (emojiNames() in MarkdownExtensions.cpp), outside code spans.
+QString renameEmojiForTypst(const QString& line)
+{
+    static const QRegularExpression emojiRe(QStringLiteral(R"(`+|:(folder|globe|phone|email):)"));
+    QString out;
+    qsizetype last = 0;
+    qsizetype at = 0;
+    for (;;) {
+        const QRegularExpressionMatch match = emojiRe.match(line, at);
+        if (!match.hasMatch())
+            break;
+        at = match.capturedEnd();
+        const QStringView name = match.capturedView(1);
+        if (name.isEmpty()) {
+            // A code span ends at the next run of as many backticks.
+            const qsizetype ticks = match.capturedLength();
+            for (qsizetype i = at; i < line.size(); ++i) {
+                qsizetype run = 0;
+                while (i + run < line.size() && line.at(i + run) == u'`')
+                    ++run;
+                if (run == ticks) {
+                    at = i + run;
+                    break;
+                }
+                i += run;
+            }
+            continue;
+        }
+        out += QStringView(line).mid(last, match.capturedStart() - last);
+        out += name == u"folder" ? QStringLiteral(":file_folder:")
+             : name == u"globe"  ? QStringLiteral(":earth_africa:")
+             : name == u"phone"  ? QStringLiteral(":iphone:")
+                                 : QStringLiteral(":envelope:");
+        last = at;
+    }
+    return out + QStringView(line).mid(last);
+}
+
+// Any plain line can be a term unless it starts another block or introduces
+// something with a colon, as in MarkdownExtensions.
+bool isDefinitionTerm(const QString& text)
+{
+    static const QString starters = QStringLiteral(":#>|<");
+    static const QString bullets = QStringLiteral("-*+");
+    const bool list = bullets.contains(text.at(0)) && (text.size() == 1 || text.at(1).isSpace());
+    return !list && !starters.contains(text.at(0)) && !text.endsWith(u':')
+        && !text.contains(QStringLiteral("```")) && !text.contains(QStringLiteral("~~~"));
+}
+
 // Blocks that interrupt a paragraph in CommonMark (and so in the preview and
 // Standard PDF) need a blank line before them in the converter's dialect, which
 // otherwise runs "Intro:\n- a\n- b" together. Adds only those blank lines:
 // bullets and lists starting at 1 after paragraph text, headings and quotes
 // after anything. A wrapped line such as "1986. A year" stays text. It also
 // tags each footnote definition with its number ("`n`{=fastmd-note}", read and
-// removed by fastmd-typst.lua) so a note cited twice is one footnote.
+// removed by fastmd-typst.lua) so a note cited twice is one footnote, and joins
+// the terms that share a definition ("A\nB\n: text"), of which the converter
+// knows only one. Finished tasks become "\u2611", as in the preview.
 QString prepareBlocksForTypst(const QString& markdown)
 {
     static const QRegularExpression listRe(QStringLiteral(R"(^(?:[-*+]|1[.)])[ \t]+\S)"));
@@ -440,6 +519,7 @@ QString prepareBlocksForTypst(const QString& markdown)
     static const QRegularExpression ruleRe(QStringLiteral(R"(^([-*_])(?:[ \t]*\1){2,}[ \t]*$)"));
     static const QRegularExpression escapedAlertRe(QStringLiteral(R"(\\\[!([A-Za-z]+)\\\])"));
     static const QRegularExpression noteRe(QStringLiteral(R"(^\[\^[^\]\s]+\]:[ \t]*)"));
+    static const QRegularExpression taskRe(QStringLiteral(R"(^(?:[-*+]|\d{1,9}[.)])[ \t]+(\[[xX]\]) )"));
     static const QRegularExpression notePlainRe(QStringLiteral(R"(^[^\s\-*+>#`~|:<$\d])"));
 
     const qsizetype bodyOffset = ExportManager::findYamlFrontMatter(markdown).bodyOffset;
@@ -454,6 +534,11 @@ QString prepareBlocksForTypst(const QString& markdown)
     int fenceLength = 0;
     bool inDisplayMath = false;
     int notes = 0;
+    const bool hasOwnEmoji = markdown.contains(QStringLiteral(":folder:")) || markdown.contains(QStringLiteral(":globe:"))
+        || markdown.contains(QStringLiteral(":phone:")) || markdown.contains(QStringLiteral(":email:"));
+    qsizetype termsStart = -1; // first line in `out` of a paragraph that may be terms
+    bool afterDefinition = false;
+    bool termAfterDefinition = false;
     for (const QString& line : lines) {
         // Quote markers, then the indentation and text after them.
         qsizetype start = 0;
@@ -498,6 +583,8 @@ QString prepareBlocksForTypst(const QString& markdown)
         }
         if (text.isEmpty()) {
             block = Block::None;
+            termsStart = -1;
+            afterDefinition = false;
             previousPrefix = prefix;
             out << line;
             continue;
@@ -515,6 +602,23 @@ QString prepareBlocksForTypst(const QString& markdown)
             block = Block::None;
         }
 
+        const bool definition = indent <= 3 && text.size() > 2 && text.at(0) == u':' && text.at(1).isSpace();
+        if (definition && termsStart >= 0 && (termAfterDefinition || out.size() - termsStart > 1)) {
+            QStringList terms = out.mid(termsStart);
+            for (QString& term : terms)
+                term = term.mid(start).trimmed();
+            out.resize(termsStart);
+            if (termAfterDefinition)
+                out << prefix; // otherwise text of the definition above
+            out << line.left(start) + terms.join(QStringLiteral("`#linebreak()`{=typst}"));
+        }
+        termAfterDefinition = afterDefinition && !definition && indent <= 3;
+        afterDefinition = definition || (afterDefinition && indent > 3);
+        if (definition || indent > 3 || !isDefinitionTerm(text))
+            termsStart = -1;
+        else if (block == Block::None || termAfterDefinition)
+            termsStart = out.size();
+
         QString emitted = line;
         // The converter would read an escaped "\\[!NOTE\\]" as display math.
         if (start > 0 && text.startsWith(QStringLiteral("\\[!")))
@@ -528,6 +632,14 @@ QString prepareBlocksForTypst(const QString& markdown)
                     emitted.insert(at, QStringLiteral("`%1`{=fastmd-note}").arg(++notes));
             }
         }
+        if (text.contains(QStringLiteral("[x] "), Qt::CaseInsensitive)) {
+            const QRegularExpressionMatch task = taskRe.match(text);
+            if (task.hasMatch())
+                emitted.replace(line.indexOf(text.at(0), start) + task.capturedStart(1), 3, QChar(0x2611));
+        }
+        const bool indentedCode = indent > 3 && block == Block::None;
+        if (hasOwnEmoji && !indentedCode && text.contains(u':'))
+            emitted = renameEmojiForTypst(emitted);
         if (heading && block != Block::Html)
             block = Block::None;
         else if (block == Block::None)
@@ -626,52 +738,93 @@ bool ExportManager::markdownToTypstBody(const QString& markdown, const QString& 
         return fail(QObject::tr("Could not create a temporary folder."));
     const QString inputPath = workDir.filePath(QStringLiteral("document.md"));
     const QString outputPath = workDir.filePath(QStringLiteral("document.typ"));
+    QElapsedTimer stage;
+    stage.start();
+    const QString text = converterInputMarkdown(markdown, QStringLiteral("Typst"), true);
     {
         QFile input(inputPath);
-        const QByteArray bytes = converterInputMarkdown(markdown, QStringLiteral("Typst"), true).toUtf8();
+        const QByteArray bytes = text.toUtf8();
         if (!input.open(QIODevice::WriteOnly) || input.write(bytes) != bytes.size())
             return fail(QObject::tr("Could not write a temporary file."));
     }
 
+    // The converter refuses to change a document of more than 1.5 million nodes;
+    // fastmd-large.lua is a slower way around that.
+    QStringList filters;
+    QString largeFilter;
+    if (!luaFilter.isEmpty()) {
+        const QDir filterDir = QFileInfo(luaFilter).dir();
+        const QString htmlFilter = filterDir.filePath(QStringLiteral("fastmd-html.lua"));
+        if (hasBlockHtml(text) && QFileInfo::exists(htmlFilter))
+            filters << htmlFilter;
+        filters << luaFilter;
+        largeFilter = filterDir.filePath(QStringLiteral("fastmd-large.lua"));
+        if (!QFileInfo::exists(largeFilter))
+            largeFilter.clear();
+    }
+    bool large = !largeFilter.isEmpty() && text.size() > 6000000;
+    qCDebug(lcConverter, "preprocessing: %lld ms", stage.restart());
+
+    QString stderrText;
+    for (;;) {
 #ifdef Q_OS_WIN
-    ConverterProcess::Job job;
+        ConverterProcess::Job job;
 #endif
-    QProcess proc;
+        QProcess proc;
 #ifdef Q_OS_WIN
-    if (!job.configure(proc))
-        return fail(QObject::tr("Could not start the document converter."));
+        if (!job.configure(proc))
+            return fail(QObject::tr("Could not start the document converter."));
 #endif
-    QStringList args;
-    args << QStringLiteral("--compat=pandoc") << QDir::toNativeSeparators(inputPath)
-         << QStringLiteral("-f") << converterReaderFormat()
-         << QStringLiteral("-t") << QStringLiteral("typst")
-         << QStringLiteral("--wrap=none");
-    if (!luaFilter.isEmpty())
-        args << QStringLiteral("--lua-filter=") + QDir::toNativeSeparators(luaFilter);
-    args << QStringLiteral("-o") << QDir::toNativeSeparators(outputPath);
-    if (AppShutdown::started() || (cancel && cancel->load()))
-        return false;
-    proc.setWorkingDirectory(workDir.path());
-    proc.start(converter, args);
-    bool ok = waitForProcessBounded(proc, 10000, 60000, cancel);
+        QStringList args;
+        args << QStringLiteral("--compat=pandoc") << QDir::toNativeSeparators(inputPath)
+             << QStringLiteral("-f") << typstReaderFormat()
+             << QStringLiteral("-t") << QStringLiteral("typst")
+             << QStringLiteral("--wrap=none");
+        for (const QString& filter : large ? QStringList { largeFilter } : filters)
+            args << QStringLiteral("--lua-filter=") + QDir::toNativeSeparators(filter);
+        args << QStringLiteral("-o") << QDir::toNativeSeparators(outputPath);
+        if (AppShutdown::started() || (cancel && cancel->load()))
+            return false;
+        proc.setWorkingDirectory(workDir.path());
+        proc.start(converter, args);
+        // A few seconds even for 14 MB; the margin is for slow machines.
+        const int timeoutMs = 60000 + int(qMin<qsizetype>(text.size() / 1000 * 20, 600000));
+        bool ok = waitForProcessBounded(proc, 10000, timeoutMs, cancel);
+        const bool timedOut = !ok && proc.error() == QProcess::Timedout;
 #ifdef Q_OS_WIN
-    if (!ok)
-        job.stop();
+        if (!ok)
+            job.stop();
 #endif
-    if (ok)
-        ok = proc.exitStatus() == QProcess::NormalExit && proc.exitCode() == 0;
-    const QString stderrText = QString::fromUtf8(proc.readAllStandardError()).trimmed();
-    if (!ok) {
-        qWarning("Professional PDF: converter failed (exit %d): %s", proc.exitCode(), qPrintable(stderrText));
-        return fail(QObject::tr("The document converter failed.\n\n%1").arg(stderrText));
+        if (ok)
+            ok = proc.exitStatus() == QProcess::NormalExit && proc.exitCode() == 0;
+        qCDebug(lcConverter, "converter%s: %lld ms", large ? " (large document)" : "", stage.restart());
+        stderrText = QString::fromUtf8(proc.readAllStandardError()).trimmed();
+        if (ok)
+            break;
+        if (cancel && cancel->load())
+            return false;
+        const bool limit = stderrText.contains(QStringLiteral("the Lua AST reached the"));
+        if (limit && !large && !largeFilter.isEmpty()) {
+            large = true;
+            continue;
+        }
+        qWarning("Professional PDF: converter failed (exit %d): %s", proc.exitCode(),
+                 qPrintable(stderrText.right(4000)));
+        if (timedOut)
+            return fail(QObject::tr("The document converter took too long and was stopped. The document may be "
+                                    "too large: export it in parts, or use the standard PDF export."));
+        if (limit)
+            return fail(QObject::tr("The document is too large for the document converter: export it in parts, "
+                                    "or use the standard PDF export."));
+        return fail(QObject::tr("The document converter failed.\n\n%1").arg(stderrText.right(2000)));
     }
     if (!stderrText.isEmpty()) {
-        qWarning("Professional PDF: %s", qPrintable(stderrText));
+        qWarning("Professional PDF: %s", qPrintable(stderrText.left(4000)));
         if (warnings)
             *warnings = stderrText;
     }
 
-    QFile output(outputPath);
+    QFile output(large ? outputPath + QStringLiteral(".parts") : outputPath);
     if (!output.open(QIODevice::ReadOnly))
         return fail(QObject::tr("The document converter produced no output."));
     if (body)

@@ -1,6 +1,10 @@
 #pragma once
+#include <QList>
+#include <QSizeF>
 #include <QString>
 #include "ExportManager.h"
+
+#include <atomic>
 
 // ---------------------------------------------------------------------------
 // PdfExportHost — renders PDF exports through a dedicated, persistent,
@@ -38,6 +42,21 @@ public:
     static bool renderToPdf(const QString& navigateUrl, const QString& outputPath,
                             const ExportManager::PdfExportOptions& options,
                             bool documentOutline, QString* errorMessage = nullptr);
+
+    struct Diagram {
+        QString pdfPath;  // one page the size of the diagram; empty if not drawn
+        QSizeF sizePx;    // CSS pixels
+        QString error;    // Mermaid's message
+    };
+
+    // Renders the page at `navigateUrl` and prints each element of class
+    // `fastmd-diagram-job` holding a Mermaid diagram to its own vector PDF in
+    // `outputDir`, in document order. Returns false only when nothing could be
+    // rendered (no WebView2, load failure, cancellation); a diagram Mermaid
+    // rejects is reported in its entry. Safe to call from any worker thread.
+    static bool renderDiagrams(const QString& navigateUrl, const QString& outputDir,
+                               QList<Diagram>* diagrams, const std::atomic_bool* cancel,
+                               QString* errorMessage);
 
     // Tears down the host thread, controller and environment. Call once at
     // shutdown (see main.cpp), after the application event loop has stopped.
