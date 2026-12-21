@@ -310,6 +310,12 @@ void settingsDictionary()
     CHECK(block.contains(QStringLiteral("lang: \"vi\",")));
     CHECK(block.contains(QStringLiteral("missing-fonts: (\"STIX Two Text\",),")));
 
+    settings.headerFooter.header[HeaderFooterOptions::Left] = QStringLiteral("{file}");
+    settings.headerFooter.footer[HeaderFooterOptions::Center] = QStringLiteral("   ");
+    block = TypstExport::settingsBlock(settings);
+    CHECK(block.contains(QStringLiteral("header: (left:")));
+    CHECK(block.contains(QStringLiteral("footer: none,")));
+
     settings.lang = QStringLiteral("en-US; drop");
     CHECK(TypstExport::settingsBlock(settings).contains(QStringLiteral("lang: \"en\",")));
 
@@ -638,6 +644,12 @@ void templates(const QTemporaryDir& scratch)
     CHECK(text.contains(QStringLiteral("#let fastmd-template(settings, body)")));
     CHECK(text.contains(QStringLiteral("settings.at(\"interface\", default: 0) == 1")));
     CHECK(text.contains(QStringLiteral("#let divider(")));
+    const qsizetype bandStart = text.indexOf(QStringLiteral("#let fastmd-band("));
+    const qsizetype templateStart = text.indexOf(QStringLiteral("#let fastmd-template("), bandStart);
+    CHECK(bandStart >= 0 && templateStart > bandStart);
+    CHECK(!text.mid(bandStart, templateStart - bandStart).contains(QStringLiteral("line(")));
+    CHECK(text.contains(QStringLiteral("fastmd-band(settings.header, body-font)")));
+    CHECK(text.contains(QStringLiteral("fastmd-band(settings.footer, body-font)")));
     CHECK(!TypstExport::luaFilterPath().isEmpty());
 
     const QString user = scratch.filePath(QStringLiteral("appdata/typst/template.typ"));
@@ -689,6 +701,12 @@ void templates(const QTemporaryDir& scratch)
     CHECK(!outgoing.isEmpty() && outgoing != text);
     CHECK(TypstExport::isBuiltInTemplateText(outgoing.toUtf8(), text.toUtf8()));
     CHECK(writeText(status, outgoing));
+    CHECK(TypstExport::ensureUserTemplate(status, builtIn, &error));
+    CHECK(readText(status) == text);
+    const QString ruled = readText(QStringLiteral(FASTMD_FIXTURES_DIR "/typst/fastmd-template-3.10.0.typ"));
+    CHECK(ruled.contains(QStringLiteral("rule: \"below\"")));
+    CHECK(writeText(status, ruled));
+    CHECK(!TypstExport::isCustomTemplate(status, builtIn));
     CHECK(TypstExport::ensureUserTemplate(status, builtIn, &error));
     CHECK(readText(status) == text);
     // An edited earlier template is the user's and stays untouched.

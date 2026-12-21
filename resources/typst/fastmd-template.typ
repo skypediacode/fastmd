@@ -91,18 +91,14 @@
   }
 }
 
-#let fastmd-band(slots, font, rule: none) = context {
-  set text(font: font, size: 9pt, fill: luma(30%))
+#let fastmd-band(slots, font) = context {
+  set text(font: font, size: 9pt, weight: "regular", fill: luma(20%), number-type: "lining")
   set par(justify: false, first-line-indent: 0pt)
   grid(
     columns: (1fr, 1fr, 1fr),
     align: (left + horizon, center + horizon, right + horizon),
     fastmd-slot(slots.left), fastmd-slot(slots.center), fastmd-slot(slots.right),
   )
-  if rule == "below" {
-    v(2pt, weak: true)
-    line(length: 100%, stroke: 0.35pt + luma(45%))
-  }
 }
 
 #let fastmd-template(settings, body) = {
@@ -138,7 +134,6 @@
 
   let body-font = fonts.at(fonts.at("body", default: "serif"))
   let heading-font = fonts.at(fonts.at("heading", default: "serif"))
-  let sans = fonts.sans
   let mono = fonts.mono
   let math-font = fonts.math
 
@@ -156,11 +151,11 @@
     height: pg.height,
     flipped: pg.landscape,
     margin: pg.margin,
+    // Separate the running text from the body within the existing margins.
     header-ascent: 40%,
-    header: if settings.header != none {
-      fastmd-band(settings.header, sans, rule: "below")
-    },
-    footer: if settings.footer != none { fastmd-band(settings.footer, sans) },
+    footer-descent: 40%,
+    header: if settings.header != none { fastmd-band(settings.header, body-font) },
+    footer: if settings.footer != none { fastmd-band(settings.footer, body-font) },
   )
 
   // Text and paragraphs: close to Typst's defaults.

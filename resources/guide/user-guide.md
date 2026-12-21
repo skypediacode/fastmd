@@ -543,6 +543,11 @@ in the Command Palette (`F1`).
   cannot express may appear as source with a warning. Invalid Mermaid
   diagrams show the error and source. Use Standard PDF when matching the
   preview matters most.
+- The default Professional PDF template sets running headers and footers in
+  the body typeface at 9 pt, with whitespace separating them from the body.
+  Page Setup controls the left, center and right slots, including
+  `{page}` and `{pages}`. Blank or disabled bands leave the page margins
+  in place.
 - Professional PDF also supports aligned equations, matrices, inline code,
   hyperlinks, footnotes (including repeated references) and common HTML
   formatting. Complex HTML and mixed column alignment may look different.
