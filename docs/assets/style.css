@@ -336,6 +336,12 @@ main {
   transform: translateY(-2px);
 }
 
+.btn-icon {
+  width: 3.5rem;
+  padding: 0.75rem 0;
+  flex: 0 0 auto;
+}
+
 /* Screenshot Display */
 .screenshot-wrapper {
   max-width: 1000px;
@@ -772,14 +778,23 @@ pre.license-text {
   }
   
 .hero-cta {
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: 1fr auto;
     width: 100%;
-    max-width: 320px;
+    max-width: 360px;
     margin: 0 auto 2rem auto;
   }
-  
+
+  .hero-cta > .btn-primary {
+    grid-column: 1 / -1;
+  }
+
   .btn {
     width: 100%;
+  }
+
+  .btn-icon {
+    width: 3.5rem;
   }
   
   .features-grid {
