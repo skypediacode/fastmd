@@ -1030,7 +1030,12 @@ void TabWidget::closeTabAt(int index)
 
     QWidget* content = widget(index);
     TabPage* page = m_pages.takeAt(index);
+    const auto behavior = tabBar()->selectionBehaviorOnRemove();
+    if (!page)
+        tabBar()->setSelectionBehaviorOnRemove(QTabBar::SelectPreviousTab);
     removeTab(index);
+    if (!page)
+        tabBar()->setSelectionBehaviorOnRemove(behavior);
 
     if (!page) {
         content->deleteLater();

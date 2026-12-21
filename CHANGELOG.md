@@ -1,5 +1,15 @@
 # FastMD Changelog
 
+## [Unreleased]
+
+### Changed
+- Professional PDF (Typst 0.15.1 or later) now typesets chemistry, more equations and HTML tables, and exports Mermaid diagrams as vector images. It handles larger documents, links, inline code, alerts and repeated footnotes. Keep the generated `.typ` and any `.assets` folder alongside the PDF to rebuild it.
+- Existing font profiles and custom templates are preserved. Standard PDF continues to print the preview.
+
+### Fixed
+- Kept colon-separated text such as `a:b:c` literal in Professional PDF and matched emoji shortcodes to Preview.
+- Closing the Start Page after hiding Home returns to the previously active tab.
+
 ## [3.9.1] - 2026-12-20
 
 ### Changed

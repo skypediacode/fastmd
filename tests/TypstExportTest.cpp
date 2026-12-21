@@ -7,6 +7,7 @@
 // inspection.
 
 #include "ExportManager.h"
+#include "ConverterProcess.h"
 #include "HeaderFooter.h"
 #include "PdfExportHost.h"
 #include "TypstCompiler.h"
@@ -687,6 +688,9 @@ void templates(const QTemporaryDir& scratch)
     const QString outgoing = readText(QStringLiteral(FASTMD_FIXTURES_DIR "/typst/fastmd-template-3.9.1.typ"));
     CHECK(!outgoing.isEmpty() && outgoing != text);
     CHECK(TypstExport::isBuiltInTemplateText(outgoing.toUtf8(), text.toUtf8()));
+    CHECK(writeText(status, outgoing));
+    CHECK(TypstExport::ensureUserTemplate(status, builtIn, &error));
+    CHECK(readText(status) == text);
     // An edited earlier template is the user's and stays untouched.
     const QString editedPrevious = previous + QStringLiteral("// mine\n");
     CHECK(writeText(status, editedPrevious));
@@ -1048,6 +1052,14 @@ void chemistryAndMath(const QString& dir)
 
 void literalText(const QString& dir)
 {
+    const QString emoji = typstBody(QStringLiteral(
+        "a:b:c id:x:value 12:34:56 https://example.org/a:b:c C:/tmp/:x:/file\n\n"
+        ":rocket: :+1: :b: `:rocket:`\n\n```text\n:rocket: a:b:c\n```\n"));
+    CHECK(emoji.contains(QStringLiteral("a:b:c id:x:value 12:34:56")));
+    CHECK(emoji.contains(QStringLiteral("example.org/a:b:c")));
+    CHECK(emoji.contains(QStringLiteral("C:/tmp/:x:/file")));
+    CHECK(emoji.contains(QStringLiteral("🚀 👍 :b: `:rocket:`")));
+    CHECK(emoji.contains(QStringLiteral(":rocket: a:b:c")));
     // Read as a citation, LaTeX, a line block and an example list before.
     const QString body = typstBody(QStringLiteral(
         "Ask @john about C:\\Users\\new and \\LaTeX.\n\n| not a table\n\n(@) not a list\n\n"
@@ -1485,6 +1497,12 @@ void fullExport(const QString& scratchPath, const QString& keep)
         QFile f(outDir + QStringLiteral("/Report.pdf"));
         return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
     }();
+    const std::atomic_bool cancelled{true};
+    CHECK(!TypstExport::run(job, &error, nullptr, nullptr, &cancelled));
+    TypstExport::Job inaccessible = job;
+    inaccessible.pdfPath = job.pdfPath + QStringLiteral("/Report.pdf");
+    CHECK(!TypstExport::run(inaccessible, &error, nullptr));
+    CHECK(error.contains(QStringLiteral("Could not write")));
     TypstExport::Job broken = job;
     broken.templateText += QStringLiteral("\n#let broken = (\n");
     error.clear();
@@ -1576,7 +1594,22 @@ int main(int argc, char* argv[])
     if (QDir(QStringLiteral(FASTMD_QT_PLATFORMS_DIR)).exists(QStringLiteral("qoffscreen.dll")))
         qputenv("QT_QPA_PLATFORM_PLUGIN_PATH", QStringLiteral(FASTMD_QT_PLATFORMS_DIR).toLocal8Bit());
     qputenv("QT_QPA_PLATFORM", "offscreen");
+    if (argc == 2 && QByteArray(argv[1]) == "--sleep") {
+        QThread::sleep(10);
+        return 0;
+    }
     QGuiApplication app(argc, argv);
+    for (bool cancelled : { false, true }) {
+        QProcess child;
+        ConverterProcess::Job processJob;
+        CHECK(processJob.configure(child));
+        child.start(QCoreApplication::applicationFilePath(), { QStringLiteral("--sleep") });
+        const std::atomic_bool cancel{cancelled};
+        bool timedOut = false;
+        CHECK(!ConverterProcess::waitForProcessBounded(child, 5000, cancelled ? 5000 : 100, &cancel, &timedOut));
+        CHECK(timedOut == !cancelled);
+        CHECK(child.state() == QProcess::NotRunning);
+    }
     QCoreApplication::setOrganizationName(QStringLiteral("FastMDTests"));
     QCoreApplication::setApplicationName(QStringLiteral("TypstExportTest"));
     QTemporaryDir scratch;

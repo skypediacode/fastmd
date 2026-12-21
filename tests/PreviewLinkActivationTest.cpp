@@ -111,7 +111,7 @@ private:
     void click(const QString& id, const char* button = "left") const;
     void pressEnterOn(const QString& id) const;
     // The one link requested since the last call; a description otherwise.
-    QString followed();
+    QString followed(bool expectLink = true);
 
     QTemporaryDir m_dir;
     PreviewWidget* m_preview = nullptr;
@@ -188,11 +188,15 @@ void PreviewLinkActivationTest::countNavigations()
 void PreviewLinkActivationTest::open(const QString& path, int pdfPage)
 {
     QVERIFY(!path.isEmpty());
-    m_preview->showReadOnlyFile(path, pdfPage);
-    m_preview->show();
-    QTRY_VERIFY_WITH_TIMEOUT(webView(), kLoadMs);
+    // Subscribe before navigating. A cached local file can finish within
+    // the first polling interval while the controller is being created.
+    if (!webView()) {
+        openMarkdown(QStringLiteral("<p>ready</p>"));
+        QVERIFY(webView());
+    }
     countNavigations();
     const int before = m_completions;
+    m_preview->showReadOnlyFile(path, pdfPage);
     QTRY_VERIFY_WITH_TIMEOUT(m_completions > before, kLoadMs);
 }
 
@@ -255,9 +259,11 @@ void PreviewLinkActivationTest::pressEnterOn(const QString& id) const
                                          { "windowsVirtualKeyCode", 13 } });
 }
 
-QString PreviewLinkActivationTest::followed()
+QString PreviewLinkActivationTest::followed(bool expectLink)
 {
-    QTest::qWait(kSettleMs);
+    if (expectLink && m_links->isEmpty())
+        m_links->wait(3000);
+    QTest::qWait(expectLink ? 50 : kSettleMs);
     QStringList hrefs;
     for (const QList<QVariant>& arguments : std::as_const(*m_links))
         hrefs << arguments.at(0).toString();
@@ -272,7 +278,7 @@ void PreviewLinkActivationTest::htmlScriptsOpenNothing()
         "<!doctype html><p><a id=link href='notes.md'>x</a></p><script>") + kAttack
         + "bridge.postMessage({ type: 'contextMenu', x: 1, y: 1, linkHref: 'notes.md' });</script>"));
     QTRY_VERIFY_WITH_TIMEOUT(eval(QStringLiteral("window.attacked === true")).toBool(), kLoadMs);
-    QCOMPARE(followed(), QStringLiteral("(none)"));
+    QCOMPARE(followed(false), QStringLiteral("(none)"));
     QCOMPARE(m_menus->size(), 0);
 }
 
@@ -302,7 +308,7 @@ void PreviewLinkActivationTest::htmlLinksFollowTheUser()
     click(QStringLiteral("button"));
     QCOMPARE(followed(), QStringLiteral("https://example.com/button"));
     click(QStringLiteral("anchor"));
-    QCOMPARE(followed(), QStringLiteral("(none)"));
+    QCOMPARE(followed(false), QStringLiteral("(none)"));
     QCOMPARE(eval(QStringLiteral("location.hash")).toString(), QStringLiteral("#far"));
     QVERIFY(eval(QStringLiteral("window.scrollY")).toDouble() > 1000);
 }
@@ -314,7 +320,7 @@ void PreviewLinkActivationTest::previewScriptsOpenNothing()
     openMarkdown(QStringLiteral("<p><a id=\"link\" href=\"notes.md\">x</a></p>"
                                 "<p><img src=\"https://fastmd.doc/none.png\" onerror=\"%1\"></p>").arg(attack));
     QTRY_VERIFY_WITH_TIMEOUT(eval(QStringLiteral("window.attacked === true")).toBool(), kLoadMs);
-    QCOMPARE(followed(), QStringLiteral("(none)"));
+    QCOMPARE(followed(false), QStringLiteral("(none)"));
     QVERIFY(eval(QStringLiteral("!!document.getElementById('link')")).toBool());
 }
 
@@ -341,7 +347,7 @@ void PreviewLinkActivationTest::previewLinksFollowTheUser()
     click(QStringLiteral("lost"));
     QCOMPARE(followed(), QStringLiteral("#missing"));
     click(QStringLiteral("anchor"));
-    QCOMPARE(followed(), QStringLiteral("(none)"));
+    QCOMPARE(followed(false), QStringLiteral("(none)"));
     QVERIFY(eval(QStringLiteral("window.scrollY")).toDouble() > 1000);
 }
 
@@ -372,14 +378,14 @@ void PreviewLinkActivationTest::pdfPagesLoadOnce()
         return url;
     };
     open(path);
-    QCOMPARE(followed(), QStringLiteral("(none)"));
+    QCOMPARE(followed(false), QStringLiteral("(none)"));
     QCOMPARE(source(), QUrl::fromLocalFile(path));
     // Each page is one load of the same file, never a link back to it.
     for (const int page : { 2, 1, 99 }) {
         const int starts = m_starts;
         const int completions = m_completions;
         open(path, page);
-        QCOMPARE(followed(), QStringLiteral("(none)"));
+        QCOMPARE(followed(false), QStringLiteral("(none)"));
         QCOMPARE(m_starts, starts + 1);
         QCOMPARE(m_completions, completions + 1);
         QCOMPARE(source().fragment(), QStringLiteral("page=%1").arg(page));
@@ -388,7 +394,7 @@ void PreviewLinkActivationTest::pdfPagesLoadOnce()
     // A later reload is the user's own and does not return to that page.
     m_preview->refreshPreview();
     QTRY_VERIFY_WITH_TIMEOUT(!source().hasFragment(), kLoadMs);
-    QCOMPARE(followed(), QStringLiteral("(none)"));
+    QCOMPARE(followed(false), QStringLiteral("(none)"));
 }
 
 void PreviewLinkActivationTest::pdfLinksFollowTheUser()
@@ -398,8 +404,7 @@ void PreviewLinkActivationTest::pdfLinksFollowTheUser()
                                 "/S/JavaScript/JS(this.getURL\\('https://example.com/auto'\\);)",
                                 "/S/Launch/F(C:/Windows/notepad.exe)" }) {
         open(write(QStringLiteral("auto.pdf"), pdfWithLink(action)));
-        QTest::qWait(800);
-        QCOMPARE(followed(), QStringLiteral("(none)"));
+        QCOMPARE(followed(false), QStringLiteral("(none)"));
     }
     clickAt(QPoint(450, 400));
     QCOMPARE(followed(), QStringLiteral("https://example.com/pdf"));

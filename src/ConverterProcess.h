@@ -96,9 +96,13 @@ private:
 // already-bad bounded stall into an unbounded one. Always leave the scope with
 // the child actually reaped. Application shutdown or `cancel` ends it early.
 inline bool waitForProcessBounded(QProcess& process, int startMs, int finishMs,
-                                  const std::atomic_bool* cancel = nullptr)
+                                  const std::atomic_bool* cancel = nullptr, bool* timedOut = nullptr)
 {
+    if (timedOut)
+        *timedOut = false;
     if (!process.waitForStarted(startMs)) {
+        if (timedOut)
+            *timedOut = process.error() == QProcess::Timedout;
         process.kill();
         process.waitForFinished(2000);
         return false;
@@ -112,6 +116,8 @@ inline bool waitForProcessBounded(QProcess& process, int startMs, int finishMs,
             break;
         remaining -= pollMs;
     }
+    if (timedOut)
+        *timedOut = remaining <= 0;
     process.kill();
     process.waitForFinished(2000);
     return false;

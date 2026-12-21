@@ -99,7 +99,9 @@ QString replaceDelimited(QString text, const QRegularExpression& expression,
 
 QString replaceEmoji(QString text)
 {
-    static const QRegularExpression emojiRe(QStringLiteral(R"re(:(?![0-9]+:)([A-Za-z0-9_+\-]+):)re"));
+    static const QRegularExpression emojiRe(
+        QStringLiteral(R"re(://[^\s<>]*(*SKIP)(*F)|(?<![\w/\\=]):([A-Za-z0-9_+\-]+):(?![\w/\\]))re"),
+        QRegularExpression::UseUnicodePropertiesOption);
     QRegularExpressionMatchIterator it = emojiRe.globalMatch(text);
     if (!it.hasNext())
         return text;
@@ -174,10 +176,17 @@ QString transformLine(const QString& line, QStringList* snippets)
             while (position + runLength < line.size()
                    && line.at(position + runLength) == QLatin1Char('`'))
                 ++runLength;
-            const QString fence(runLength, QLatin1Char('`'));
-            end = line.indexOf(fence, position + runLength);
-            if (end >= 0)
-                end += runLength;
+            end = position + runLength;
+            for (int tick = line.indexOf(u'`', end); tick >= 0;) {
+                int next = tick + 1;
+                while (next < line.size() && line.at(next) == u'`')
+                    ++next;
+                if (next - tick == runLength) {
+                    end = next;
+                    break;
+                }
+                tick = line.indexOf(u'`', next);
+            }
         } else if (line.at(position) == QLatin1Char('$')
                    && (position == 0 || line.at(position - 1) != QLatin1Char('\\'))) {
             const bool display = position + 1 < line.size()
@@ -219,7 +228,8 @@ QString transformLine(const QString& line, QStringList* snippets)
             }
             if (position == start)
                 ++position;
-            result += transformText(line.mid(start, position - start), snippets);
+            const QString run = line.mid(start, position - start);
+            result += snippets ? transformText(run, snippets) : replaceEmoji(run);
         }
     }
     return result;
@@ -603,6 +613,11 @@ bool isFenceLine(const QString& line, QChar* character, int* length)
 } // namespace
 
 namespace MarkdownExtensions {
+
+QString expandEmoji(const QString& line)
+{
+    return transformLine(line, nullptr);
+}
 
 QString preprocess(const QString& markdown, QStringList* htmlSnippets,
                    const QVector<int>* inputLineOrigins,

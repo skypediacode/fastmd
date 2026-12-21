@@ -540,7 +540,18 @@ in the Command Palette (`F1`).
   diagrams are vector drawings with selectable text and need the WebView2
   Runtime (without it they are exported as code), chemistry (`\ce`, `\pu`) is
   typeset as math, and HTML tables keep their merged cells. A formula Typst
-  cannot express is shown as its source, and the export says so.
+  cannot express may appear as source with a warning. Invalid Mermaid
+  diagrams show the error and source. Use Standard PDF when matching the
+  preview matters most.
+- Professional PDF also supports aligned equations, matrices, inline code,
+  hyperlinks, footnotes (including repeated references) and common HTML
+  formatting. Complex HTML and mixed column alignment may look different.
+  Large documents export in the background and can need substantial memory.
+  If export fails, try smaller sections.
+- Keep the `.typ`, its `.assets` folder and any local images it references
+  together. Exporting again can replace all three generated outputs. Save
+  edits to the exported source under another name. FastMD updates unchanged
+  built-in templates on upgrade and keeps your customized template.
 - **Font profile** (same place) chooses the PDF's fonts as one coordinated
   set (hover a profile in the list to see its fonts):
 

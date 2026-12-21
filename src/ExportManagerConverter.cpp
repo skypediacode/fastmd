@@ -1,6 +1,7 @@
 #include "ExportManager.h"
 #include "ThemedMessageBox.h"
 #include "MarkdownToc.h"
+#include "MarkdownExtensions.h"
 #include "AppShutdown.h"
 #include "ConverterProcess.h"
 
@@ -426,9 +427,11 @@ static QString normalizeCalloutsForConverter(const QString& markdown)
 }
 
 // The Pandoc-Markdown dialect FastMD writes, as the converter's reader name.
-QString converterReaderFormat()
+QString converterReaderFormat(bool emoji = true)
 {
-    return QStringLiteral("markdown+autolink_bare_uris+definition_lists+emoji+fenced_divs+footnotes+gfm_auto_identifiers+mark+pipe_tables+raw_attribute+raw_html+strikeout+subscript+superscript+task_lists+tex_math_dollars+tex_math_single_backslash")
+    return QStringLiteral("markdown+autolink_bare_uris+definition_lists")
+        + (emoji ? QStringLiteral("+emoji") : QStringLiteral("-emoji"))
+        + QStringLiteral("+fenced_divs+footnotes+gfm_auto_identifiers+mark+pipe_tables+raw_attribute+raw_html+strikeout+subscript+superscript+task_lists+tex_math_dollars+tex_math_single_backslash")
         + (ExportManager::renderSingleLineBreaksEnabled() ? QStringLiteral("+hard_line_breaks") : QString());
 }
 
@@ -438,7 +441,8 @@ QString converterReaderFormat()
 // text in the preview, which also reads "\\(...\\)" as math.
 QString typstReaderFormat()
 {
-    return converterReaderFormat() + QStringLiteral("+tex_math_double_backslash-citations-raw_tex-line_blocks-example_lists");
+    return converterReaderFormat(false)
+        + QStringLiteral("+tex_math_double_backslash-citations-raw_tex-line_blocks-example_lists");
 }
 
 // Tags fastmd-html.lua rebuilds; other documents do not pay for that filter.
@@ -450,45 +454,6 @@ bool hasBlockHtml(const QString& markdown)
         QStringLiteral(R"(<(?:table|ul|ol|dl|details|blockquote|center|figure|pre|hr|p|h[1-6])\b)"),
         QRegularExpression::CaseInsensitiveOption);
     return blockRe.match(markdown).hasMatch();
-}
-
-// The converter's names for shortcodes it does not know or draws differently
-// from the preview (emojiNames() in MarkdownExtensions.cpp), outside code spans.
-QString renameEmojiForTypst(const QString& line)
-{
-    static const QRegularExpression emojiRe(QStringLiteral(R"(`+|:(folder|globe|phone|email):)"));
-    QString out;
-    qsizetype last = 0;
-    qsizetype at = 0;
-    for (;;) {
-        const QRegularExpressionMatch match = emojiRe.match(line, at);
-        if (!match.hasMatch())
-            break;
-        at = match.capturedEnd();
-        const QStringView name = match.capturedView(1);
-        if (name.isEmpty()) {
-            // A code span ends at the next run of as many backticks.
-            const qsizetype ticks = match.capturedLength();
-            for (qsizetype i = at; i < line.size(); ++i) {
-                qsizetype run = 0;
-                while (i + run < line.size() && line.at(i + run) == u'`')
-                    ++run;
-                if (run == ticks) {
-                    at = i + run;
-                    break;
-                }
-                i += run;
-            }
-            continue;
-        }
-        out += QStringView(line).mid(last, match.capturedStart() - last);
-        out += name == u"folder" ? QStringLiteral(":file_folder:")
-             : name == u"globe"  ? QStringLiteral(":earth_africa:")
-             : name == u"phone"  ? QStringLiteral(":iphone:")
-                                 : QStringLiteral(":envelope:");
-        last = at;
-    }
-    return out + QStringView(line).mid(last);
 }
 
 // Any plain line can be a term unless it starts another block or introduces
@@ -534,8 +499,6 @@ QString prepareBlocksForTypst(const QString& markdown)
     int fenceLength = 0;
     bool inDisplayMath = false;
     int notes = 0;
-    const bool hasOwnEmoji = markdown.contains(QStringLiteral(":folder:")) || markdown.contains(QStringLiteral(":globe:"))
-        || markdown.contains(QStringLiteral(":phone:")) || markdown.contains(QStringLiteral(":email:"));
     qsizetype termsStart = -1; // first line in `out` of a paragraph that may be terms
     bool afterDefinition = false;
     bool termAfterDefinition = false;
@@ -638,8 +601,8 @@ QString prepareBlocksForTypst(const QString& markdown)
                 emitted.replace(line.indexOf(text.at(0), start) + task.capturedStart(1), 3, QChar(0x2611));
         }
         const bool indentedCode = indent > 3 && block == Block::None;
-        if (hasOwnEmoji && !indentedCode && text.contains(u':'))
-            emitted = renameEmojiForTypst(emitted);
+        if (!indentedCode && text.contains(u':'))
+            emitted = MarkdownExtensions::expandEmoji(emitted);
         if (heading && block != Block::Html)
             block = Block::None;
         else if (block == Block::None)
@@ -789,8 +752,8 @@ bool ExportManager::markdownToTypstBody(const QString& markdown, const QString& 
         proc.start(converter, args);
         // A few seconds even for 14 MB; the margin is for slow machines.
         const int timeoutMs = 60000 + int(qMin<qsizetype>(text.size() / 1000 * 20, 600000));
-        bool ok = waitForProcessBounded(proc, 10000, timeoutMs, cancel);
-        const bool timedOut = !ok && proc.error() == QProcess::Timedout;
+        bool timedOut = false;
+        bool ok = waitForProcessBounded(proc, 10000, timeoutMs, cancel, &timedOut);
 #ifdef Q_OS_WIN
         if (!ok)
             job.stop();

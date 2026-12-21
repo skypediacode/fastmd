@@ -46,7 +46,7 @@ int main(int argc, char** argv)
     QCoreApplication app(argc, argv);
     QStringList snippets;
     const QString source = QStringLiteral(
-        "==highlight== 2^10^ H~2~O :rocket: :warning: :smile: 5:07:13\n"
+        "==highlight== 2^10^ H~2~O :rocket: :warning: :smile: 5:07:13 a:b:c id:x:value 文:x:字 https://example.org/:x:/path?q=:rocket:\n"
         "`==literal== ^literal^ ~literal~ :rocket:`\n"
         "```markdown\n==code== 2^10^ :rocket:\n```\n");
     const QString preprocessed = MarkdownExtensions::preprocess(source, &snippets);
@@ -58,6 +58,9 @@ int main(int argc, char** argv)
     ok &= require(preprocessed.contains(QStringLiteral("==code== 2^10^ :rocket:")),
                   QStringLiteral("fenced code was changed"));
 
+    const QString ticks = QStringLiteral("`a `` :rocket: b`");
+    ok &= require(MarkdownExtensions::expandEmoji(ticks) == ticks,
+                  QStringLiteral("a longer backtick run ended inline code"));
     const QString restored = MarkdownExtensions::restore(preprocessed, snippets);
     ok &= require(restored.contains(QStringLiteral("<mark>highlight</mark>")),
                   QStringLiteral("highlight was not restored"));
@@ -68,7 +71,7 @@ int main(int argc, char** argv)
     ok &= require(restored.contains(QStringLiteral("🚀")) && restored.contains(QStringLiteral("⚠️"))
                       && restored.contains(QStringLiteral("😄")),
                   QStringLiteral("emoji shortcode was not expanded"));
-    ok &= require(restored.contains(QStringLiteral("5:07:13")),
+    ok &= require(restored.contains(QStringLiteral("5:07:13 a:b:c id:x:value 文:x:字 https://example.org/:x:/path?q=:rocket:")),
                   QStringLiteral("time was changed by emoji shortcode matching"));
 
     QTextDocument document;

@@ -747,6 +747,8 @@ bool run(const Job& sourceJob, QString* error, QStringList* warnings, bool* comp
             *error = message;
         return false;
     };
+    if (AppShutdown::started() || (cancel && cancel->load()))
+        return false;
     Job job = sourceJob;
     QString fontNote;
     if (!resolveFonts(job, error, &fontNote, compilerMissing, cancel))
@@ -855,8 +857,8 @@ bool run(const Job& sourceJob, QString* error, QStringList* warnings, bool* comp
     typst.start(job.compilerPath, args);
     // 14 MB of Markdown compiles in about 25 s; allow slow machines ten times that.
     const int timeoutMs = 180000 + int(qMin<qsizetype>(images.compileBody.size() / 1000 * 20, 900000));
-    bool ok = ConverterProcess::waitForProcessBounded(typst, 10000, timeoutMs, cancel);
-    const bool timedOut = !ok && typst.error() == QProcess::Timedout;
+    bool timedOut = false;
+    bool ok = ConverterProcess::waitForProcessBounded(typst, 10000, timeoutMs, cancel, &timedOut);
     qCDebug(lcTypst, "typst: %lld ms", stage.restart());
 #ifdef Q_OS_WIN
     if (!ok)
@@ -899,7 +901,7 @@ bool run(const Job& sourceJob, QString* error, QStringList* warnings, bool* comp
     };
     if (images.needsAssets())
         moves.append({ staging.filePath(paths.assetsName), paths.assetsDir });
-    if (AppShutdown::started())
+    if (AppShutdown::started() || (cancel && cancel->load()))
         return false;
     QString publishError;
     if (!publish(moves, staging.filePath(QStringLiteral("backup")), &publishError))
