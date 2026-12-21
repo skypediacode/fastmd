@@ -1,13 +1,19 @@
 # FastMD Changelog
 
-## [Unreleased]
+## [3.10.0] - 2026-12-21
+
+### Added
+- Smart links: follow a link to a file FastMD can show in FastMD, reusing an open tab and jumping to a heading if the link has one. Other files open in their default application, folders in File Explorer and web links in your browser. Hold Ctrl and click a link in the editor, or click it in the preview. Both context menus gain link actions.
 
 ### Changed
-- Professional PDF (Typst 0.15.1 or later) now typesets chemistry, more equations and HTML tables, and exports Mermaid diagrams as vector images. It handles larger documents, links, inline code, alerts and repeated footnotes. Keep the generated `.typ` and any `.assets` folder alongside the PDF to rebuild it.
-- Existing font profiles and custom templates are preserved. Standard PDF continues to print the preview.
+- Professional PDF (Typst 0.15.1 or later) now typesets chemistry, more equations, HTML tables and definition lists, and exports Mermaid diagrams as vector images. It handles larger documents, links, inline code, alerts, images and repeated footnotes. Keep the generated `.typ` and any `.assets` folder alongside the PDF to rebuild it.
+- Professional PDF styling is closer to Standard PDF: coloured links and footnote marks, shaded inline code, bordered code blocks, coloured alerts, task checkboxes and shaded table headers. Running heads and folios are refined.
+- Existing font profiles and custom templates are preserved, and built-in templates upgrade automatically. Standard PDF continues to print the preview.
 
 ### Fixed
-- Kept colon-separated text such as `a:b:c` literal in Professional PDF and matched emoji shortcodes to Preview.
+- Standard PDF exports very large documents without failing on fixed 15 s and 30 s limits, and reports WebView2 crashes at once.
+- Kept colon-separated text such as `a:b:c`, URLs and code literal in Professional PDF, and matched emoji shortcodes to Preview.
+- Preview links to relative files and non-ASCII heading anchors now work.
 - Closing the Start Page after hiding Home returns to the previously active tab.
 
 ## [3.9.1] - 2026-12-20
