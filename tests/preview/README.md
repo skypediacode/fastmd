@@ -278,7 +278,8 @@ Expect `FONTTEST_VERDICT ALL PASSED`.
 
 ## 7. `linktest` — link activation
 
-What the page posts to the host for link clicks, middle clicks, hover and the
+What the page hands to the host for link clicks and middle clicks (as a window
+request, stubbed here; `PreviewLinkActivationTest` covers the real one), hover and the
 context menu (always the destination as authored, never the browser-resolved
 `a.href`), and which anchors it scrolls to itself.
 

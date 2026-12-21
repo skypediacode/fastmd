@@ -9,6 +9,9 @@
 
 #include <windows.h>
 #include <shlwapi.h>
+#include <winioctl.h>
+
+#include <cstring>
 
 namespace LinkNavigation {
 namespace {
@@ -138,6 +141,9 @@ Target localTarget(const QString& href, const QString& sourcePath)
         target.literalPath = absolutePath(percentDecoded(text), sourcePath, &needsSource);
 
     const QString server = serverOf(target.path);
+    // "..", after the '#', could otherwise lead away from the server asked about.
+    if (serverOf(target.literalPath).compare(server, Qt::CaseInsensitive) != 0)
+        target.literalPath.clear();
     if (server.compare(serverOf(QDir::fromNativeSeparators(sourcePath)), Qt::CaseInsensitive) != 0)
         target.foreignServer = server;
     target.kind = Target::Kind::Local;
@@ -165,6 +171,83 @@ bool isUnescapedUnc(QString text)
     text.replace(QLatin1String("%5C"), QLatin1String("\\"), Qt::CaseInsensitive);
     return text.size() > 2 && text.at(0) == QLatin1Char('\\') && text.at(1) != QLatin1Char('\\')
         && text.indexOf(QLatin1Char('\\'), 2) > 0;
+}
+
+// Where a symbolic link or junction points, read without following it; empty
+// for anything else. Not QFileInfo: resolving the link is what must not happen.
+QString linkTarget(const QString& path)
+{
+    const QString native = QDir::toNativeSeparators(path);
+    const auto* name = reinterpret_cast<LPCWSTR>(native.utf16());
+    const DWORD attributes = GetFileAttributesW(name);
+    if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_REPARSE_POINT))
+        return {};
+    const HANDLE handle = CreateFileW(name, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (handle == INVALID_HANDLE_VALUE)
+        return {};
+    QByteArray data(MAXIMUM_REPARSE_DATA_BUFFER_SIZE, '\0');
+    DWORD size = 0;
+    const BOOL ok = DeviceIoControl(handle, FSCTL_GET_REPARSE_POINT, nullptr, 0,
+                                    data.data(), DWORD(data.size()), &size, nullptr);
+    CloseHandle(handle);
+    // REPARSE_DATA_BUFFER, which only the driver kit declares.
+    ULONG tag = 0;
+    USHORT offset = 0;
+    USHORT length = 0;
+    if (!ok || size < 16)
+        return {};
+    std::memcpy(&tag, data.constData(), sizeof tag);
+    std::memcpy(&offset, data.constData() + 8, sizeof offset);
+    std::memcpy(&length, data.constData() + 10, sizeof length);
+    if (tag != IO_REPARSE_TAG_SYMLINK && tag != IO_REPARSE_TAG_MOUNT_POINT)
+        return {};
+    const DWORD start = (tag == IO_REPARSE_TAG_SYMLINK ? 20 : 16) + offset;
+    if (start + length > size)
+        return {};
+    QString target(length / 2, Qt::Uninitialized);
+    std::memcpy(target.data(), data.constData() + start, size_t(target.size()) * 2);
+    if (target.startsWith(QLatin1String("\\??\\UNC\\"), Qt::CaseInsensitive)) {
+        target.replace(0, 7, QLatin1Char('\\'));
+    } else if (target.startsWith(QLatin1String("\\??\\"))) {
+        target.remove(0, 4);
+        // A disk mounted on a folder: its files are reached through this path.
+        if (target.startsWith(QLatin1String("Volume{"), Qt::CaseInsensitive))
+            return {};
+        // Any other device name can lead to the network (GLOBALROOT\Device\Mup),
+        // so it is asked about as if it were a server.
+        if (!isDrivePath(QDir::fromNativeSeparators(target)))
+            target.prepend(QLatin1String("\\\\"));
+    }
+    return QDir::fromNativeSeparators(target);
+}
+
+// The server a path ends up on, following local links by hand and stopping
+// before anything that would contact it. Empty for a path that stays local.
+QString serverReached(QString path)
+{
+    constexpr int kMaxLinks = 63;  // where Windows gives up too
+    path = QDir::fromNativeSeparators(path);
+    int links = 0;
+    for (qsizetype end = 3; isDrivePath(path) && !isRemote(path) && end <= path.size();) {
+        qsizetype slash = path.indexOf(QLatin1Char('/'), end);
+        if (slash < 0)
+            slash = path.size();
+        QString target = linkTarget(path.left(slash));
+        if (target.isEmpty()) {
+            end = slash + 1;
+            continue;
+        }
+        if (++links > kMaxLinks)
+            return {};
+        if (target.startsWith(QLatin1Char('/')) && !target.startsWith(QLatin1String("//")))
+            target.prepend(path.left(2));
+        else if (!isDrivePath(target) && !target.startsWith(QLatin1String("//")))
+            target.prepend(path.left(path.lastIndexOf(QLatin1Char('/'), slash - 1) + 1));
+        path = QDir::cleanPath(target + path.mid(slash));
+        end = 3;
+    }
+    return serverOf(path);
 }
 
 Target webTarget(const QUrl& url)
@@ -229,9 +312,20 @@ QString describe(const Target& target)
     }
 }
 
-Found probe(Target& target)
+Found probe(Target& target, const QString& sourcePath, const QString& confirmedServer)
 {
-    const auto look = [](const QString& path) {
+    const auto isConfirmed = [&](const QString& server) {
+        return server.isEmpty() || server.compare(confirmedServer, Qt::CaseInsensitive) == 0;
+    };
+    if (!isConfirmed(target.foreignServer))
+        return Found::NeedsConfirmation;
+    const auto look = [&](const QString& path) {
+        const QString server = serverReached(path);
+        if (!isConfirmed(server)
+            && server.compare(serverReached(sourcePath), Qt::CaseInsensitive) != 0) {
+            target.foreignServer = server;
+            return Found::NeedsConfirmation;
+        }
         const QFileInfo info(path);
         // QFileInfo follows .lnk files; the shortcut itself is the target here.
         if (TerminalLinks::isShellShortcut(path))
@@ -242,7 +336,10 @@ Found probe(Target& target)
     if (found != Found::Missing || target.literalPath.isEmpty())
         return found;
     const Found literal = look(target.literalPath);
-    if (literal != Found::Missing) {
+    // The two readings lead to different servers: one question is enough.
+    if (literal == Found::NeedsConfirmation && !confirmedServer.isEmpty())
+        return Found::Missing;
+    if (literal == Found::File || literal == Found::Directory) {
         target.path = target.literalPath;
         target.fragment.clear();
     }
@@ -257,6 +354,19 @@ bool isRemote(const QString& path)
     return GetDriveTypeW(reinterpret_cast<LPCWSTR>(root.utf16())) == DRIVE_REMOTE;
 }
 
+int pdfPage(const QString& fragment)
+{
+    for (const QStringView part : QStringView(fragment).split(QLatin1Char('&'))) {
+        if (!part.startsWith(QLatin1String("page="), Qt::CaseInsensitive))
+            continue;
+        const QStringView value = part.sliced(5);
+        bool ok = !value.isEmpty() && value.front().isDigit();
+        const int page = ok ? value.toInt(&ok) : 0;
+        return ok && page > 0 ? page : -1;
+    }
+    return 0;
+}
+
 bool isProgram(const QString& path)
 {
     const QString effective = withoutIgnoredTail(path);
@@ -265,10 +375,17 @@ bool isProgram(const QString& path)
     const QString suffix = QFileInfo(effective).suffix().toLower();
     if (suffix.isEmpty())
         return false;
-    // What installers and interpreters register for and Windows' list omits.
+    // What installers, interpreters and other launchers register for and
+    // Windows' own list omits.
     static const QStringList extra{
         QStringLiteral("appinstaller"), QStringLiteral("application"), QStringLiteral("appx"),
-        QStringLiteral("appxbundle"), QStringLiteral("jar"), QStringLiteral("jnlp"),
+        QStringLiteral("appxbundle"), QStringLiteral("accde"), QStringLiteral("ahk"),
+        QStringLiteral("au3"), QStringLiteral("deskthemepack"), QStringLiteral("diagcab"),
+        QStringLiteral("diagcfg"), QStringLiteral("diagpkg"), QStringLiteral("iqy"),
+        QStringLiteral("lua"), QStringLiteral("osdx"), QStringLiteral("rdp"),
+        QStringLiteral("search-ms"), QStringLiteral("slk"), QStringLiteral("themepack"),
+        QStringLiteral("wcx"), QStringLiteral("xbap"), QStringLiteral("xla"),
+        QStringLiteral("xlam"), QStringLiteral("jar"), QStringLiteral("jnlp"),
         QStringLiteral("msix"), QStringLiteral("msixbundle"), QStringLiteral("pl"),
         QStringLiteral("ps1"), QStringLiteral("psm1"), QStringLiteral("py"),
         QStringLiteral("pyc"), QStringLiteral("pyw"), QStringLiteral("pyz"),

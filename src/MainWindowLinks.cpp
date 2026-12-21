@@ -24,6 +24,8 @@
 #include <QToolTip>
 #include <QtConcurrent>
 
+#include <algorithm>
+
 using LinkNavigation::FileAction;
 using LinkNavigation::Found;
 using LinkNavigation::Target;
@@ -75,27 +77,35 @@ void MainWindow::followLink(const QString& href, const QString& sourcePath,
         break;
     }
 
-    if (!target.foreignServer.isEmpty()
-        && themedQuestion(this, tr("Open Network Link"),
-               tr("This link leads to the network server \"%1\". Connecting can send your "
-                  "Windows sign-in details to it.\n\nOpen it?").arg(target.foreignServer),
-               QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
-        return;
+    probeLink(target, sourcePath, preferDefaultApplication);
+}
 
+void MainWindow::probeLink(const Target& target, const QString& sourcePath,
+                           bool preferDefaultApplication, const QString& confirmedServer)
+{
     // A disconnected drive can stall for seconds. The watcher is a child of the
     // window, so a result that lands after it is gone is dropped.
     using Probed = std::pair<Target, Found>;
     auto* watcher = new QFutureWatcher<Probed>(this);
     connect(watcher, &QFutureWatcherBase::finished, this,
-            [this, watcher, preferDefaultApplication] {
-        const Probed result = watcher->result();
+            [this, watcher, sourcePath, preferDefaultApplication] {
+        const auto [probed, found] = watcher->result();
         watcher->deleteLater();
-        openLinkTarget(result.first, result.second, preferDefaultApplication);
+        if (found != Found::NeedsConfirmation) {
+            openLinkTarget(probed, found, preferDefaultApplication);
+            return;
+        }
+        if (themedQuestion(this, tr("Open Network Link"),
+                tr("This link leads to the network server \"%1\". Connecting can send your "
+                   "Windows sign-in details to it.\n\nOpen it?").arg(probed.foreignServer),
+                QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes)
+            probeLink(probed, sourcePath, preferDefaultApplication, probed.foreignServer);
     });
-    watcher->setFuture(QtConcurrent::run([probed = Target(target)]() mutable -> Probed {
-        const Found found = LinkNavigation::probe(probed);
-        return { probed, found };
-    }));
+    watcher->setFuture(QtConcurrent::run(
+        [probed = Target(target), sourcePath, confirmedServer]() mutable -> Probed {
+            const Found found = LinkNavigation::probe(probed, sourcePath, confirmedServer);
+            return { probed, found };
+        }));
 }
 
 void MainWindow::openLinkTarget(const Target& target, Found found, bool preferDefaultApplication)
@@ -125,9 +135,15 @@ void MainWindow::openLinkTarget(const Target& target, Found found, bool preferDe
         break;
     }
 
+    const int pdfPage = DocumentModel::modeForPath(path) == EditorMode::Pdf
+        ? LinkNavigation::pdfPage(target.fragment) : 0;
+
     // openUnsupportedAsSource: a file that stops looking like text before it is
     // read must open as a source tab, never through the shell.
-    openFilePath(path, true);
+    openFilePath(path, true, std::max(pdfPage, 0));
+    // Afterwards: the tab change shows the status bar labels a message hides.
+    if (pdfPage < 0)
+        showLinkMessage(tr("Not a page number: %1").arg(elided(QLatin1Char('#') + target.fragment)));
     if (target.fragment.isEmpty())
         return;
     const OpenDocumentRef opened = findOpenDocument(path);
@@ -180,9 +196,9 @@ void MainWindow::addLinkActions(QMenu* menu, const QString& href, const QString&
     const bool local = target.kind == Target::Kind::Local;
     // A menu must open at once and must not contact a server, so a remote
     // target is offered unchecked; following it reports what is wrong.
-    const bool unchecked = local && LinkNavigation::isRemote(target.path);
-    const Found found = local && !unchecked ? LinkNavigation::probe(target) : Found::Missing;
-    const bool file = found == Found::File || unchecked;
+    const bool remote = local && LinkNavigation::isRemote(target.path);
+    const Found found = local && !remote ? LinkNavigation::probe(target, sourcePath) : Found::Missing;
+    const bool file = found == Found::File || found == Found::NeedsConfirmation || remote;
 
     // The Preview's menu has no icons; the Editor's gives every entry one.
     const bool icons = menu->objectName() == QLatin1String("editorContextMenu");

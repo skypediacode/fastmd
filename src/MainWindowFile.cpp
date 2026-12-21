@@ -476,7 +476,7 @@ void MainWindow::insertContentAtCursor(MarkdownEditor* editor, QString content, 
 }
 
 // ---------------------------------------------------------------------------
-bool MainWindow::openFilePath(const QString& path, bool openUnsupportedAsSource)
+bool MainWindow::openFilePath(const QString& path, bool openUnsupportedAsSource, int pdfPage)
 {
     FASTMD_MARK("    file open: begin");
     const QFileInfo fileInfo(path);
@@ -505,7 +505,7 @@ bool MainWindow::openFilePath(const QString& path, bool openUnsupportedAsSource)
         if (existing.page->model->editorMode() == EditorMode::Pdf
             || existing.page->model->editorMode() == EditorMode::Html
             || existing.page->model->editorMode() == EditorMode::Svg) {
-            existing.page->preview->showReadOnlyFile(fileInfo.absoluteFilePath());
+            existing.page->preview->showReadOnlyFile(fileInfo.absoluteFilePath(), pdfPage);
         } else if (existing.page->model->editorMode() == EditorMode::Image && existing.page->imageViewer) {
             existing.page->imageViewer->load(fileInfo.absoluteFilePath());
         }
@@ -525,6 +525,8 @@ bool MainWindow::openFilePath(const QString& path, bool openUnsupportedAsSource)
 
     if (addTabFromFile(path, true, true, true, nullptr) < 0)
         return false;
+    if (pdf && pdfPage > 0)
+        m_tabs->currentPage()->preview->showReadOnlyFile(path, pdfPage);
 
     // Opening a file is never a workspace-management action: the Workspace
     // root changes only through explicit Open Folder / Open Workspace (or

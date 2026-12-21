@@ -10,6 +10,8 @@
 
 #include <cstdio>
 
+#include <windows.h>
+
 using namespace LinkNavigation;
 using Kind = Target::Kind;
 
@@ -172,18 +174,105 @@ void testProbe()
     QDir(dir.path()).mkdir(QStringLiteral("folder"));
 
     Target target = at("ghi%20ch%C3%BA%201.md", source);
-    CHECK(probe(target) == Found::File);
+    CHECK(probe(target, source) == Found::File);
     target = at("folder", source);
-    CHECK(probe(target) == Found::Directory);
+    CHECK(probe(target, source) == Found::Directory);
     target = at("missing.md", source);
-    CHECK(probe(target) == Found::Missing);
+    CHECK(probe(target, source) == Found::Missing);
     CHECK(target.path.endsWith(QStringLiteral("/missing.md")));
     target = at("C#notes.md", source);
-    CHECK(probe(target) == Found::File);
+    CHECK(probe(target, source) == Found::File);
     CHECK(target.path.endsWith(QStringLiteral("/C#notes.md")) && target.fragment.isEmpty());
     target = at("a.md#b", source);
-    CHECK(probe(target) == Found::File);
+    CHECK(probe(target, source) == Found::File);
     CHECK(target.path.endsWith(QStringLiteral("/a.md")) && target.fragment == QStringLiteral("b"));
+}
+
+bool symlink(const QString& link, const QString& target, DWORD flags = 0)
+{
+    return CreateSymbolicLinkW(reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(link).utf16()),
+                               reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(target).utf16()),
+                               flags | SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE);
+}
+
+// Every way to a foreign server stops before the server is contacted. The host
+// cannot resolve, so a probe that did reach out would say Missing instead.
+void testNetworkConfirmation()
+{
+    const auto asks = [](Target target, const QString& source) {
+        return target.kind == Kind::Local && probe(target, source) == Found::NeedsConfirmation
+            && target.foreignServer == QStringLiteral("fastmd-test.invalid");
+    };
+    CHECK(asks(at("\\\\fastmd-test.invalid\\share\\a.md"), kSource));
+    CHECK(asks(at("file://fastmd-test.invalid/share/a.md"), kSource));
+    CHECK(asks(at("%2F%2Ffastmd-test.invalid/share/a.md"), kSource));
+    CHECK(asks(at("\\\\fastmd-test.invalid\\share\\a.md", QString()), QString()));
+
+    // The raw-'#' reading must stay on the server the user is asked about.
+    const QString shared = QStringLiteral("//server/share/dir/source.md");
+    for (const char* href : { "a#/../../../../evil/share/x.md", "a#/../../../../../evil/share/x.md",
+                              "\\\\server\\share\\a#\\..\\..\\..\\evil\\share\\x.md" }) {
+        const Target target = at(href, shared);
+        CHECK(target.foreignServer.isEmpty());
+        CHECK(target.literalPath.isEmpty()
+              || target.literalPath.startsWith(QLatin1String("//server/"), Qt::CaseInsensitive));
+    }
+
+    QTemporaryDir dir;
+    const QString source = dir.filePath(QStringLiteral("source.md"));
+    const QString remote = QStringLiteral("//fastmd-test.invalid/share");
+    QDir(dir.path()).mkdir(QStringLiteral("real"));
+    QFile file(dir.filePath(QStringLiteral("real/a.md")));
+    CHECK(file.open(QIODevice::WriteOnly));
+    file.close();
+    if (!symlink(dir.filePath(QStringLiteral("remote.md")), remote + QStringLiteral("/a.md"))) {
+        std::printf("SKIP symbolic links: creating them needs Developer Mode or elevation\n");
+        return;
+    }
+    CHECK(symlink(dir.filePath(QStringLiteral("remotedir")), remote, SYMBOLIC_LINK_FLAG_DIRECTORY));
+    CHECK(symlink(dir.filePath(QStringLiteral("chain.md")), QStringLiteral("remote.md")));
+    CHECK(symlink(dir.filePath(QStringLiteral("c#d.md")), remote + QStringLiteral("/a.md")));
+    CHECK(symlink(dir.filePath(QStringLiteral("local")), QStringLiteral("real"), SYMBOLIC_LINK_FLAG_DIRECTORY));
+    CHECK(symlink(dir.filePath(QStringLiteral("real/up.md")), QStringLiteral("../remotedir/a.md")));
+    CHECK(symlink(dir.filePath(QStringLiteral("loop")), QStringLiteral("loop"), SYMBOLIC_LINK_FLAG_DIRECTORY));
+    for (const char* href : { "remote.md", "remotedir/sub/a.md", "chain.md", "c#d.md", "local/up.md" })
+        CHECK(asks(at(href, source), source));
+    Target target = at("local/a.md", source);
+    CHECK(probe(target, source) == Found::File && target.foreignServer.isEmpty());
+    target = at("loop/a.md", source);
+    CHECK(probe(target, source) == Found::Missing);
+    // Agreeing to one server is not agreeing to another.
+    const QString other = QStringLiteral("other-test.invalid");
+    target = at("remote.md", source);
+    CHECK(probe(target, source, other) == Found::NeedsConfirmation);
+    CHECK(symlink(dir.filePath(QStringLiteral("a#b.md")), QStringLiteral("//other-test.invalid/share/a.md")));
+    target = at("a#b.md", source);
+    CHECK(probe(target, source) == Found::NeedsConfirmation && target.foreignServer == other);
+    target = at("a#b.md", source);
+    CHECK(probe(target, source, QStringLiteral("fastmd-test.invalid")) == Found::Missing);
+    // The network by its device name.
+    if (symlink(dir.filePath(QStringLiteral("device.md")),
+                QStringLiteral("//?/GLOBALROOT/Device/Mup/fastmd-test.invalid/share/a.md"))) {
+        target = at("device.md", source);
+        CHECK(probe(target, source) == Found::NeedsConfirmation);
+    }
+    // A document opened through the link is already on that server.
+    const QString within = dir.filePath(QStringLiteral("remotedir/source.md"));
+    target = at("real/a.md", source);
+    CHECK(probe(target, within) == Found::File);
+}
+
+void testPdfPages()
+{
+    CHECK(pdfPage(at("report.pdf#page=3").fragment) == 3);
+    CHECK(pdfPage(at("../documents/manual.pdf#page=15").fragment) == 15);
+    const Target url = at("file:///C:/Documents/report.pdf#page=5");
+    CHECK(url.path == QStringLiteral("C:/Documents/report.pdf") && pdfPage(url.fragment) == 5);
+    CHECK(pdfPage(QStringLiteral("zoom=50&Page=2")) == 2);
+    CHECK(pdfPage(QString()) == 0);
+    CHECK(pdfPage(QStringLiteral("section")) == 0);
+    for (const char* bad : { "page=", "page=0", "page=-1", "page=+1", "page=abc", "page=2x", "page=99999999999" })
+        CHECK(pdfPage(QString::fromLatin1(bad)) == -1);
 }
 
 void testFileActions()
@@ -196,7 +285,8 @@ void testFileActions()
     CHECK(action("a.md", true, true) == FileAction::OpenWithDefaultApplication);
     for (const char* name : { "a.docx", "a.xlsx", "a.pptx", "a.zip", "noextension" })
         CHECK(action(name, false) == FileAction::OpenWithDefaultApplication);
-    for (const char* name : { "a.exe", "A.EXE", "a.msi", "a.scr", "a.com", "a.jar", "a.reg", "a.hta" })
+    for (const char* name : { "a.exe", "A.EXE", "a.msi", "a.scr", "a.com", "a.jar", "a.reg", "a.hta",
+                              "a.diagcab", "a.rdp", "a.search-ms", "a.ahk", "a.xbap", "a.iso", "a.settingcontent-ms" })
         CHECK(action(name, false) == FileAction::RevealInExplorer);
     // Scripts are text: shown as source, but never handed to an interpreter.
     for (const char* name : { "a.bat", "a.cmd", "a.ps1", "a.vbs", "a.js", "a.py" }) {
@@ -242,6 +332,8 @@ int main()
     testAnchorsAndUnsaved();
     testDescribe();
     testProbe();
+    testNetworkConfirmation();
+    testPdfPages();
     testFileActions();
     testFragments();
     std::printf("LinkNavigationTest: %d checks, %d failures\n", checks, failures);

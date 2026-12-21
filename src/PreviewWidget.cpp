@@ -35,6 +35,7 @@
 #include <functional>
 #include <cmath>
 #include <cstdio>
+#include <string_view>
 #include <utility>
 
 #include <windows.h>
@@ -86,6 +87,18 @@ QString savePathWithSuffix(QString path, const QString& suffix)
 namespace {
 
 const wchar_t* kShellOrigin = L"https://fastmd.assets/";
+// Never loaded: preview.js asks for a window here to follow a link, with the
+// authored destination as the query (keep in sync with openLink() there).
+const wchar_t* kOpenLinkUrl = L"https://fastmd.assets/open-link?";
+
+// The browser's own record of a real click or key press, which a page's script
+// cannot forge, unlike a web message or an event's isTrusted.
+template <typename Args>
+bool isUserInitiated(Args* args)
+{
+    BOOL initiated = FALSE;
+    return SUCCEEDED(args->get_IsUserInitiated(&initiated)) && initiated;
+}
 
 using WebView2Environment::requestEnvironment;
 
@@ -267,7 +280,7 @@ public:
         installHandlers();
         resize();
         controller->put_IsVisible(TRUE);
-        navigateCurrentContent();
+        installWheelZoom();
 
         // The controller's environment/creation is fully async (COM
         // callbacks) and can take anywhere from tens of ms to well over a
@@ -379,19 +392,72 @@ public:
         }
     }
 
+    // WebView2 owns mouse-wheel input in its native child HWND, so Qt's
+    // wheelEvent cannot tune Ctrl+wheel for HTML/SVG viewer tabs. A listener in
+    // the page routes the delta back to the controller's ZoomFactor instead.
+    // Registered, never run with ExecuteScript(): that gives the document the
+    // standing of a user's click, and its own script could then open links.
+    // Navigates to the content once it is in place.
+    void installWheelZoom()
+    {
+        static const wchar_t kSmoothHtmlWheelZoom[] = LR"JS(
+            if (location.protocol === 'file:' && window === window.top
+                && document.contentType !== 'application/pdf') {
+              window.addEventListener('load', function () {
+                window.addEventListener('wheel', function (event) {
+                  // Interactive HTML can declare ownership so its
+                  // canvas receives Ctrl+wheel instead of the
+                  // viewer-level document zoom.
+                  if (!event.ctrlKey || window.__fastmdOwnWheelZoom) return;
+                  event.preventDefault();
+                  event.stopImmediatePropagation();
+                  if (window.chrome && window.chrome.webview)
+                    window.chrome.webview.postMessage({ type: 'htmlViewerZoom', deltaY: event.deltaY });
+                }, { capture: true, passive: false });
+              });
+            }
+        )JS";
+        QPointer<PreviewWidget> guard(q);
+        const quint64 generation = hostGeneration;
+        const bool wait = q->isReadOnlyDocumentViewer();
+        const HRESULT hr = webview->AddScriptToExecuteOnDocumentCreated(kSmoothHtmlWheelZoom,
+            Callback<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler>(
+                [this, guard, generation, wait](HRESULT, LPCWSTR) -> HRESULT {
+                    if (wait && guard && generation == hostGeneration && webview)
+                        navigateCurrentContent();
+                    return S_OK;
+                }).Get());
+        if (!wait || FAILED(hr))
+            navigateCurrentContent();
+    }
+
+    // Whether the user asked for this navigation. The PDF viewer reports a real
+    // click as a script's, but runs no action of the document's own accord.
+    template <typename Args>
+    bool isFollowedByUser(Args* args) const
+    {
+        return q->m_readOnlyKind == ReadOnlyKind::Pdf || isUserInitiated(args);
+    }
+
     void installHandlers()
     {
         QPointer<PreviewWidget> guard(q);
 
-        // Web messages from the page (rendered / scroll / openLink / ready).
+        // Web messages from the page (rendered / scroll / ready). A document in
+        // an HTML or SVG tab can post whatever it likes, so only FastMD's own
+        // page is trusted with more than the viewer's zoom.
         EventRegistrationToken t{};
         webview->add_WebMessageReceived(
             Callback<ICoreWebView2WebMessageReceivedEventHandler>(
                 [this, guard](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
                     if (!guard) return S_OK;
+                    LPWSTR source = nullptr;
+                    const bool fromShell = SUCCEEDED(args->get_Source(&source)) && source
+                        && std::wstring_view(source).starts_with(kShellOrigin);
+                    CoTaskMemFree(source);
                     LPWSTR raw = nullptr;
                     if (SUCCEEDED(args->get_WebMessageAsJson(&raw)) && raw) {
-                        q->handleWebMessage(QString::fromWCharArray(raw));
+                        q->handleWebMessage(QString::fromWCharArray(raw), fromShell);
                         CoTaskMemFree(raw);
                     }
                     return S_OK;
@@ -438,25 +504,27 @@ public:
                         CoTaskMemFree(uri);
                         const QString uri = QString::fromStdWString(u);
                         const QUrl target(uri);
-                        if (q->isReadOnlyDocumentViewer()) {
-                            const QUrl openedFile = QUrl::fromLocalFile(q->m_readOnlyFilePath);
-                            if (target.adjusted(QUrl::RemoveFragment) == openedFile)
-                                return S_OK;
-                            args->put_Cancel(TRUE);
+                        // The opened file, at any anchor or PDF page, stays
+                        // here. Routing it as a link would open it here again,
+                        // forever.
+                        const bool viewer = q->isReadOnlyDocumentViewer();
+                        const QUrl document = target.adjusted(viewer
+                            ? QUrl::RemoveFragment : QUrl::RemoveFragment | QUrl::RemoveQuery);
+                        if (!q->m_readOnlyFilePath.isEmpty()
+                            && document == QUrl::fromLocalFile(q->m_readOnlyFilePath))
+                            return S_OK;
+                        const bool shell = u.rfind(kShellOrigin, 0) == 0;
+                        if (!viewer && (u.rfind(L"about:", 0) == 0
+                                        || (shell && (target.path() == QLatin1String("/preview/preview.html")
+                                                      || target.path() == QLatin1String("/preview/mindmap.html")))))
+                            return S_OK;
+                        args->put_Cancel(TRUE);
+                        if (!shell && isFollowedByUser(args))
                             requestLink(uri);
-                        } else if (!q->isReadOnlyDocumentViewer() && u.rfind(kShellOrigin, 0) != 0 && u.rfind(L"about:", 0) != 0
-                                   && target != QUrl::fromLocalFile(q->m_readOnlyFilePath)) {
-                            args->put_Cancel(TRUE);
-                            requestLink(uri);
-                        }
                     }
                     return S_OK;
                 }).Get(), &t);
 
-        // WebView2 owns mouse-wheel input in its native child HWND, so Qt's
-        // wheelEvent cannot tune Ctrl+wheel for HTML/SVG viewer tabs. Install a
-        // page listener after every navigation and route the delta back to
-        // the controller's ZoomFactor instead.
         webview->add_NavigationCompleted(
             Callback<ICoreWebView2NavigationCompletedEventHandler>(
                 [this, guard](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs*) -> HRESULT {
@@ -466,30 +534,12 @@ public:
                         documentLoadElapsed.start();
                     if (guard && guard->m_documentFindActive)
                         guard->startDocumentFind(guard->m_documentFindTerm);
-                    if (!guard || !guard->isReadOnlyDocumentViewer() || !webview)
-                        return S_OK;
-                    static const wchar_t kSmoothHtmlWheelZoom[] = LR"JS(
-                        (function () {
-                          if (window.__fastmdSmoothWheelZoom) return;
-                          window.__fastmdSmoothWheelZoom = true;
-                          window.addEventListener('wheel', function (event) {
-                            // Interactive HTML can declare ownership so its
-                            // canvas receives Ctrl+wheel instead of the
-                            // viewer-level document zoom.
-                            if (!event.ctrlKey || window.__fastmdOwnWheelZoom) return;
-                            event.preventDefault();
-                            event.stopImmediatePropagation();
-                            if (window.chrome && window.chrome.webview)
-                              window.chrome.webview.postMessage({ type: 'htmlViewerZoom', deltaY: event.deltaY });
-                          }, { capture: true, passive: false });
-                        }());
-                    )JS";
-                    webview->ExecuteScript(kSmoothHtmlWheelZoom, nullptr);
                     return S_OK;
                 }).Get(), &t);
 
-        // target=_blank / window.open -> followed as a link, never a popup. A shell
-        // URL here is a relative link the browser already resolved wrongly.
+        // target=_blank / window.open -> followed as a link, never a popup. Any
+        // other shell URL here is a relative link the browser already resolved
+        // wrongly.
         webview->add_NewWindowRequested(
             Callback<ICoreWebView2NewWindowRequestedEventHandler>(
                 [this, guard](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT {
@@ -497,12 +547,33 @@ public:
                     LPWSTR uri = nullptr;
                     if (SUCCEEDED(args->get_Uri(&uri)) && uri) {
                         const QString target = QString::fromWCharArray(uri);
-                        if (guard && !target.startsWith(QString::fromWCharArray(kShellOrigin)))
-                            requestLink(target);
                         CoTaskMemFree(uri);
+                        if (!guard || !isFollowedByUser(args))
+                            return S_OK;
+                        const QString openLink = QString::fromWCharArray(kOpenLinkUrl);
+                        if (!target.startsWith(QString::fromWCharArray(kShellOrigin)))
+                            requestLink(target);
+                        else if (q->m_readOnlyFilePath.isEmpty() && target.startsWith(openLink))
+                            requestLink(QUrl::fromPercentEncoding(target.mid(openLink.size()).toUtf8()));
                     }
                     return S_OK;
                 }).Get(), &t);
+
+        // A frame inside an HTML document reaches other applications without
+        // the top-level navigation above.
+        if (ComPtr<ICoreWebView2_18> wv18; SUCCEEDED(webview.As(&wv18)) && wv18) {
+            wv18->add_LaunchingExternalUriScheme(
+                Callback<ICoreWebView2LaunchingExternalUriSchemeEventHandler>(
+                    [this, guard](ICoreWebView2*,
+                                  ICoreWebView2LaunchingExternalUriSchemeEventArgs* args) -> HRESULT {
+                        args->put_Cancel(TRUE);
+                        LPWSTR uri = nullptr;
+                        if (guard && isFollowedByUser(args) && SUCCEEDED(args->get_Uri(&uri)) && uri)
+                            requestLink(QString::fromWCharArray(uri));
+                        CoTaskMemFree(uri);
+                        return S_OK;
+                    }).Get(), &t);
+        }
 
         if (ComPtr<ICoreWebView2_11> wv11; SUCCEEDED(webview.As(&wv11)) && wv11) {
             wv11->add_ContextMenuRequested(
@@ -657,7 +728,15 @@ public:
     {
         if (!webview || q->m_readOnlyFilePath.isEmpty())
             return;
-        const std::wstring url = QUrl::fromLocalFile(q->m_readOnlyFilePath).toString(QUrl::FullyEncoded).toStdWString();
+        QUrl target = QUrl::fromLocalFile(q->m_readOnlyFilePath);
+        if (const int page = std::exchange(q->m_pendingPdfPage, 0); page > 0) {
+            // The PDF viewer reads the fragment only on a full load, and in an
+            // open tab a new fragment alone is not one. A fresh query is.
+            static int serial = 0;
+            target.setQuery(QStringLiteral("fastmd=%1").arg(++serial));
+            target.setFragment(QStringLiteral("page=%1").arg(page));
+        }
+        const std::wstring url = target.toString(QUrl::FullyEncoded).toStdWString();
         webview->Navigate(url.c_str());
     }
 
@@ -1077,9 +1156,10 @@ void PreviewWidget::setBasePath(const QString& path)
     }
 }
 
-void PreviewWidget::showReadOnlyFile(const QString& path)
+void PreviewWidget::showReadOnlyFile(const QString& path, int pdfPage)
 {
     setReadOnlyFilePath(path);
+    m_pendingPdfPage = pdfPage;
     m_initializationRequested = !path.isEmpty();
     updateBrowserAccelerators();
     if (d && d->webview)
@@ -1107,7 +1187,9 @@ void PreviewWidget::setReadOnlyFilePath(const QString& path)
         ? ReadOnlyKind::Html
         : suffix.compare(QStringLiteral("svg"), Qt::CaseInsensitive) == 0
             ? ReadOnlyKind::Svg
-            : ReadOnlyKind::Other;
+            : suffix.compare(QStringLiteral("pdf"), Qt::CaseInsensitive) == 0
+                ? ReadOnlyKind::Pdf
+                : ReadOnlyKind::Other;
 }
 
 namespace {
@@ -1429,10 +1511,19 @@ void PreviewWidget::scrollToSourceLine(int line, bool flash)
     d->postJson(msg);
 }
 
-void PreviewWidget::handleWebMessage(const QString& json)
+#ifdef FASTMD_PREVIEW_TEST_HOOKS
+void* PreviewWidget::webViewForTest() const
+{
+    return d ? d->webview.Get() : nullptr;
+}
+#endif
+
+void PreviewWidget::handleWebMessage(const QString& json, bool fromShell)
 {
     const QJsonObject o = QJsonDocument::fromJson(json.toUtf8()).object();
     const QString type = o.value("type").toString();
+    if (!fromShell && type != "htmlViewerZoom")
+        return;
     if (type == "ready") {
         static bool s_readyMarked = false;
         if (!s_readyMarked) {
@@ -1476,10 +1567,6 @@ void PreviewWidget::handleWebMessage(const QString& json)
         m_scrollFractionPosted = false;
         if (!m_refreshing)
             emit scrolled(m_lastScrollFraction);
-    } else if (type == "openLink") {
-        const QString href = o.value("href").toString();
-        if (!href.isEmpty())
-            emit linkRequested(href);
     } else if (type == "linkHover") {
         const QString href = o.value("href").toString();
         const QString destination =

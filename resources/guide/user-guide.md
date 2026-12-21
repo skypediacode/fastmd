@@ -317,12 +317,16 @@ These become the HTML `<title>`/`<meta>` tags and the PDF document properties.
   pointer is underlined and its destination shown — and click.
   - Files FastMD can show (Markdown, text and code, PDF, HTML, SVG, images) open
     in FastMD, or their tab is activated if they are already open. A link such
-    as `notes.md#results` goes on to that heading.
+    as `notes.md#results` goes on to that heading, and `report.pdf#page=3` to
+    that page.
   - Other files, such as DOCX or XLSX, open in their default Windows
     application, folders in File Explorer, and web and mail addresses in your
     browser or mail application.
   - Programs and shortcuts are never run from a link; File Explorer shows them
-    instead. FastMD asks before following a link to another network server.
+    instead. FastMD asks before following a link to another network server, also
+    when a symbolic link on your disk leads there.
+  - Only your own click or key press follows a link. A script inside an HTML
+    page or document cannot open one by itself.
   - Relative links need a saved document, because they start from its folder.
 - **Right-click a link**, in either pane, to open it, open it with the default
   application, copy its address or show the file in File Explorer.

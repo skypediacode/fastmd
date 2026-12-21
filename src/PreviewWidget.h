@@ -56,8 +56,13 @@ public:
     // a worker thread — see MainWindow::updateCurrentHtmlAsync().
     static QString prepareBodyForBrowser(QString body);
     void setBasePath(const QString& path);
-    void showReadOnlyFile(const QString& path);
+    // pdfPage: the 1-based page a PDF opens at; 0 leaves that to the viewer.
+    void showReadOnlyFile(const QString& path, int pdfPage = 0);
     void printReadOnlyFile();
+#ifdef FASTMD_PREVIEW_TEST_HOOKS
+    // ICoreWebView2*, null until created; lets a test send real browser input.
+    void* webViewForTest() const;
+#endif
     bool isHtmlViewer() const { return m_readOnlyKind == ReadOnlyKind::Html; }
     bool isSvgViewer() const { return m_readOnlyKind == ReadOnlyKind::Svg; }
     void htmlZoomIn();
@@ -245,8 +250,10 @@ private:
     long long m_lastFullSeq = 0;
     QString m_basePath;
     QString m_readOnlyFilePath;
+    // Consumed by the next navigation, so a later reload does not jump back.
+    int m_pendingPdfPage = 0;
     // Cached classification of m_readOnlyFilePath; see setReadOnlyFilePath().
-    enum class ReadOnlyKind { Other, Html, Svg };
+    enum class ReadOnlyKind { Other, Html, Svg, Pdf };
     ReadOnlyKind m_readOnlyKind = ReadOnlyKind::Other;
     bool    m_bodyNeedsRefresh = true;
     Presentation m_presentation = Presentation::Preview;
@@ -283,7 +290,7 @@ private:
     // behave identically for context menus, accelerator keys, and zoom.
     bool isReadOnlyDocumentViewer() const { return isHtmlViewer() || isSvgViewer(); }
     void showFallback(const QString& message);
-    void handleWebMessage(const QString& json);
+    void handleWebMessage(const QString& json, bool fromShell);
 
     friend class Impl;
 };

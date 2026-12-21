@@ -1052,6 +1052,22 @@ if(FASTMD_BUILD_TESTS)
     target_link_libraries(MarkdownEditorLinkTest PRIVATE
         $<TARGET_PROPERTY:FastMD,LINK_LIBRARIES> Qt6::Test)
 
+    # Links and PDF pages in a real WebView2, driven with browser-level input.
+    # Runs from the build directory for the preview/ assets.
+    qt_add_executable(PreviewLinkActivationTest
+        tests/PreviewLinkActivationTest.cpp
+        ${_workspace_test_sources})
+    target_include_directories(PreviewLinkActivationTest PRIVATE
+        $<TARGET_PROPERTY:FastMD,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(PreviewLinkActivationTest PRIVATE
+        $<TARGET_PROPERTY:FastMD,COMPILE_DEFINITIONS>
+        FASTMD_PREVIEW_TEST_HOOKS)
+    target_compile_options(PreviewLinkActivationTest PRIVATE
+        $<TARGET_PROPERTY:FastMD,COMPILE_OPTIONS>)
+    target_link_libraries(PreviewLinkActivationTest PRIVATE
+        $<TARGET_PROPERTY:FastMD,LINK_LIBRARIES> Qt6::Test)
+    add_dependencies(PreviewLinkActivationTest FastMD)
+
     qt_add_executable(MarkdownEditorPageBreakTest
         tests/MarkdownEditorPageBreakTest.cpp
         ${_workspace_test_sources})

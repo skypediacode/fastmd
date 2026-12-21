@@ -165,7 +165,8 @@ private slots:
     // Insert > Content from File: text files go in verbatim, converter formats
     // through the same AnyDoc pipeline as Import, but into the caret.
     void insertContentFromFile();
-    bool openFilePath(const QString& path, bool openUnsupportedAsSource = false);
+    // pdfPage: the 1-based page a PDF opens at; 0 for none.
+    bool openFilePath(const QString& path, bool openUnsupportedAsSource = false, int pdfPage = 0);
     bool openFileAsText(const QString& path);
     // Help > User Guide: opens the bundled guide as an ordinary Markdown tab.
     void openUserGuide();
@@ -529,6 +530,8 @@ private:
     // whichever of Editor, Preview or viewer it came from.
     void followLink(const QString& href, const QString& sourcePath,
                     bool preferDefaultApplication = false);
+    void probeLink(const LinkNavigation::Target& target, const QString& sourcePath,
+                   bool preferDefaultApplication, const QString& confirmedServer = {});
     void openLinkTarget(const LinkNavigation::Target& target, LinkNavigation::Found found,
                         bool preferDefaultApplication);
     void goToFragment(TabPage* page, const QString& fragment, bool justOpened);

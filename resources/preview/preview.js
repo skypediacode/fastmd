@@ -17,7 +17,6 @@
  *     { type: 'resync', seq }                   patch refused: send the whole body
  *     { type: 'blocksMismatch', seq }           host's block split != this DOM
  *     { type: 'scroll', fraction }              user scrolled
- *     { type: 'openLink', href }                link click, destination as authored
  *     { type: 'linkHover', href }               link destination entered/left
  *     { type: 'zoom', delta }                   Ctrl+wheel over the preview
  *     { type: 'outlineClicked' }                Outline button clicked
@@ -1059,6 +1058,14 @@
     return a ? a.getAttribute('href') || a.getAttribute('xlink:href') || '' : '';
   }
 
+  // Hands a link to the host. Not a message: raw HTML in the document can run
+  // script here and post one. The host takes the destination from this window
+  // request, which the browser marks as coming from a real click or key press,
+  // and never opens the window (kOpenLinkUrl in PreviewWidget.cpp).
+  function openLink(href) {
+    window.open('https://fastmd.assets/open-link?' + encodeURIComponent(href), '_blank');
+  }
+
   function linkAt(node) {
     return node && node.closest ? node.closest('a') : null;
   }
@@ -1088,7 +1095,7 @@
     if (href.charAt(0) === '#') {
       var el = findAnchor(href.slice(1));
       if (!el && href.length > 1) {
-        post({ type: 'openLink', href: href });
+        openLink(href);
         return;
       }
       var isFootnoteTarget = el && el.id && el.id.indexOf('fn-') === 0;
@@ -1106,7 +1113,7 @@
       post({ type: 'focusEditor' });
       return;
     }
-    post({ type: 'openLink', href: href });
+    openLink(href);
   }, true);
 
   // A middle click would otherwise ask for a new window.

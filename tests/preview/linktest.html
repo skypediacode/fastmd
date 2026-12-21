@@ -18,6 +18,14 @@
         postMessage: function (o) { window.__posted.push(o); }
       }
     };
+    // Links reach the host as a window request, never as a message.
+    window.open = function (url) {
+      var prefix = 'https://fastmd.assets/open-link?';
+      window.__posted.push(url.indexOf(prefix) === 0
+        ? { type: 'openLink', href: decodeURIComponent(url.slice(prefix.length)) }
+        : { type: 'window', url: url });
+      return null;
+    };
     window.__send = function (msg) {
       listeners.forEach(function (fn) { fn({ data: msg }); });
     };

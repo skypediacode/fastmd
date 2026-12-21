@@ -24,8 +24,8 @@ struct Target {
     QString fragment;  // decoded, without '#'
     // The path read with its raw '#' as part of the name; empty without one.
     QString literalPath;
-    // Set for a UNC path on a server other than the source document's. Probing
-    // it sends the user's credentials there, so ask first.
+    // Set when the path leads to a server other than the source document's:
+    // by classify() for a UNC path, by probe() for a local link to one.
     QString foreignServer;
 };
 
@@ -36,12 +36,18 @@ Target classify(const QString& href, const QString& sourcePath);
 // What to show for a target: a native path, a URL or "#anchor".
 QString describe(const Target& target);
 
-enum class Found { Missing, File, Directory };
+enum class Found { Missing, File, Directory, NeedsConfirmation };
 
 // Looks a Local target up on disk, settling path/literalPath. Can stall on a
 // disconnected drive: call it off the UI thread unless isRemote() is false.
-Found probe(Target& target);
+// Touching a foreign server sends the user's credentials there, so for any but
+// `confirmedServer` it returns NeedsConfirmation, with foreignServer set, instead.
+Found probe(Target& target, const QString& sourcePath, const QString& confirmedServer = {});
 bool isRemote(const QString& path);
+
+// The 1-based page a "page=N" PDF fragment asks for: 0 when it names none, -1
+// when the value is not a page number.
+int pdfPage(const QString& fragment);
 
 // Opening one of these runs code: executables, scripts, installers, shortcuts.
 bool isProgram(const QString& path);
