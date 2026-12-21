@@ -44,6 +44,7 @@
   border: rgb("#d0d7de"),     // code blocks, keys
   head-fill: rgb("#f0f2f4"),  // table header row
   mark: rgb("#fff3b8"),       // ==highlighted text==
+  code-label: rgb("#6e7681").transparentize(30%), // code block language
 )
 
 // Alerts (> [!NOTE] and the like): rule, title and background colors. FastMD
@@ -268,8 +269,10 @@
       radius: 2pt,
       {
         if it.lang != none and it.lang != "" {
-          block(sticky: true, below: 4pt, text(font: heading-font, size: 8pt, weight: "semibold",
-            fill: fastmd-colors.muted, upper(it.lang)))
+          // Its own row, so it never covers code or narrows the code lines.
+          block(sticky: true, width: 100%, below: 4pt, align(right, text(font: fonts.sans,
+            size: 8pt, weight: "regular", tracking: 0.04em, fill: fastmd-colors.code-label,
+            upper(it.lang))))
         }
         it
       },

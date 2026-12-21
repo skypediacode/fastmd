@@ -733,6 +733,12 @@ void templates(const QTemporaryDir& scratch)
     CHECK(!TypstExport::isCustomTemplate(status, builtIn));
     CHECK(TypstExport::ensureUserTemplate(status, builtIn, &error));
     CHECK(readText(status) == text);
+    const QString semiboldLabel = readText(QStringLiteral(FASTMD_FIXTURES_DIR "/typst/fastmd-template-3.10.0-label.typ"));
+    CHECK(!semiboldLabel.isEmpty() && semiboldLabel != text);
+    CHECK(writeText(status, semiboldLabel));
+    CHECK(!TypstExport::isCustomTemplate(status, builtIn));
+    CHECK(TypstExport::ensureUserTemplate(status, builtIn, &error));
+    CHECK(readText(status) == text);
     // An edited earlier template is the user's and stays untouched.
     const QString editedPrevious = previous + QStringLiteral("// mine\n");
     CHECK(writeText(status, editedPrevious));
@@ -957,6 +963,24 @@ void elementRendering(const QString& dir)
                        "  assert(measure(long, width: 350pt).height > measure(short, width: 350pt).height)\n"
                        "}\n"));
     CHECK(compileTyp(longCode).exitCode == 0);
+
+    // The language label: regular sans, subtle gray, top right on its own row.
+    CHECK(builtInTemplate().contains(QStringLiteral("align(right, text(font: fonts.sans,")));
+    CHECK(builtInTemplate().contains(
+        QStringLiteral("size: 8pt, weight: \"regular\", tracking: 0.04em, fill: fastmd-colors.code-label,")));
+    // A long name wraps inside the block and pushes the code down; unlabeled
+    // blocks get no row.
+    const QString labels = buildTyp(dir, QStringLiteral("code-labels"),
+        QStringLiteral("#context {\n"
+                       "  let h(..a) = measure(raw(\"x\", block: true, ..a), width: 200pt).height\n"
+                       "  assert(h(lang: \"cpp\") > h())\n"
+                       "  assert(h(lang: \"very-long-language-name-\" * 4) > h(lang: \"cpp\"))\n"
+                       "}\n"
+                       "```javascript\nconst a = \"a long first line that reaches the right edge of the block and wraps onto the next\";\n```\n"));
+    const RunResult labelRun = compileTyp(labels);
+    CHECK(labelRun.exitCode == 0);
+    if (labelRun.exitCode != 0)
+        std::printf("  code labels: %s\n", qPrintable(labelRun.err));
 }
 
 QString sampleMarkdown(bool images = true)
