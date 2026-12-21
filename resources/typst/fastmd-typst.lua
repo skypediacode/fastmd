@@ -1,6 +1,7 @@
 -- fastmd-typst.lua
 -- Weavon (Pandoc-compatible) Lua filter for FastMD's Professional PDF export.
--- Ported from the md2pdf filter by the FastMD author; the logic is unchanged.
+-- Ported from the md2pdf filter by the FastMD author, then extended with
+-- alerts, inline HTML, HTML anchors, task marks and repeated footnotes.
 -- It fixes the parts of a Markdown document that the Typst writer drops or
 -- renders badly:
 --   <div style="break-after: page;"></div>   -> page break (#pagebreak)
@@ -14,7 +15,17 @@
 --       and drops matrix delimiters.
 --   Tables: fixed column ratios are removed so Typst sizes columns by
 --       content (`auto` columns).
+--   > [!NOTE] ...                             -> quote with a bold title and
+--       the label <fastmd-callout-note>
+--   <kbd>, <u>, <sub>, <sup>, <b>, <a>...     -> the matching Typst markup
+--   - [x] task                                -> "☑" as in the preview
+--   A footnote cited again                    -> #footnote(<label>)
 -- Other HTML (<p>, <style>, plain <div>...) keeps the default behavior.
+--
+-- The output must compile with any template, including customized copies of
+-- older ones: write only native Typst, and pass extra meaning as labels the
+-- template may style (<fastmd-callout-*>, <fastmd-kbd>), never as calls to
+-- functions the template would have to define.
 
 -- Top-down traversal: Para/Plain are handled before their RawInline children
 -- change, so a paragraph holding only an image is recognized.
@@ -93,6 +104,19 @@ end
 -- brackets...) so the link reaches the right Typst label.
 local heading_ids = {}
 local heading_by_key = {}
+-- <a id="..."> / <a name="...">: name -> false until its label is written.
+local anchors = {}
+
+local function anchor_of(text)
+  if not text:match("^<[Aa]%s") then
+    return nil
+  end
+  local id = attr_of(text, "id") or attr_of(text, "name")
+  if id and id ~= "" then
+    return id
+  end
+  return nil
+end
 
 -- Keep only a-z and 0-9 (not %w, which depends on the Windows code page).
 local function key_of(s)
@@ -108,6 +132,12 @@ function Pandoc(doc)
         heading_by_key[key] = h.identifier
       end
     end,
+    RawInline = function(el)
+      local id = el.format == "html" and anchor_of(trim(el.text))
+      if id then
+        anchors[id] = false
+      end
+    end,
   })
   return nil
 end
@@ -119,6 +149,13 @@ function Link(el)
   local id = el.target:sub(2)
   if heading_ids[id] then
     return nil
+  end
+  if anchors[id] ~= nil then
+    return pandoc.Inlines({
+      pandoc.RawInline("typst", "#link(label(" .. typst_str(id) .. "))["),
+      pandoc.Span(el.content),
+      pandoc.RawInline("typst", "]"),
+    })
   end
   local match = heading_by_key[key_of(id)]
   if match then
@@ -189,6 +226,167 @@ function Plain(el)
   return single_image_block(el)
 end
 
+-- Inline HTML arrives as separate opening and closing tags; pair them and use
+-- the native element. Tags without a partner are left alone (and dropped).
+local INLINE_TAGS = {
+  u = pandoc.Underline, ins = pandoc.Underline,
+  sub = pandoc.Subscript, sup = pandoc.Superscript,
+  s = pandoc.Strikeout, del = pandoc.Strikeout, strike = pandoc.Strikeout,
+  b = pandoc.Strong, strong = pandoc.Strong,
+  i = pandoc.Emph, em = pandoc.Emph,
+}
+
+local function html_element(name, tag, content)
+  if INLINE_TAGS[name] then
+    return INLINE_TAGS[name](content)
+  elseif name == "code" then
+    return pandoc.Code(pandoc.utils.stringify(content))
+  elseif name == "kbd" then
+    local key = pandoc.utils.stringify(content)
+    return pandoc.RawInline("typst", "#raw(" .. typst_str(key) .. ")<fastmd-kbd>")
+  elseif name == "a" then
+    local href = attr_of(tag, "href")
+    if href and href ~= "" then
+      return pandoc.Link(content, href)
+    end
+  end
+  return nil
+end
+
+local function open_tag(inl)
+  if inl.t ~= "RawInline" or inl.format ~= "html" or inl.text:match("/>%s*$") then
+    return nil
+  end
+  local name = inl.text:match("^<(%a+)[%s>]")
+  return name and name:lower()
+end
+
+local function closes(inl, name)
+  return inl.t == "RawInline" and inl.format == "html"
+    and (inl.text:match("^</(%a+)%s*>") or ""):lower() == name
+end
+
+local function pair_tags(list)
+  local out, changed, i = pandoc.Inlines({}), false, 1
+  while i <= #list do
+    local inl, last, element = list[i], nil, nil
+    local name = open_tag(inl)
+    if name and (INLINE_TAGS[name] or name == "code" or name == "kbd" or name == "a") then
+      local depth = 1
+      for j = i + 1, #list do
+        if open_tag(list[j]) == name then
+          depth = depth + 1
+        elseif closes(list[j], name) then
+          depth = depth - 1
+          if depth == 0 then
+            last = j
+            break
+          end
+        end
+      end
+    end
+    if last then
+      local inner = pandoc.Inlines({})
+      for j = i + 1, last - 1 do
+        inner:insert(list[j])
+      end
+      inner = pair_tags(inner) or inner
+      local id = name == "a" and anchor_of(trim(inl.text))
+      if id and anchors[id] == false and not heading_ids[id] then
+        anchors[id] = true
+        out:insert(pandoc.RawInline("typst", "#metadata(none)#label(" .. typst_str(id) .. ")"))
+        changed = true
+      end
+      element = #inner > 0 and html_element(name, inl.text, inner)
+      if element then
+        out:insert(element)
+      else
+        out:extend(inner)
+      end
+      changed = true
+      i = last + 1
+    else
+      out:insert(inl)
+      i = i + 1
+    end
+  end
+  return changed and out or nil
+end
+
+function Inlines(list)
+  return pair_tags(list)
+end
+
+-- Alerts: "> [!NOTE]" opens a quote. The label carries the type; a template
+-- that does not know it still shows a quote with a bold title.
+local CALLOUTS = { NOTE = true, TIP = true, IMPORTANT = true, WARNING = true, CAUTION = true }
+
+function BlockQuote(el)
+  local first = el.content[1]
+  if not first or (first.t ~= "Para" and first.t ~= "Plain") or first.content[1].t ~= "Str" then
+    return nil
+  end
+  local kind = first.content[1].text:match("^%[!(%a+)%]$")
+  kind = kind and kind:upper()
+  if not CALLOUTS[kind] then
+    return nil
+  end
+  local rest = pandoc.Inlines({})
+  for i = 2, #first.content do
+    local t = first.content[i].t
+    if #rest > 0 or (t ~= "SoftBreak" and t ~= "LineBreak" and t ~= "Space") then
+      rest:insert(first.content[i])
+    end
+  end
+  local blocks = pandoc.Blocks({
+    pandoc.RawBlock("typst", "#quote(block: true)["),
+    pandoc.RawBlock("typst", "#strong[" .. kind .. "] <fastmd-callout-title>#parbreak()"),
+  })
+  if #rest > 0 then
+    blocks:insert(pandoc.Para(rest))
+  end
+  for i = 2, #el.content do
+    blocks:insert(el.content[i])
+  end
+  blocks:insert(pandoc.RawBlock("typst", "] <fastmd-callout-" .. kind:lower() .. ">"))
+  return blocks
+end
+
+-- The reader marks a finished task "☒"; the preview and Standard PDF show "☑".
+local function check_marks(el)
+  for _, item in ipairs(el.content) do
+    local block = item[1]
+    local first = block and (block.t == "Plain" or block.t == "Para") and block.content[1]
+    if first and first.t == "Str" and first.text == "\xE2\x98\x92" then
+      block.content[1] = pandoc.Str("\xE2\x98\x91")
+    end
+  end
+  return el
+end
+
+BulletList = check_marks
+OrderedList = check_marks
+
+-- FastMD tags footnote definitions with `n`{=fastmd-note}. The writer repeats
+-- the whole note at every citation; later ones refer to the first instead.
+local seen_notes = {}
+
+function Note(el)
+  local first = el.content[1]
+  local tag = first and (first.t == "Para" or first.t == "Plain") and first.content[1]
+  if not tag or tag.t ~= "RawInline" or tag.format ~= "fastmd-note" then
+    return nil
+  end
+  local label = "<fastmd-note-" .. tag.text .. ">"
+  if seen_notes[tag.text] then
+    return pandoc.RawInline("typst", "#footnote(" .. label .. ")")
+  end
+  seen_notes[tag.text] = true
+  first.content:remove(1)
+  el.content[1] = first
+  return pandoc.Inlines({ el, pandoc.RawInline("typst", label) })
+end
+
 function RawInline(el)
   if el.format ~= "html" then
     return nil
@@ -228,11 +426,14 @@ end
 -- Tables: the reader sizes columns from the length of the |---| rule in the
 -- Markdown, so a column holding only a number can still be wide. Make every
 -- column `auto` so Typst measures the content: short columns fit tightly and
--- long ones take the rest and wrap.
+-- long ones take the rest and wrap. A column without `:` is left-aligned, as
+-- in the preview; the writer's `auto` would inherit the figure's centering.
 -- ---------------------------------------------------------------------------
 function Table(tbl)
   for i, spec in ipairs(tbl.colspecs) do
-    tbl.colspecs[i] = { spec[1] }
+    local align = spec[1]
+    if align == "AlignDefault" then align = "AlignLeft" end
+    tbl.colspecs[i] = { align }
   end
   return tbl
 end

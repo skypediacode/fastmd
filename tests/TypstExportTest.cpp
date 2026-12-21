@@ -682,6 +682,9 @@ void templates(const QTemporaryDir& scratch)
     CHECK(!TypstExport::isCustomTemplate(status, builtIn));
     CHECK(TypstExport::ensureUserTemplate(status, builtIn, &error));
     CHECK(readText(status) == text);
+    const QString outgoing = readText(QStringLiteral(FASTMD_FIXTURES_DIR "/typst/fastmd-template-3.9.1.typ"));
+    CHECK(!outgoing.isEmpty() && outgoing != text);
+    CHECK(TypstExport::isBuiltInTemplateText(outgoing.toUtf8(), text.toUtf8()));
     // An edited earlier template is the user's and stays untouched.
     const QString editedPrevious = previous + QStringLiteral("// mine\n");
     CHECK(writeText(status, editedPrevious));
@@ -836,6 +839,67 @@ void md2pdfRegressionCases(const QString& dir)
     writeText(wrongTyp, text);
     r = compileTyp(wrongTyp);
     CHECK(r.exitCode != 0 && r.err.contains(QStringLiteral("template interface 1")));
+}
+
+// Elements Standard PDF tells apart: links, code, alerts, tasks, inline HTML,
+// repeated footnotes, and blocks that interrupt a paragraph.
+void elementRendering(const QString& dir)
+{
+    const QString markdown = QStringLiteral(
+        "---\ntitle: T\nkeywords:\n- a\n- b\n---\n"
+        "# One\nIntro:\n- first\n- second\n## Two\n"
+        "Hard-wrapped text about\n1986. A good year and\n2. nothing else\n1. starts\n\n"
+        "$$\na\n- b\n$$\n\n"
+        "```\ntext\n- fenced\n# fenced\n```\n\n"
+        "<a id=\"spot\"></a>Go [there](#spot), [two](#two), [web](https://typst.app), <a href=\"https://a.example\">html</a>.\n\n"
+        "H<sub>2</sub>O x<sup>2</sup> <u>under</u> <kbd>Ctrl</kbd> `code` <kbd>open\n\n"
+        "> [!NOTE]\n> Body\n> - item\n\n"
+        "> \\[!warning\\]\n\n"
+        "> [!OTHER]\n> plain\n\n"
+        "> quote\n\n"
+        "- [x] done\n- [ ] open\n- plain\n\n"
+        "Cited[^n], again[^n], other[^m].\n\n"
+        "| A | B |\n|---|:-:|\n| 1 | 2 |\n\n"
+        "[^n]: Shared\n[^m]: List:\n    - in note\n");
+    const QString body = typstBody(markdown).remove(QLatin1Char('\r'));
+    const auto has = [&body](const char* text) { return body.contains(QString::fromUtf8(text)); };
+    CHECK(has("Intro:\n\n- first\n- second\n"));
+    CHECK(has("== Two\n"));
+    CHECK(has("Hard-wrapped text about") && has("1986. A good year and") && has("2. nothing else"));
+    CHECK(!has("start: 1986"));
+    CHECK(has("+ starts"));
+    CHECK(has("$ a - b $"));
+    CHECK(has("text\n- fenced\n# fenced\n"));
+    CHECK(has("#metadata(none)#label(\"spot\")") && has("#link(label(\"spot\"))[there]"));
+    CHECK(has("#link(<two>)[two]") && has("#link(\"https://a.example\")[html]"));
+    CHECK(has("H#sub[2]O") && has("x#super[2]") && has("#underline[under]"));
+    CHECK(has("#raw(\"Ctrl\")<fastmd-kbd>"));
+    CHECK(has("#strong[NOTE] <fastmd-callout-title>") && has("] <fastmd-callout-note>"));
+    CHECK(has("Body\n\n- item"));
+    CHECK(has("] <fastmd-callout-warning>"));
+    CHECK(!has("fastmd-callout-other") && has("!OTHER"));
+    CHECK(has("- ☑ done") && has("- ☐ open"));
+    CHECK(has("#footnote[Shared]<fastmd-note-1>") && has("#footnote(<fastmd-note-1>)"));
+    CHECK(body.count(QStringLiteral("Shared")) == 1);
+    CHECK(has("- in note"));
+    CHECK(has("align: (left,center,)"));
+
+    // The current template, and a customized copy of the previous one: the
+    // body must never need something only the newest template defines.
+    const QString typ = buildTyp(dir, QStringLiteral("elements"), body);
+    RunResult r = compileTyp(typ);
+    CHECK(r.exitCode == 0);
+    if (r.exitCode != 0)
+        std::printf("  elements: %s\n", qPrintable(r.err));
+    const QString previous = dir + QStringLiteral("/elements-3.9.1.typ");
+    writeText(previous, TypstExport::assemble(
+        TypstExport::settingsBlock(defaultSettings()),
+        readText(QStringLiteral(FASTMD_FIXTURES_DIR "/typst/fastmd-template-3.9.1.typ")), body));
+    r = compileTyp(previous);
+    CHECK(r.exitCode == 0);
+    if (r.exitCode != 0)
+        std::printf("  elements, previous template: %s\n", qPrintable(r.err));
+    CHECK(builtInTemplate().contains(QStringLiteral("show link: set text(fill: fastmd-colors.link)")));
 }
 
 QString sampleMarkdown(bool images = true)
@@ -1066,7 +1130,7 @@ void realDocumentExport(const QString& markdownPath, const QString& outDir)
 {
     QDir().mkpath(outDir);
     TypstExport::Job job;
-    job.markdown = readText(markdownPath);
+    job.markdown = readText(markdownPath).replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
     job.documentPath = markdownPath;
     job.pdfPath = outDir + QStringLiteral("/Real.pdf");
     job.compilerPath = g_typst;
@@ -1288,6 +1352,7 @@ int main(int argc, char* argv[])
         const QString dir = scratch.filePath(QStringLiteral("regression"));
         QDir().mkpath(dir);
         md2pdfRegressionCases(dir);
+        elementRendering(dir);
         fullExport(scratch.path(), qEnvironmentVariable("FASTMD_TYPST_TEST_KEEP"));
         fontProfileExports(scratch.path(), qEnvironmentVariable("FASTMD_TYPST_TEST_KEEP"));
         fontFallbackWithHiddenFonts();

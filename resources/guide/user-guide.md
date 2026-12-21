@@ -524,7 +524,8 @@ in the Command Palette (`F1`).
 - **Export PDF ▸ Standard PDF…** (`Ctrl+Shift+P`) prints the preview to PDF,
   exactly as it looks on screen. **Export PDF ▸ Professional PDF (Typst)…**
   typesets the document with [Typst](https://typst.app) instead: justified
-  text, native math, tables that break across pages, sticky headings. It needs
+  text, native math, tables that break across pages, sticky headings, with
+  colored links, shaded code, alerts and checkboxes as in the preview. It needs
   Typst 0.15.1 or later, which FastMD does not bundle; the first time, FastMD
   looks for it and, if it is missing, offers **Install** (runs
   `winget install typst` in a console window), **Copy Command** and **Locate

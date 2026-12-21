@@ -485,6 +485,8 @@ bool isBuiltInTemplateText(const QByteArray& text, const QByteArray& currentBuil
     // the outgoing version here whenever fastmd-template.typ changes, so an
     // unedited copy of it is not mistaken for a custom template.
     static const char* const earlier[] = {
+        "0bee8886247fbe67888cb576df31544d9d7decac801a5c9fa0cb467a26b9c3b5",
+        "0a2ec61d1f972b33d1e0a5ccec745ad374321a98d50a1d129b25a2b72afc8298",
         "1d2a1bb362df809d893a5258acc36353dddcdc533d923f50148384e6bb323111",
         "b76d0c9995181b8acf1c2cf9f80afc291173c290cd0577112783c12e2b840920",
     };

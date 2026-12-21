@@ -425,13 +425,131 @@ QString converterReaderFormat()
         + (ExportManager::renderSingleLineBreaksEnabled() ? QStringLiteral("+hard_line_breaks") : QString());
 }
 
-// The editor text as every converter export receives it.
-QString converterInputMarkdown(const QString& markdown, const QString& formatLabel)
+// Blocks that interrupt a paragraph in CommonMark (and so in the preview and
+// Standard PDF) need a blank line before them in the converter's dialect, which
+// otherwise runs "Intro:\n- a\n- b" together. Adds only those blank lines:
+// bullets and lists starting at 1 after paragraph text, headings and quotes
+// after anything. A wrapped line such as "1986. A year" stays text. It also
+// tags each footnote definition with its number ("`n`{=fastmd-note}", read and
+// removed by fastmd-typst.lua) so a note cited twice is one footnote.
+QString prepareBlocksForTypst(const QString& markdown)
+{
+    static const QRegularExpression listRe(QStringLiteral(R"(^(?:[-*+]|1[.)])[ \t]+\S)"));
+    static const QRegularExpression anyListRe(QStringLiteral(R"(^(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$))"));
+    static const QRegularExpression headingRe(QStringLiteral(R"(^#{1,6}[ \t]+\S)"));
+    static const QRegularExpression ruleRe(QStringLiteral(R"(^([-*_])(?:[ \t]*\1){2,}[ \t]*$)"));
+    static const QRegularExpression escapedAlertRe(QStringLiteral(R"(\\\[!([A-Za-z]+)\\\])"));
+    static const QRegularExpression noteRe(QStringLiteral(R"(^\[\^[^\]\s]+\]:[ \t]*)"));
+    static const QRegularExpression notePlainRe(QStringLiteral(R"(^[^\s\-*+>#`~|:<$\d])"));
+
+    const qsizetype bodyOffset = ExportManager::findYamlFrontMatter(markdown).bodyOffset;
+    const QStringList lines = markdown.mid(bodyOffset).split(QLatin1Char('\n'));
+    QStringList out;
+    out.reserve(lines.size() + 16);
+
+    enum class Block { None, Paragraph, Note, Html, Other };
+    Block block = Block::None;
+    QString previousPrefix;
+    QChar fence;
+    int fenceLength = 0;
+    bool inDisplayMath = false;
+    int notes = 0;
+    for (const QString& line : lines) {
+        // Quote markers, then the indentation and text after them.
+        qsizetype start = 0;
+        for (qsizetype i = 0; i < line.size(); ++i) {
+            const QChar c = line.at(i);
+            if (c == u'>' && i - start <= 3)
+                start = i + 1;
+            else if (c != u' ')
+                break;
+        }
+        const QString prefix = line.left(start).remove(u' ');
+        const QString text = line.mid(start).trimmed();
+        qsizetype indent = 0;
+        while (start + indent < line.size() && line.at(start + indent) == u' ')
+            ++indent;
+        if (start > 0 && indent > 0)
+            --indent; // the space that belongs to ">"
+
+        int run = 0;
+        if (text.startsWith(u'`') || text.startsWith(u'~')) {
+            while (run < text.size() && text.at(run) == text.at(0))
+                ++run;
+        }
+        if (fenceLength > 0) {
+            if (run >= fenceLength && text.at(0) == fence && run == text.size())
+                fenceLength = 0;
+            out << line;
+            continue;
+        }
+        if (run >= 3 && !(text.at(0) == u'`' && text.indexOf(u'`', run) >= 0)) {
+            fence = text.at(0);
+            fenceLength = run;
+            block = Block::None;
+            previousPrefix = prefix;
+            out << line;
+            continue;
+        }
+        if (inDisplayMath) {
+            inDisplayMath = text.count(QStringLiteral("$$")) % 2 == 0;
+            out << line;
+            continue;
+        }
+        if (text.isEmpty()) {
+            block = Block::None;
+            previousPrefix = prefix;
+            out << line;
+            continue;
+        }
+
+        const bool heading = indent <= 3 && text.startsWith(u'#') && headingRe.match(text).hasMatch();
+        const bool deeperQuote = prefix.size() > previousPrefix.size();
+        const bool list = !ruleRe.match(text).hasMatch() && listRe.match(text).hasMatch();
+        const bool interrupts = heading || deeperQuote
+            || (list && ((block == Block::Paragraph && indent <= 3)
+                         || (block == Block::Note && indent <= 7)
+                         || prefix.size() < previousPrefix.size()));
+        if (block != Block::None && block != Block::Html && interrupts) {
+            out << (deeperQuote ? previousPrefix : prefix);
+            block = Block::None;
+        }
+
+        QString emitted = line;
+        // The converter would read an escaped "\\[!NOTE\\]" as display math.
+        if (start > 0 && text.startsWith(QStringLiteral("\\[!")))
+            emitted.replace(escapedAlertRe, QStringLiteral("[!\\1]"));
+        if (indent <= 3 && text.startsWith(QStringLiteral("[^"))) {
+            const QRegularExpressionMatch note = noteRe.match(text);
+            if (note.hasMatch()) {
+                block = Block::Note;
+                const qsizetype at = line.indexOf(u'[', start) + note.capturedLength();
+                if (notePlainRe.match(text.mid(note.capturedLength())).hasMatch())
+                    emitted.insert(at, QStringLiteral("`%1`{=fastmd-note}").arg(++notes));
+            }
+        }
+        if (heading && block != Block::Html)
+            block = Block::None;
+        else if (block == Block::None)
+            block = text.startsWith(u'<') ? Block::Html
+                : text.startsWith(u':') || anyListRe.match(text).hasMatch() ? Block::Other : Block::Paragraph;
+        inDisplayMath = text.count(QStringLiteral("$$")) % 2 != 0;
+        previousPrefix = prefix;
+        out << emitted;
+    }
+    return markdown.left(bodyOffset) + out.join(QLatin1Char('\n'));
+}
+
+// The editor text as every converter export receives it. Professional PDF
+// keeps the [!NOTE] markers: its Lua filter turns them into styled callouts.
+QString converterInputMarkdown(const QString& markdown, const QString& formatLabel,
+                               bool professionalPdf = false)
 {
     // Keep the inline [TOC] placeholder non-destructive in the editor while
     // giving the converter the same generated list used by the MD4C HTML paths.
     QString effectiveMarkdown = MarkdownToc::analyze(markdown).expandedMarkdown;
-    effectiveMarkdown = normalizeCalloutsForConverter(effectiveMarkdown);
+    effectiveMarkdown = professionalPdf ? prepareBlocksForTypst(effectiveMarkdown)
+                                        : normalizeCalloutsForConverter(effectiveMarkdown);
     effectiveMarkdown = normalizeMarksForConverter(effectiveMarkdown,
                                                    formatLabel == QStringLiteral("RTF"));
     // FastMD's page-break command inserts a raw-HTML div that only the WebView2
@@ -510,7 +628,7 @@ bool ExportManager::markdownToTypstBody(const QString& markdown, const QString& 
     const QString outputPath = workDir.filePath(QStringLiteral("document.typ"));
     {
         QFile input(inputPath);
-        const QByteArray bytes = converterInputMarkdown(markdown, QStringLiteral("Typst")).toUtf8();
+        const QByteArray bytes = converterInputMarkdown(markdown, QStringLiteral("Typst"), true).toUtf8();
         if (!input.open(QIODevice::WriteOnly) || input.write(bytes) != bytes.size())
             return fail(QObject::tr("Could not write a temporary file."));
     }
