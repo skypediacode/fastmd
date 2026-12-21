@@ -33,15 +33,17 @@ public:
     // `outputPath`, honoring `options`' page size/margins/orientation. Waits
     // for the page's own "rendering finished" signal (KaTeX/Mermaid/
     // highlight.js settled -- see preview.js's reportRendered()) before
-    // printing, bounded by a generous timeout so a broken diagram can never
-    // hang an export indefinitely. With `documentOutline`, the page's h1-h6
+    // printing. `contentSize` is the length of the body HTML: it scales the
+    // time allowed (see PdfRenderWatchdog), so a large document can finish while
+    // a broken diagram still cannot hang an export. With `documentOutline`, the page's h1-h6
     // also become PDF bookmarks when the runtime supports it; a runtime that
     // does not still produces the PDF, just without them. Returns false and
     // fills `errorMessage` on any failure (environment/controller creation,
     // navigation, or the print itself); safe to call from any thread.
     static bool renderToPdf(const QString& navigateUrl, const QString& outputPath,
                             const ExportManager::PdfExportOptions& options,
-                            bool documentOutline, QString* errorMessage = nullptr);
+                            bool documentOutline, qint64 contentSize,
+                            QString* errorMessage = nullptr);
 
     struct Diagram {
         QString pdfPath;  // one page the size of the diagram; empty if not drawn

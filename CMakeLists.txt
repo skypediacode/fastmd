@@ -271,6 +271,7 @@ set(SOURCES
     src/ExportManagerMarkdown.cpp
     src/ExportManagerPdf.cpp
     src/PdfExportHost.cpp
+    src/PdfRenderWatchdog.h
     src/ExportManagerConverter.cpp
     src/ExportFormats.cpp
     src/TypstCompiler.cpp
@@ -634,6 +635,18 @@ if(FASTMD_BUILD_TESTS)
         Qt6::PrintSupport md4c md4c-html dwmapi ole32 oleaut32 runtimeobject
         "${WEBVIEW2_LOADER_LIB}" version)
     target_compile_definitions(PdfOutlineTest PRIVATE FASTMD_PDF_TEST_HOOKS)
+
+    # Guards large documents in the WebView2 PDF export: stall detection,
+    # completeness and bookmarks past the heading-clip limit.
+    add_executable(PdfLargeExportTest tests/PdfLargeExportTest.cpp
+        src/ExportManager.cpp src/ExportManagerPdf.cpp src/PdfExportHost.cpp src/HeaderFooter.cpp src/AppIdentity.cpp
+        src/ExportManagerMarkdown.cpp src/MarkdownExtensions.cpp src/MarkdownToc.cpp
+        src/MarkdownPreviewRenderer.cpp src/MathRenderer.cpp src/ApplicationTheme.cpp)
+    target_include_directories(PdfLargeExportTest PRIVATE src ${md4c_SOURCE_DIR}/src ${WEBVIEW2_INCLUDE_DIR})
+    target_link_libraries(PdfLargeExportTest PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets
+        Qt6::PrintSupport md4c md4c-html dwmapi ole32 oleaut32 runtimeobject
+        "${WEBVIEW2_LOADER_LIB}" version)
+    target_compile_definitions(PdfLargeExportTest PRIVATE FASTMD_PDF_TEST_HOOKS)
 
     add_executable(MarkdownSoftBreakTest tests/MarkdownSoftBreakTest.cpp
         src/ExportManager.cpp src/HeaderFooter.cpp src/ExportManagerMarkdown.cpp src/MarkdownExtensions.cpp

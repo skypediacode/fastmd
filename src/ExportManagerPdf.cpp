@@ -3,6 +3,7 @@
 #include "AppShutdown.h"
 #include "AppIdentity.h"
 #include "PdfExportHost.h"
+#include "PdfRenderWatchdog.h"
 
 #include <QFile>
 #include <QUrl>
@@ -48,22 +49,19 @@ bool promoteCompletedPdf(const QString& stagedPath, const QString& finalPath)
 // turns an already-bad bounded stall into an unbounded one, on the UI thread,
 // with the window not pumping messages. Always leave the scope with the
 // child actually reaped.
-bool waitForProcessBounded(QProcess& process, int startMs, int finishMs)
+bool waitForProcessBounded(QProcess& process, int startMs, int finishMs, qint64 contentSize = 0)
 {
     if (!process.waitForStarted(startMs)) {
         process.kill();
         process.waitForFinished(2000);
         return false;
     }
-    constexpr int pollMs = 200;
-    int remaining = finishMs;
-    while (remaining > 0) {
-        if (process.waitForFinished(qMin(pollMs, remaining)))
+    PdfRenderWatchdog watchdog(quint32(process.processId()), finishMs,
+                               PdfRenderWatchdog::budgetMs(finishMs, contentSize));
+    do {
+        if (process.waitForFinished(200))
             return true;
-        if (AppShutdown::started())
-            break;
-        remaining -= pollMs;
-    }
+    } while (!AppShutdown::started() && !watchdog.expired());
     process.kill();
     process.waitForFinished(2000);
     return false;
@@ -408,16 +406,36 @@ static QString pdfDocumentBaseTag(const QString& docPath)
 // is painted (and clipped away) at the foot of the previous page, and the
 // outline collects the text from both pages. Clipping only the box's top edge
 // removes the sliver without moving or cutting any visible ink.
-static constexpr QLatin1StringView kPdfHeadingCss(
+//
+// Each clip is a paint layer that Chromium visits for every page, so its cost
+// grows with headings x pages: no measurable cost at 1,750 headings, but half
+// the print time at 6,900. Past kMaxClippedHeadings a small top inset keeps the
+// glyphs inside the box instead; it comes out of the margin (preview.css), and
+// only moves a heading that starts a page, by 0.1em.
+static constexpr int kMaxClippedHeadings = 2000;
+static constexpr QLatin1StringView kPdfHeadingClipCss(
     "<style>h1,h2,h3,h4,h5,h6{clip-path:inset(0 -100vw -100vh -100vw);}</style>");
+static constexpr QLatin1StringView kPdfHeadingInsetCss(
+    "<style>h1,h2,h3,h4,h5,h6{padding-top:.1em;margin-top:calc(var(--mt) - .1em);}"
+    ":is(h1,h2,h3,h4,h5,h6)+:is(h1,h2,h3,h4,h5,h6)"
+    "{margin-top:calc(min(var(--mt),var(--fs)*1.1) - .1em);}"
+    ":is(h1,h2,h3,h4,h5,h6):first-child{margin-top:-.1em;}</style>");
 
 // Chromium builds the PDF outline from rendered h1-h6, and asking for it costs
 // a tagged PDF. A document without headings keeps the untagged output it had.
-static bool hasHeadingElement(const QString& bodyHtml)
+static int countHeadingElements(const QString& bodyHtml)
 {
     static const QRegularExpression headingRx(QStringLiteral("<h[1-6][\\s>]"),
                                               QRegularExpression::CaseInsensitiveOption);
-    return headingRx.match(bodyHtml).hasMatch();
+    int count = 0;
+    for (auto it = headingRx.globalMatch(bodyHtml); it.hasNext(); it.next())
+        ++count;
+    return count;
+}
+
+static QLatin1StringView pdfHeadingCss(int headings)
+{
+    return headings > kMaxClippedHeadings ? kPdfHeadingInsetCss : kPdfHeadingClipCss;
 }
 
 static bool writeRenderHtml(const QString& path, const QString& html)
@@ -459,7 +477,7 @@ static bool exportPdfViaBrowser(const QString& bodyHtml, const QString& filePath
     // occurrence, since every embedded asset is substituted into the
     // template before its own literal "</head>".
     fullHtml.insert(fullHtml.lastIndexOf(QStringLiteral("</head>")),
-                    ExportManager::buildPageCss(options, pageContext) + kPdfHeadingCss
+                    ExportManager::buildPageCss(options, pageContext) + pdfHeadingCss(countHeadingElements(bodyHtml))
                         + pdfDocumentBaseTag(docPath));
 
     const QString tempHtml = outputDir.filePath(QStringLiteral("document.html"));
@@ -491,7 +509,7 @@ static bool exportPdfViaBrowser(const QString& bodyHtml, const QString& filePath
     QMutexLocker profileLock(&browserProfileMutex());
     resetProfileSessionState(persistentBrowserProfileDir());
     proc.start(browser, args);
-    bool ok = waitForProcessBounded(proc, 10000, 60000);
+    bool ok = waitForProcessBounded(proc, 10000, 60000, bodyHtml.size());
     profileLock.unlock();
 
     // The browser may keep the file briefly; confirm a non-empty PDF was produced.
@@ -541,9 +559,10 @@ static bool exportPdfViaWebView2(const QString& bodyHtml, const QString& filePat
     QString fullHtml = ExportManager::buildPreviewHtml(
         bodyHtml, dark, options.fontSize, true, exportDocumentTitle(docPath, filePath), meta,
         options.fontFamily, options.spacing);
+    const int headings = countHeadingElements(bodyHtml);
     // See the identical comment in exportPdfViaBrowser(): must be lastIndexOf.
     fullHtml.insert(fullHtml.lastIndexOf(QStringLiteral("</head>")),
-                    ExportManager::buildPageCss(options, pageContext) + kPdfHeadingCss
+                    ExportManager::buildPageCss(options, pageContext) + pdfHeadingCss(headings)
                         + pdfDocumentBaseTag(docPath));
 
     const QString tempHtml = outputDir.filePath(QStringLiteral("document.html"));
@@ -559,7 +578,8 @@ static bool exportPdfViaWebView2(const QString& bodyHtml, const QString& filePat
 
     const QString navigateUrl = QUrl::fromLocalFile(tempHtml).toString(QUrl::FullyEncoded);
     QString error;
-    if (!PdfExportHost::renderToPdf(navigateUrl, stagedPdf, options, hasHeadingElement(bodyHtml), &error)) {
+    if (!PdfExportHost::renderToPdf(navigateUrl, stagedPdf, options, headings > 0, bodyHtml.size(),
+                                    &error)) {
         if (hostError)
             *hostError = error;
         return false;

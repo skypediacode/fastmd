@@ -1,6 +1,7 @@
 #include "PdfExportHost.h"
 #include "AppShutdown.h"
 #include "AppIdentity.h"
+#include "PdfRenderWatchdog.h"
 
 #include <QThread>
 #include <QObject>
@@ -18,7 +19,6 @@
 #include <QSizeF>
 #include <QMarginsF>
 #include <QPointer>
-#include <QDeadlineTimer>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -237,17 +237,18 @@ public:
     // Runs entirely on the dedicated export host thread (invoked via
     // BlockingQueuedConnection -- see PdfExportHost::renderToPdf()).
     bool render(const QString& navigateUrl, const QString& outputPath,
-               const ExportManager::PdfExportOptions& options, bool documentOutline, QString& error)
+               const ExportManager::PdfExportOptions& options, bool documentOutline,
+               qint64 contentSize, QString& error)
     {
         if (!ensureReady(error))
             return false;
 
-        if (!load(navigateUrl, error))
+        if (!load(navigateUrl, contentSize, error))
             return false;
 
         if (documentOutline) {
             QString devToolsFailure;
-            switch (printViaDevTools(outputPath, printToPdfParams(options), devToolsFailure, error)) {
+            switch (printViaDevTools(outputPath, printToPdfParams(options), contentSize, devToolsFailure, error)) {
             case DevToolsPrint::Done:
                 return true;
             case DevToolsPrint::TimedOut:
@@ -307,7 +308,8 @@ public:
             error = QStringLiteral("The WebView2 print pipeline could not be started.");
             return false;
         }
-        const bool completed = waitForCompletion(printLoop, printState->done, printTimeoutMs());
+        PdfRenderWatchdog watchdog = printWatchdog(contentSize);
+        const bool completed = waitForRender(printLoop, printState->done, watchdog);
 
         if (!completed) {
             // PrintToPdf has no cancellation API. The caller always supplies an
@@ -332,7 +334,7 @@ public:
                         QList<PdfExportHost::Diagram>& diagrams, const std::atomic_bool* cancel,
                         QString& error)
     {
-        if (!ensureReady(error) || !load(navigateUrl, error))
+        if (!ensureReady(error) || !load(navigateUrl, 0, error))
             return false;
         QJsonValue listed;
         if (!evaluate(QString::fromLatin1(kListDiagramsScript), listed, error))
@@ -355,7 +357,7 @@ public:
                 if (!evaluate(QString::fromLatin1(kShowDiagramScript).arg(i).arg(width).arg(height), ignored, error))
                     return false;
                 const QString path = QDir(outputDir).filePath(QStringLiteral("diagram-%1.pdf").arg(i + 1));
-                switch (printViaDevTools(path, printParams, diagram.error, error)) {
+                switch (printViaDevTools(path, printParams, 0, diagram.error, error)) {
                 case DevToolsPrint::Done:
                     diagram.pdfPath = path;
                     diagram.sizePx = QSizeF(width, height);
@@ -379,6 +381,8 @@ public:
         controller.Reset();
         webview.Reset();
         env.Reset();
+        browserPid = 0;
+        rendererGone = false;
         if (hwnd) {
             DestroyWindow(hwnd);
             hwnd = nullptr;
@@ -388,18 +392,27 @@ public:
 private:
     enum class DevToolsPrint { Done, Unavailable, TimedOut };
     enum class Call { Ok, Failed, TimedOut };
+    enum class Navigation { Ready, Failed, Incomplete };
 
-    static int printTimeoutMs()
+    static int idleLimitMs(int defaultMs, [[maybe_unused]] const char* testHook)
     {
-        int timeoutMs = 30000;
 #ifdef FASTMD_PDF_TEST_HOOKS
-        bool timeoutOk = false;
-        const int testTimeoutMs = qEnvironmentVariableIntValue(
-            "FASTMD_PDF_TEST_TIMEOUT_MS", &timeoutOk);
-        if (timeoutOk && testTimeoutMs > 0)
-            timeoutMs = testTimeoutMs;
+        bool ok = false;
+        const int testMs = qEnvironmentVariableIntValue(testHook, &ok);
+        if (ok && testMs > 0)
+            return testMs;
 #endif
-        return timeoutMs;
+        return defaultMs;
+    }
+
+    PdfRenderWatchdog watchdogFor(int idleMs, qint64 contentSize) const
+    {
+        return PdfRenderWatchdog(browserPid, idleMs, PdfRenderWatchdog::budgetMs(idleMs, contentSize));
+    }
+
+    PdfRenderWatchdog printWatchdog(qint64 contentSize) const
+    {
+        return watchdogFor(idleLimitMs(30000, "FASTMD_PDF_TEST_TIMEOUT_MS"), contentSize);
     }
 
     // Neither print API can be cancelled. Closing the controller is the only
@@ -414,13 +427,14 @@ private:
 
     void retireAfterTimeout(QString& error)
     {
+        const bool crashed = rendererGone;
         retireHost();
-        error = AppShutdown::started()
-            ? QStringLiteral("PDF generation was cancelled during shutdown.")
-            : QStringLiteral("PDF generation timed out.");
+        error = AppShutdown::started() ? QStringLiteral("PDF generation was cancelled during shutdown.")
+            : crashed ? QStringLiteral("The WebView2 process stopped while generating the PDF.")
+                      : QStringLiteral("PDF generation timed out.");
     }
 
-    bool load(const QString& url, QString& error)
+    bool load(const QString& url, qint64 contentSize, QString& error)
     {
         // A navigation issued immediately after the controller/webview was
         // just created can occasionally abort on its own (observed in
@@ -429,8 +443,15 @@ private:
         // settled -- a known WebView2 quirk, not specific to this page. One
         // retry clears it; a second real failure is treated as genuine.
         for (int attempt = 0; attempt < 2; ++attempt) {
-            if (navigateAndWait(url))
+            switch (navigateAndWait(url, contentSize)) {
+            case Navigation::Ready:
                 return true;
+            case Navigation::Incomplete:
+                retireAfterTimeout(error);
+                return false;
+            case Navigation::Failed:
+                break;
+            }
         }
         error = QStringLiteral("The page failed to load for PDF export.");
         return false;
@@ -442,7 +463,8 @@ private:
             { QStringLiteral("expression"), script }, { QStringLiteral("returnByValue"), true } })
             .toJson(QJsonDocument::Compact);
         QJsonObject result;
-        const Call call = callDevTools(L"Runtime.evaluate", params, QDeadlineTimer(printTimeoutMs()), result, error);
+        PdfRenderWatchdog watchdog = printWatchdog(0);
+        const Call call = callDevTools(L"Runtime.evaluate", params, watchdog, result, error);
         if (call == Call::TimedOut)
             retireAfterTimeout(error);
         if (call != Call::Ok)
@@ -456,7 +478,7 @@ private:
         return true;
     }
 
-    Call callDevTools(const wchar_t* method, const QByteArray& params, const QDeadlineTimer& deadline,
+    Call callDevTools(const wchar_t* method, const QByteArray& params, PdfRenderWatchdog& watchdog,
                       QJsonObject& result, QString& failure)
     {
         struct CallState {
@@ -484,7 +506,7 @@ private:
             failure = name + QStringLiteral(" could not be started");
             return Call::Failed;
         }
-        if (!waitForCompletion(loop, state->done, int(qMax<qint64>(deadline.remainingTime(), 0))))
+        if (!waitForRender(loop, state->done, watchdog))
             return Call::TimedOut;
         if (FAILED(state->hr)) {
             failure = name + QStringLiteral(": ") + QString::fromUtf8(state->json);
@@ -501,7 +523,7 @@ private:
     // PDF reports Unavailable: the page is still loaded, so the caller prints
     // it through PrintToPdf instead, without bookmarks.
     DevToolsPrint printViaDevTools(const QString& outputPath, const QByteArray& params,
-                                   QString& failure, QString& error)
+                                   qint64 contentSize, QString& failure, QString& error)
     {
         const wchar_t* method = L"Page.printToPDF";
 #ifdef FASTMD_PDF_TEST_HOOKS
@@ -509,9 +531,9 @@ private:
         if (qEnvironmentVariableIsSet("FASTMD_PDF_TEST_NO_DEVTOOLS_PRINT"))
             method = L"Page.printToPDFUnsupported";
 #endif
-        const QDeadlineTimer deadline(printTimeoutMs());
+        PdfRenderWatchdog watchdog = printWatchdog(contentSize);
         QJsonObject result;
-        switch (callDevTools(method, params, deadline, result, failure)) {
+        switch (callDevTools(method, params, watchdog, result, failure)) {
         case Call::TimedOut:
             retireAfterTimeout(error);
             return DevToolsPrint::TimedOut;
@@ -537,7 +559,7 @@ private:
             failure = QStringLiteral("could not open the staged PDF");
         bool eof = false;
         while (written && !eof) {
-            const Call read = callDevTools(L"IO.read", readParams, deadline, result, failure);
+            const Call read = callDevTools(L"IO.read", readParams, watchdog, result, failure);
             if (read == Call::TimedOut) {
                 file.remove();
                 retireAfterTimeout(error);
@@ -561,7 +583,7 @@ private:
         QString closeFailure;
         const QByteArray closeParams = QJsonDocument(QJsonObject {
             { QStringLiteral("handle"), stream } }).toJson(QJsonDocument::Compact);
-        if (callDevTools(L"IO.close", closeParams, deadline, closed, closeFailure) == Call::TimedOut) {
+        if (callDevTools(L"IO.close", closeParams, watchdog, closed, closeFailure) == Call::TimedOut) {
             if (!written) {
                 file.remove();
                 retireAfterTimeout(error);
@@ -601,52 +623,67 @@ private:
         return done && !AppShutdown::started();
     }
 
+    // As waitForCompletion(), but for page work whose duration depends on the
+    // document: `watchdog` decides when it is stuck. A dead renderer or browser
+    // process ends the wait at once.
+    bool waitForRender(QEventLoop& loop, const bool& done, PdfRenderWatchdog& watchdog)
+    {
+        if (!done && !rendererGone) {
+            QTimer poll;
+            poll.setInterval(watchdog.pollIntervalMs());
+            QObject::connect(&poll, &QTimer::timeout, &loop, [&loop, &watchdog]() {
+                if (AppShutdown::started() || watchdog.expired())
+                    loop.quit();
+            });
+            poll.start();
+            renderLoop = &loop;
+            loop.exec();
+            renderLoop = nullptr;
+        }
+        return done && !AppShutdown::started();
+    }
+
     // Navigates to `url` and waits (bounded) for either the page's own
-    // "finished rendering" signal or a navigation failure. Returns false only
-    // on an actual navigation failure -- a timeout without a failure still
-    // returns true, matching the old headless-Chrome path's best-effort
-    // --virtual-time-budget wait.
-    bool navigateAndWait(const QString& url)
+    // "finished rendering" signal or a navigation failure. A page that never
+    // signals is still Ready once its whole DOM exists, matching the old
+    // headless-Chrome path's best-effort --virtual-time-budget wait. One still
+    // being parsed is Incomplete: printing it would drop the rest of the
+    // document without an error.
+    Navigation navigateAndWait(const QString& url, qint64 contentSize)
     {
         navFailed = false;
         renderSignaled = false;
-        pendingLoop = &navLoop;
+        navSettled = false;
+        domParsed = !reportsDomParsed;
 
-        if (!webview) {
-            pendingLoop = nullptr;
-            return false;
-        }
+        if (!webview)
+            return Navigation::Failed;
         const std::wstring w = url.toStdWString();
-        if (FAILED(webview->Navigate(w.c_str()))) {
-            pendingLoop = nullptr;
-            return false;
-        }
+        if (FAILED(webview->Navigate(w.c_str())))
+            return Navigation::Failed;
 
         // Bounded wait for the page's own "finished rendering" signal
         // (KaTeX/Mermaid/highlight.js settled). Best-effort, like the old
         // headless Chrome path's --virtual-time-budget: a document that never
         // signals (a hung diagram) still gets printed once the timeout fires,
         // it just may be missing that one piece of content.
-        QTimer timeoutTimer;
-        timeoutTimer.setSingleShot(true);
-        QObject::connect(&timeoutTimer, &QTimer::timeout, &navLoop, &QEventLoop::quit);
-        timeoutTimer.start(15000);
-        QTimer shutdownPoll;
-        shutdownPoll.setInterval(100);
-        QObject::connect(&shutdownPoll, &QTimer::timeout, &navLoop, [this]() {
-            if (AppShutdown::started())
-                navLoop.quit();
-        });
-        shutdownPoll.start();
-        // See the identical comment on the environment-creation wait in
-        // ensureReady(): the render signal (or a navigation failure) can
-        // arrive before this point, and QEventLoop::quit() called while the
-        // loop isn't running yet is silently dropped.
-        if (!renderSignaled && !navFailed)
-            navLoop.exec();
-        pendingLoop = nullptr;
+        PdfRenderWatchdog watchdog =
+            watchdogFor(idleLimitMs(15000, "FASTMD_PDF_TEST_READY_TIMEOUT_MS"), contentSize);
+        QEventLoop loop;
+        waitForRender(loop, navSettled, watchdog);
 
-        return !navFailed && !AppShutdown::started();
+        if (AppShutdown::started() || rendererGone)
+            return Navigation::Incomplete;
+        if (navFailed)
+            return Navigation::Failed;
+        return renderSignaled || domParsed ? Navigation::Ready : Navigation::Incomplete;
+    }
+
+    void settleNavigation()
+    {
+        navSettled = true;
+        if (renderLoop)
+            renderLoop->quit();
     }
 
     ComPtr<ICoreWebView2Environment> env;
@@ -655,17 +692,23 @@ private:
     HWND hwnd = nullptr;
     bool ready = false;
     bool setupFailed = false;
+    quint32 browserPid = 0;
+    bool rendererGone = false;
+    bool reportsDomParsed = false;
 
     // Per-navigation wait state. Only one render() call is ever in flight at a
     // time -- BlockingQueuedConnection calls into this worker are serialized
     // by its own thread's event loop -- so plain members are safe.
-    QEventLoop navLoop;
-    QEventLoop* pendingLoop = nullptr;
+    QEventLoop* renderLoop = nullptr;
+    bool navSettled = false;
     bool navFailed = false;
+    bool domParsed = false;
     bool renderSignaled = false;
 
     bool ensureReady(QString& error)
     {
+        if (ready && rendererGone)
+            retireHost();
         if (ready)
             return true;
         if (setupFailed) {
@@ -788,8 +831,7 @@ private:
                     if (SUCCEEDED(args->TryGetWebMessageAsString(&raw)) && raw) {
                         if (QString::fromWCharArray(raw) == QStringLiteral("fastmd-rendered")) {
                             renderSignaled = true;
-                            if (pendingLoop)
-                                pendingLoop->quit();
+                            settleNavigation();
                         }
                         CoTaskMemFree(raw);
                     }
@@ -803,11 +845,39 @@ private:
                     args->get_IsSuccess(&success);
                     if (!success) {
                         navFailed = true;
-                        if (pendingLoop)
-                            pendingLoop->quit();
+                        settleNavigation();
                     }
                     return S_OK;
                 }).Get(), &token);
+
+        reportsDomParsed = false;
+        if (ComPtr<ICoreWebView2_2> wv2; SUCCEEDED(webview.As(&wv2)) && wv2) {
+            reportsDomParsed = SUCCEEDED(wv2->add_DOMContentLoaded(
+                Callback<ICoreWebView2DOMContentLoadedEventHandler>(
+                    [this](ICoreWebView2*, ICoreWebView2DOMContentLoadedEventArgs*) -> HRESULT {
+                        domParsed = true;
+                        return S_OK;
+                    }).Get(), &token));
+        }
+
+        // Without this a crashed renderer (out of memory on a huge document)
+        // looks like a slow one until the watchdog gives up.
+        webview->add_ProcessFailed(
+            Callback<ICoreWebView2ProcessFailedEventHandler>(
+                [this](ICoreWebView2*, ICoreWebView2ProcessFailedEventArgs* args) -> HRESULT {
+                    COREWEBVIEW2_PROCESS_FAILED_KIND kind{};
+                    if (SUCCEEDED(args->get_ProcessFailedKind(&kind))
+                        && (kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED
+                            || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED)) {
+                        rendererGone = true;
+                        if (renderLoop)
+                            renderLoop->quit();
+                    }
+                    return S_OK;
+                }).Get(), &token);
+        UINT32 pid = 0;
+        if (SUCCEEDED(webview->get_BrowserProcessId(&pid)))
+            browserPid = pid;
 
         // Never let target=_blank/window.open content open a second, visible
         // window during an export.
@@ -908,7 +978,7 @@ PdfExportHostWorker* ensureWorker()
 
 bool PdfExportHost::renderToPdf(const QString& navigateUrl, const QString& outputPath,
                                 const ExportManager::PdfExportOptions& options, bool documentOutline,
-                                QString* errorMessage)
+                                qint64 contentSize, QString* errorMessage)
 {
     QMutexLocker renderLocker(&renderMutex());
     if (AppShutdown::started()) {
@@ -922,8 +992,8 @@ bool PdfExportHost::renderToPdf(const QString& navigateUrl, const QString& outpu
     bool ok = false;
     QString err;
     QMetaObject::invokeMethod(worker, [worker, &navigateUrl, &outputPath, &options, documentOutline,
-                                       &ok, &err]() {
-        ok = worker->render(navigateUrl, outputPath, options, documentOutline, err);
+                                       contentSize, &ok, &err]() {
+        ok = worker->render(navigateUrl, outputPath, options, documentOutline, contentSize, err);
     }, Qt::BlockingQueuedConnection);
     if (errorMessage)
         *errorMessage = err;
