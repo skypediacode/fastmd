@@ -13,6 +13,7 @@
 #include "TypstCompiler.h"
 #include "TypstExport.h"
 
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
@@ -28,6 +29,8 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <QSettings>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 
 #include <cstdio>
@@ -587,6 +590,27 @@ void imageRewriting(const QTemporaryDir& scratch)
     const TypstExport::ImageRewrite none = TypstExport::rewriteImages(QStringLiteral("No images."), doc, out,
                                                                       QStringLiteral("R.assets"));
     CHECK(none.publishBody == QStringLiteral("No images.") && none.compileBody == none.publishBody);
+
+    const QByteArray svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"10\"><!--"
+        + QByteArray(1024 * 1024, 'x') + "--><rect width=\"20\" height=\"10\"/></svg>";
+    const auto inlineSvg = [](const QByteArray& xml) {
+        return QStringLiteral("#image(\"data:image/svg+xml,") + QString::fromLatin1(xml.toPercentEncoding())
+            + QStringLiteral("\")\n");
+    };
+    const QByteArray externalSvg = "<svg xmlns=\"http://www.w3.org/2000/svg\"><image href=\"pic.png\"/></svg>";
+    const auto embedded = TypstExport::rewriteImages(inlineSvg(svg) + inlineSvg(externalSvg), doc, out,
+                                                      QStringLiteral("Report.assets"));
+    CHECK(embedded.generated.size() == 1 && embedded.generated.first().second == svg);
+    CHECK(embedded.publishBody.contains(QStringLiteral("image(\"Report.assets/image.svg\")")));
+    CHECK(embedded.publishBody.contains(QStringLiteral("[Embedded image]")) && embedded.warnings.size() == 1);
+    CHECK(!embedded.publishBody.contains(QStringLiteral("data:image/")));
+
+    const QString bmp = doc + QStringLiteral("/bitmap.bmp");
+    CHECK(QImage(doc + QStringLiteral("/pic.png")).save(bmp));
+    const auto bitmap = TypstExport::rewriteImages(QStringLiteral("#image(\"bitmap.bmp\")"), doc, out,
+                                                    QStringLiteral("Report.assets"));
+    CHECK(bitmap.publishBody == QStringLiteral("#image(\"Report.assets/bitmap.png\")"));
+    CHECK(bitmap.generated.size() == 1 && bitmap.generated.first().second.startsWith("\x89PNG"));
 }
 
 #ifdef Q_OS_WIN
@@ -877,6 +901,7 @@ void elementRendering(const QString& dir)
         "```\ntext\n- fenced\n# fenced\n```\n\n"
         "<a id=\"spot\"></a>Go [there](#spot), [two](#two), [web](https://typst.app), <a href=\"https://a.example\">html</a>.\n\n"
         "H<sub>2</sub>O x<sup>2</sup> <u>under</u> <kbd>Ctrl</kbd> `code` <kbd>open\n\n"
+        "Coordinate $A\\mathrm{(}1\\mathrm{,}2\\mathrm{,}3\\mathrm{)}$, decimal $0{,}9$ and text $\\text{,}$.\n\n"
         "> [!NOTE]\n> Body\n> - item\n\n"
         "> \\[!warning\\]\n\n"
         "> [!OTHER]\n> plain\n\n"
@@ -898,6 +923,7 @@ void elementRendering(const QString& dir)
     CHECK(has("#link(<two>)[two]") && has("#link(\"https://a.example\")[html]"));
     CHECK(has("H#sub[2]O") && has("x#super[2]") && has("#underline[under]"));
     CHECK(has("#raw(\"Ctrl\")<fastmd-kbd>"));
+    CHECK(has("$A upright(\\() 1\",\"2\",\"3 upright(\\))$") && has("$0\",\"9$") && has("$\",\"$"));
     CHECK(has("#strong[NOTE] <fastmd-callout-title>") && has("] <fastmd-callout-note>"));
     CHECK(has("Body\n\n- item"));
     CHECK(has("] <fastmd-callout-warning>"));
@@ -924,6 +950,13 @@ void elementRendering(const QString& dir)
     if (r.exitCode != 0)
         std::printf("  elements, previous template: %s\n", qPrintable(r.err));
     CHECK(builtInTemplate().contains(QStringLiteral("show link: set text(fill: fastmd-colors.link)")));
+    const QString longCode = buildTyp(dir, QStringLiteral("long-code"),
+        QStringLiteral("#context {\n"
+                       "  let short = raw(\"int x = 0;\", lang: \"cpp\", block: true)\n"
+                       "  let long = raw(\"int \" + \"x\" * 180 + \"_end = 0;\", lang: \"cpp\", block: true)\n"
+                       "  assert(measure(long, width: 350pt).height > measure(short, width: 350pt).height)\n"
+                       "}\n"));
+    CHECK(compileTyp(longCode).exitCode == 0);
 }
 
 QString sampleMarkdown(bool images = true)
@@ -1113,14 +1146,20 @@ void htmlBlocks(const QString& dir)
         "<ol start=\"3\"><li>three</li></ol>\n\n<dl><dt>T1<dt>T2<dd>shared</dl>\n\n"
         "<details><summary>More</summary>\n\nhidden **text**\n\n</details>\n\n"
         "<p align=\"center\">middle</p>\n\n<h2 id=\"here\">Heading</h2>\n\n<blockquote>said</blockquote>\n\n"
+        "<div style=\"text-align: left;\">ragged</div>\n\n<p align=\"justify\">justified</p>\n\n"
+        "<figure><img src='unused.png' alt='Description'><figcaption>A <b>formatted</b> caption</figcaption></figure>\n\n"
         "<pre>a &lt; b\n  c</pre>\n\n<hr>\n\nx <span style=\"color: red\">red</span> <mark>hi</mark>\n"));
     CHECK(body.contains(QStringLiteral("#set table(fill: none)")) && body.contains(QStringLiteral("- two")));
     CHECK(body.contains(QStringLiteral("start: 3")));
     CHECK(body.contains(QStringLiteral("/ T1: #none")) && body.contains(QStringLiteral("/ T2: shared")));
     CHECK(body.contains(QStringLiteral("#strong[More]")) && body.contains(QStringLiteral("hidden #strong[text]")));
     CHECK(body.contains(QStringLiteral("#align(center)[")) && body.contains(QStringLiteral("== Heading")));
+    CHECK(body.contains(QStringLiteral("#align(left)[#set par(justify: false)")));
+    CHECK(body.contains(QStringLiteral("#align(left)[#set par(justify: true)")));
+    CHECK(body.contains(QStringLiteral("alt: \"Description\"")) && body.contains(QStringLiteral("A #strong[formatted] caption")));
     CHECK(body.contains(QStringLiteral("a < b")) && body.contains(QStringLiteral("#divider()")));
     CHECK(body.contains(QStringLiteral("#text(fill: rgb(\"#ff0000\"))[red]")));
+    CHECK(writePng(dir + QStringLiteral("/unused.png"), Qt::red));
     checkCompiles(dir, QStringLiteral("html-blocks"), body);
 
     // Malformed: nothing is lost and the rest of the document is unaffected.
@@ -1431,6 +1470,90 @@ void realDocumentExport(const QString& markdownPath, const QString& outDir)
     CHECK(QFileInfo(outDir + QStringLiteral("/Real.typ")).isFile());
 }
 
+void remoteImageExport(const QString& dir)
+{
+    QTcpServer server;
+    CHECK(server.listen(QHostAddress::LocalHost));
+    if (!server.isListening())
+        return;
+    QImage image(80, 40, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    QByteArray png;
+    QBuffer buffer(&png);
+    CHECK(buffer.open(QIODevice::WriteOnly) && image.save(&buffer, "PNG"));
+    const QString base = QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort());
+    QHash<QByteArray, int> requests;
+    std::atomic_bool cancel{false};
+    QObject::connect(&server, &QTcpServer::newConnection, &server, [&] {
+        auto* socket = server.nextPendingConnection();
+        QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+        QObject::connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+            if (!socket->canReadLine())
+                return;
+            const auto path = socket->readLine().split(' ').value(1);
+            socket->readAll();
+            ++requests[path];
+            if (path == "/slow") {
+                cancel.store(true);
+                return;
+            }
+            if (path == "/redirect?a=b")
+                socket->write("HTTP/1.1 302 Found\r\nLocation: /image?x=1&y=2\r\nContent-Length: 0\r\n\r\n");
+            else if (path == "/unsafe")
+                socket->write("HTTP/1.1 302 Found\r\nLocation: file:///C:/image.png\r\nContent-Length: 0\r\n\r\n");
+            else if (path == "/large")
+                socket->write("HTTP/1.1 200 OK\r\nContent-Length: 8388609\r\n\r\n");
+            else if (path == "/image?x=1&y=2")
+                socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n\r\n" + png);
+            else
+                socket->write("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\n\r\n<html>Not an image</html>");
+            socket->disconnectFromHost();
+        });
+    });
+
+    TypstExport::Job job;
+    job.pdfPath = dir + QStringLiteral("/Remote.pdf");
+    job.compilerPath = g_typst;
+    job.templateText = builtInTemplate();
+    job.settings = defaultSettings();
+    job.markdown = QStringLiteral(
+        "Image: <IMG ALT='logo &#38; text' SRC='%1/image?x=1&amp;y=2' WIDTH='120' HEIGHT='120'>.\n\n"
+        "![Same reference](%1/image?x=1&y=2#fragment)\n\n"
+        "<img src=%1/redirect?a=b height=48 alt=redirected>\n\n"
+        "![Invalid](%1/invalid) ![Invalid twice](%1/invalid) ![Unsafe](%1/unsafe) ![Large](%1/large)\n\n"
+        "![Credentials](%2/credentials)\n\n"
+        "```typst\n#image(\"%1/literal\")\n```\n")
+        .arg(base, QString(base).replace(QStringLiteral("//"), QStringLiteral("//user:pass@")));
+    QString error;
+    QStringList warnings;
+    CHECK(TypstExport::run(job, &error, &warnings));
+    if (!error.isEmpty())
+        qWarning().noquote() << error;
+    const QString typPath = dir + QStringLiteral("/Remote.typ");
+    const QString typ = readText(typPath);
+    CHECK(typ.contains(QStringLiteral("image(\"Remote.assets/image.png\", width: 1.250in, height: 1.250in, fit: \"contain\", alt: \"logo & text\")")));
+    CHECK(typ.count(QStringLiteral("image(\"Remote.assets/image.png\"")) == 2);
+    CHECK(typ.contains(QStringLiteral("image(\"Remote.assets/image-2.png\", height: 0.500in")));
+    CHECK(typ.contains(QStringLiteral("[Image: ") + base + QStringLiteral("/invalid]")));
+    CHECK(typ.contains(QStringLiteral("#image(\"") + base + QStringLiteral("/literal\")")));
+    CHECK(!typ.contains(QStringLiteral("fastmd-remote:")) && !typ.contains(QStringLiteral("user:pass")));
+    CHECK(!warnings.join(QLatin1Char('\n')).contains(QStringLiteral("user:pass")));
+    CHECK(requests.value("/image?x=1&y=2") == 2);
+    CHECK(requests.value("/redirect?a=b") == 1 && requests.value("/invalid") == 1);
+    CHECK(requests.value("/large") == 1 && requests.value("/unsafe") == 1);
+    CHECK(!requests.contains("/credentials") && !requests.contains("/literal"));
+    CHECK(warnings.size() == 4);
+    CHECK(QImage(dir + QStringLiteral("/Remote.assets/image.png")).size() == QSize(80, 40));
+
+    job.markdown = QStringLiteral("![Slow](%1/slow)").arg(base);
+    CHECK(!TypstExport::run(job, &error, nullptr, nullptr, &cancel));
+    CHECK(cancel.load() && requests.value("/slow") == 1);
+    CHECK(readText(typPath) == typ);
+    CHECK(QFileInfo(job.pdfPath).size() > 1000);
+    server.close();
+    CHECK(compileTyp(typPath).exitCode == 0);
+}
+
 void fullExport(const QString& scratchPath, const QString& keep)
 {
     const QString docDir = scratchPath + QStringLiteral("/export/doc");
@@ -1671,6 +1794,7 @@ int main(int argc, char* argv[])
         mermaidDiagrams(scratch.path());
         largeDocument();
         fullExport(scratch.path(), qEnvironmentVariable("FASTMD_TYPST_TEST_KEEP"));
+        remoteImageExport(dir);
         fontProfileExports(scratch.path(), qEnvironmentVariable("FASTMD_TYPST_TEST_KEEP"));
         fontFallbackWithHiddenFonts();
         fontDiscoveryFailures(scratch);

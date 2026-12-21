@@ -50,7 +50,7 @@ end
 local function align_of(tag)
   local align = attr_of(tag, "align") or (attr_of(tag, "style") or ""):match("text%-align%s*:%s*(%a+)")
   align = align and align:lower()
-  return (align == "center" or align == "right" or align == "left") and align or nil
+  return (align == "center" or align == "right" or align == "left" or align == "justify") and align or nil
 end
 
 -- ---------------------------------------------------------------------------
@@ -140,10 +140,10 @@ local function inlines_of(node)
 end
 
 local function aligned(align, blocks)
-  if align ~= "center" and align ~= "right" then
-    return blocks
-  end
-  local out = pandoc.Blocks({ typst_block("#align(" .. align .. ")[") })
+  if not align then return blocks end
+  local justify = align == "justify"
+  local out = pandoc.Blocks({ typst_block("#align(" .. (justify and "left" or align)
+    .. ")[#set par(justify: " .. tostring(justify) .. ")") })
   out:extend(blocks)
   out:insert(typst_block("]"))
   return out
@@ -275,7 +275,7 @@ function build.table(node)
     out:insert(typst_block('#[\n#set table(fill: none)\n#show table.cell.where(y: 0): set text(weight: "regular")'))
   elseif #head > 1 then
     out:insert(typst_block("#context {\nlet head = table.fill\n"
-      .. "set table(fill: (x, y) => if type(head) == function { head(x, calc.max(0, y - " .. #head - 1 .. ")) } else { head })\n"
+      .. "set table(fill: (x, y) => if type(head) == function { head(x, calc.max(0, y - " .. (#head - 1) .. ")) } else { head })\n"
       .. "show table.cell: it => if it.y > 0 and it.y < " .. #head .. ' { set text(weight: "semibold"); it } else { it }\n['))
   end
   out:insert(pandoc.Table({ long = caption or {} }, specs, pandoc.TableHead(plain_row(head, true)),
@@ -380,7 +380,6 @@ function build.details(node)
   return out
 end
 
--- <figure> holding one image: its caption is the image's.
 function build.figure(node)
   local caption
   local rest = { items = {} }
@@ -393,17 +392,12 @@ function build.figure(node)
   end
   local blocks = content(rest)
   if not caption then return blocks end
-  local image = #blocks == 1 and blocks[1]
-  local only = image and (image.t == "Plain" or image.t == "Para") and #image.content == 1 and image.content[1]
-  local source = image and image.t == "RawBlock" and image.text or only and only.t == "RawInline" and only.text
-  if source and source:match("^%s*<[iI][mM][gG]%s") then
-    local text = pandoc.utils.stringify(caption):gsub("&", "&amp;"):gsub('"', "&quot;")
-    source = source:gsub('%salt%s*=%s*"[^"]*"', ""):gsub("%salt%s*=%s*'[^']*'", "")
-    return pandoc.Blocks({ pandoc.Plain({ pandoc.RawInline("html",
-      (source:gsub("^%s*<%a+", function(tag) return tag .. ' alt="' .. text .. '"' end))) }) })
-  end
-  blocks:extend(aligned("center", pandoc.Blocks({ pandoc.Para({ pandoc.Emph(caption) }) })))
-  return blocks
+  local out = pandoc.Blocks({ typst_block("#figure([") })
+  out:extend(blocks)
+  out:insert(typst_block("], kind: image, numbering: none, caption: ["))
+  out:insert(pandoc.Plain(caption))
+  out:insert(typst_block("])"))
+  return out
 end
 
 for level = 1, 6 do

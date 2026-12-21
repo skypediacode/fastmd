@@ -461,47 +461,59 @@ local BIG = { sum = true, prod = true, coprod = true, int = true, iint = true, i
 
 -- Rewrites the commands above; everything else is left for the converter.
 function M.expand(tex)
-  if not tex:find("\\", 1, true) then return tex end
+  if not tex:find("\\", 1, true) and not tex:find("{,}", 1, true) then return tex end
   local out, i = {}, 1
   while true do
-    local at = tex:find("\\", i, true)
+    local at = tex:find("[\\{]", i)
     if not at then
       out[#out + 1] = tex:sub(i)
       return table.concat(out)
     end
     out[#out + 1] = tex:sub(i, at - 1)
-    local word = tex:match("^%a+", at + 1)
-    if not word then
-      out[#out + 1] = tex:sub(at, at + 1)
-      i = at + 2
-    else
-      i = at + 1 + #word
-      if TEXT[word] then
-        out[#out + 1] = "\\" .. word
-        while tex:match("^%s*{", i) do
-          local _, stop = group(tex, tex:match("^%s*()", i))
-          if not stop then break end
-          out[#out + 1] = tex:sub(i, stop - 1)
-          i = stop
-          if not word:match("newcommand$") then break end
-        end
-      elseif ALIAS[word] then
-        local value = ALIAS[word]
-        -- An alias may name another command here (\argmax, \tg).
-        out[#out + 1] = value:find("\\operatorname", 1, true) and M.expand(value) or value
-        if value:match("%a$") and tex:match("^%a", i) then out[#out + 1] = " " end
-      elseif COMMAND[word] then
-        out[#out + 1], i = COMMAND[word](tex, i)
+    if tex:sub(at, at) == "{" then
+      -- A decimal comma is tight in TeX. A command argument such as
+      -- \mathrm{,} or \text{,} must keep its braces.
+      if at > 1 and tex:sub(at - 1, at + 3):match("^%d{,}%d$") then
+        out[#out + 1] = "\\text{,}"
+        i = at + 3
       else
-        local how, stop = tex:match("^%s*\\(n?o?limits)()", i)
-        if how and BIG[word] and not tex:match("^%a", stop) then
-          out[#out + 1] = slot((how == "limits" and "limits(" or "scripts(") .. typst("\\" .. word) .. ")")
-          i = stop
-        elseif how == "limits" or how == "nolimits" then
+        out[#out + 1] = "{"
+        i = at + 1
+      end
+    else
+      local word = tex:match("^%a+", at + 1)
+      if not word then
+        out[#out + 1] = tex:sub(at, at + 1)
+        i = at + 2
+      else
+        i = at + 1 + #word
+        if TEXT[word] then
           out[#out + 1] = "\\" .. word
-          i = stop
+          while tex:match("^%s*{", i) do
+            local _, stop = group(tex, tex:match("^%s*()", i))
+            if not stop then break end
+            out[#out + 1] = tex:sub(i, stop - 1)
+            i = stop
+            if not word:match("newcommand$") then break end
+          end
+        elseif ALIAS[word] then
+          local value = ALIAS[word]
+          -- An alias may name another command here (\argmax, \tg).
+          out[#out + 1] = value:find("\\operatorname", 1, true) and M.expand(value) or value
+          if value:match("%a$") and tex:match("^%a", i) then out[#out + 1] = " " end
+        elseif COMMAND[word] then
+          out[#out + 1], i = COMMAND[word](tex, i)
         else
-          out[#out + 1] = "\\" .. word
+          local how, stop = tex:match("^%s*\\(n?o?limits)()", i)
+          if how and BIG[word] and not tex:match("^%a", stop) then
+            out[#out + 1] = slot((how == "limits" and "limits(" or "scripts(") .. typst("\\" .. word) .. ")")
+            i = stop
+          elseif how == "limits" or how == "nolimits" then
+            out[#out + 1] = "\\" .. word
+            i = stop
+          else
+            out[#out + 1] = "\\" .. word
+          end
         end
       end
     end
@@ -630,6 +642,7 @@ local function fragment(tex)
   -- Decimal comma ({,} -> \text{,}): a "," string joined to both numbers,
   -- without Typst's punctuation space (Typst ignores spaces around ",").
   inner = inner:gsub('%s*upright%(","%)%s*', '","')
+  inner = inner:gsub('%s*upright%(\\,%)%s*', '","')
   -- \frac{}{x}: an empty argument is an error in Typst.
   if inner:find("%(,") or inner:find(",%s*%)") then
     for _, name in ipairs({ "frac", "binom" }) do
@@ -865,10 +878,7 @@ function M.formula(tex, is_display)
   slots, display = {}, is_display
   flags = { grid = false, aligned = false }
   local ok, code = pcall(function()
-    -- {,} is the decimal comma in TeX; Typst treats "," as punctuation and
-    -- adds a space ("0, 9"). Rewrite it as \\text{,}; fragment() then gives the
-    -- comma the "normal" class.
-    local text = tex:gsub("{,}", "\\text{,}")
+    local text = tex
     local tag
     if text:find("\\tag", 1, true) then tag, text = take_tag(text) end
     if display then text = text:gsub("^%s*\\displaystyle%f[%A]", "") end

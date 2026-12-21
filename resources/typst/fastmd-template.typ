@@ -109,14 +109,14 @@
 
   // ---- Design ---------------------------------------------------------------
   let body-size = 11pt
-  let heading-sizes = (14.4pt, 13pt, 11pt, 11pt, 11pt, 11pt)
+  let heading-sizes = (17pt, 14pt, 12pt, 11pt, 11pt, 11pt)
   let heading-weights = ("bold", "semibold", "semibold", "semibold", "semibold", "semibold")
   // Space above and below headings, levels 1 to 4 (5 and 6 reuse level 4).
   let heading-gaps = (
-    (above: 2em, below: 1em),
-    (above: 1.2em, below: 0.8em),
-    (above: 1.0em, below: 0.7em),
-    (above: 0.9em, below: 0.6em),
+    (above: 1.55em, below: 0.7em),
+    (above: 1.3em, below: 0.6em),
+    (above: 1.05em, below: 0.5em),
+    (above: 0.9em, below: 0.45em),
   )
   let number-headings = false // true: 1., 1.1., like LaTeX \section
   let justify = true
@@ -160,7 +160,7 @@
 
   // Text and paragraphs: close to Typst's defaults.
   set text(font: body-font, size: body-size, lang: doc.lang)
-  set par(justify: justify, first-line-indent: 0pt, leading: 0.65em, spacing: 0.8em)
+  set par(justify: justify, first-line-indent: 0pt, leading: 0.65em, spacing: 0.75em)
 
   // Headings: more room above than below, so each heading belongs to the text
   // it introduces. Levels 5 and 6 use the level 4 spacing.
@@ -205,8 +205,8 @@
   // Long tables continue on the next page with their header repeated.
   // A Markdown table always starts with its header row.
   set table(
-    stroke: 0.4pt + luma(45%),
-    inset: (x: 6pt, y: 4pt),
+    stroke: 0.35pt + luma(62%),
+    inset: (x: 5pt, y: 4.5pt),
     fill: (_, y) => if y == 0 { fastmd-colors.head-fill },
   )
   show table.cell.where(y: 0): set text(weight: "semibold")
@@ -216,10 +216,15 @@
 
   show figure.caption: set text(size: 10pt)
 
-  // Images wider than the text area shrink to fit it.
+  // Limit the image box to the available width and page height, preserving
+  // both its proportions and the fit policy inside it.
+  let image-height = 0.9 * ((if pg.landscape { pg.width } else { pg.height }) - pg.margin.top - pg.margin.bottom)
+  set image(fit: "contain")
   show image: it => layout(size => {
-    if measure(it).width > size.width {
-      image(it.source, width: size.width, alt: it.alt)
+    let natural = measure(it)
+    if natural.width > size.width or natural.height > image-height {
+      let scale = calc.min(size.width / natural.width, image-height / natural.height)
+      image(it.source, width: natural.width * scale, height: natural.height * scale, fit: it.fit, alt: it.alt)
     } else {
       it
     }
@@ -249,14 +254,27 @@
       )
     }
   }
-  show raw.where(block: true): it => block(
-    width: 100%,
-    fill: fastmd-colors.block-fill,
-    stroke: 0.5pt + fastmd-colors.border,
-    inset: (x: 8pt, y: 6pt),
-    radius: 2pt,
-    it,
-  )
+  show raw.where(block: true): it => {
+    set par(justify: false)
+    // Long identifiers and URLs need break opportunities within a page.
+    let zero-width-space = "\u{200b}"
+    show regex("[^\\s" + zero-width-space + "]{24,}"): token => token.text.clusters().join(zero-width-space)
+    block(
+      width: 100%,
+      breakable: true,
+      fill: fastmd-colors.block-fill,
+      stroke: 0.5pt + fastmd-colors.border,
+      inset: (x: 8pt, y: 6pt),
+      radius: 2pt,
+      {
+        if it.lang != none and it.lang != "" {
+          block(sticky: true, below: 4pt, text(font: heading-font, size: 8pt, weight: "semibold",
+            fill: fastmd-colors.muted, upper(it.lang)))
+        }
+        it
+      },
+    )
+  }
 
   // Block quotes: indented with a thin rule. The spacing matches paragraphs,
   // so a heading above a quote keeps its gap as it does above a paragraph.

@@ -310,8 +310,9 @@ remote), footnotes, EPUB titles and the absence of private temp paths. Set
 exports, and `FASTMD_EXPORT_OUTPUT_DIR` to keep all outputs for inspection.
 Also build and run `TypstExportTest`: it checks the Typst writer output against
 the md2pdf regression patterns (math environments, decimal commas, table
-columns) and compiles it when Typst is installed; `FASTMD_TYPST_TEST_KEEP`
-keeps sample PDFs.
+columns) and compiles it when Typst is installed. Its loopback HTTP fixture
+checks Professional PDF's Qt Network image handling and standalone compilation
+from the published assets. `FASTMD_TYPST_TEST_KEEP` keeps sample PDFs.
 
 Known differences from the Pandoc 3.14 output FastMD shipped before, all
 reviewed: ODT bookmark ids lose Pandoc's `id_` prefix for headings that start

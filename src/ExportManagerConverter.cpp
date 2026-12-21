@@ -442,7 +442,7 @@ QString converterReaderFormat(bool emoji = true)
 QString typstReaderFormat()
 {
     return converterReaderFormat(false)
-        + QStringLiteral("+tex_math_double_backslash-citations-raw_tex-line_blocks-example_lists");
+        + QStringLiteral("+tex_math_double_backslash-citations-raw_tex-line_blocks-example_lists-implicit_figures");
 }
 
 // Tags fastmd-html.lua rebuilds; other documents do not pay for that filter.
@@ -694,8 +694,8 @@ bool ExportManager::markdownToTypstBody(const QString& markdown, const QString& 
         return fail(QObject::tr("The bundled document converter (tools\\weavon\\weavon.exe) is missing. "
                                 "Repair or reinstall FastMD."));
 
-    // Image paths stay as written: the Typst writer does not read images, and
-    // TypstExport resolves them against the document's folder afterwards.
+    // The Typst writer does not load images. The filter marks web image URLs
+    // and TypstExport resolves image references and stages assets afterwards.
     QTemporaryDir workDir;
     if (!workDir.isValid())
         return fail(QObject::tr("Could not create a temporary folder."));

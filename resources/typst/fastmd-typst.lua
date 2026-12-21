@@ -6,8 +6,7 @@
 --   <div style="break-after: page;"></div>   -> page break (#pagebreak)
 --   <br>                                      -> line break (#linebreak)
 --   <img src="..." alt="..." width="...">     -> image
---       alone in a paragraph/block it becomes a #figure captioned with alt,
---       inside a sentence an inline #image.
+--       alt text is kept as image metadata.
 --   Math and chemistry -> native Typst (fastmd-math.lua, fastmd-chemistry.lua,
 --       loaded with the first formula).
 --   ```mermaid -> #image("fastmd-mermaid:<source>"), which TypstExport
@@ -42,10 +41,31 @@ end
 local ENTITY = { amp = "&", lt = "<", gt = ">", quot = '"', apos = "'", nbsp = "\u{a0}" }
 
 local function attr_of(tag, name)
-  local value = tag:match("%s" .. name .. '%s*=%s*"([^"]*)"')
-    or tag:match("%s" .. name .. "%s*=%s*'([^']*)'")
-    or tag:match("%s" .. name .. "%s*=%s*([^%s\"'>]+)")
-  return value and value:gsub("&(%a+);", ENTITY) or nil
+  local rest = tag:match("^<[%w:-]+(.*)$") or ""
+  local at = 1
+  while true do
+    local key, after = rest:match("^%s*([%w_:-]+)()", at)
+    if not key then return nil end
+    local value, next_at
+    local start = rest:match("^%s*=%s*()", after)
+    if start then
+      value, next_at = rest:match('^"([^"]*)"()', start)
+      if not next_at then value, next_at = rest:match("^'([^']*)'()", start) end
+      if not next_at then value, next_at = rest:match("^([^%s\"'<>`]+)()", start) end
+      if not next_at then return nil end
+    end
+    if key:lower() == name and value then
+      return (value:gsub("&([#%w]+);", function(entity)
+        local point = tonumber(entity:match("^#(%d+)$") or "")
+          or tonumber(entity:match("^#[xX]([%da-fA-F]+)$") or "", 16)
+        if point and point > 0 and point <= 0x10ffff and not (point >= 0xd800 and point <= 0xdfff) then
+          return utf8.char(point)
+        end
+        return ENTITY[entity]
+      end))
+    end
+    at = next_at or after
+  end
 end
 
 local function is_br(text)
@@ -62,18 +82,22 @@ local function typst_str(s)
   return '"' .. s .. '"'
 end
 
--- HTML width (px, or a bare number) to Typst inches (96 px = 1 inch).
-local function width_in(tag)
-  local width = attr_of(tag, "width")
-  if not width then
-    return nil
+local function image_dimension(tag, style, name)
+  local value = style:match("[;%s]" .. name .. "%s*:%s*([^;]+)") or attr_of(tag, name) or ""
+  local amount, unit = value:match("^%s*(%d+%.?%d*)%s*(%%?%a*)%s*$")
+  amount = tonumber(amount)
+  if not amount or amount <= 0 or amount > 100000 then return nil end
+  if unit == "px" or unit == "" then
+    return string.format("%.3fin", amount / 96)
   end
-  local px = width:match("^%s*(%d+%.?%d*)%s*px%s*$")
-    or width:match("^%s*(%d+%.?%d*)%s*$")
-  if not px then
-    return nil
+  if (unit == "%" and name == "width") or unit == "in" or unit == "pt" or unit == "cm" or unit == "mm" then
+    return string.format("%.3f%s", amount, unit)
   end
-  return string.format("%.3fin", tonumber(px) / 96)
+end
+
+local function remote_image(src)
+  local lower = src:lower()
+  return lower:match("^https?://") or lower:match("^//")
 end
 
 -- Typst code for the image of an <img> tag, or nil without a src.
@@ -83,27 +107,17 @@ local function image_call(tag)
     return nil
   end
   local alt = attr_of(tag, "alt") or ""
-  local args = { typst_str(src) }
-  local w = width_in(tag)
-  if w then
-    table.insert(args, "width: " .. w)
-  end
+  local args = { typst_str(remote_image(src) and "fastmd-remote:" .. src or src) }
+  local style = ";" .. (attr_of(tag, "style") or ""):lower()
+  local w = image_dimension(tag, style, "width")
+  local h = image_dimension(tag, style, "height")
+  if w then table.insert(args, "width: " .. w) end
+  if h then table.insert(args, "height: " .. h) end
+  if w and h then table.insert(args, 'fit: "contain"') end
   if alt ~= "" then
     table.insert(args, "alt: " .. typst_str(alt))
   end
   return "image(" .. table.concat(args, ", ") .. ")"
-end
-
-local function figure_call(tag)
-  local img = image_call(tag)
-  if not img then
-    return nil
-  end
-  local alt = attr_of(tag, "alt") or ""
-  if alt == "" then
-    return "#figure(" .. img .. ")"
-  end
-  return "#figure(" .. img .. ", caption: [#" .. typst_str(alt) .. "])"
 end
 
 -- ---------------------------------------------------------------------------
@@ -223,31 +237,6 @@ local function colored(content, style, name)
   return (color or back) and content or nil
 end
 
--- A paragraph (Para or Plain, e.g. inside <p align="center">) holding only an
--- <img> tag becomes a captioned figure.
-local function single_image_block(el)
-  if #el.content > 5 then
-    return nil
-  end
-  local items = {}
-  for _, inl in ipairs(el.content) do
-    if inl.t ~= "Space" and inl.t ~= "SoftBreak" then
-      table.insert(items, inl)
-    end
-  end
-  if #items ~= 1 then
-    return nil
-  end
-  local inl = items[1]
-  if inl.t == "RawInline" and inl.format == "html" and is_img(trim(inl.text)) then
-    local code = figure_call(trim(inl.text))
-    if code then
-      return pandoc.RawBlock("typst", code)
-    end
-  end
-  return nil
-end
-
 -- Inline HTML arrives as separate opening and closing tags; pair them and use
 -- the native element. Tags without a partner are left alone (and dropped).
 local INLINE_TAGS = {
@@ -363,8 +352,6 @@ local function html_text(el)
     return nil
   end
   if el.t == "Para" or el.t == "Plain" then
-    local image = single_image_block(el)
-    if image then return image end
   end
   if el.content and el.t ~= "DefinitionList" and el.t ~= "LineBlock" then
     el.content = el.content:walk({ Inlines = pair_tags })
@@ -449,7 +436,7 @@ function main.Div(el)
     or style:find("break%-after%s*:%s*page") ~= nil
     or style:find("page%-break%-after%s*:%s*always") ~= nil
   local align = (el.attributes.align or style:match("text%-align%s*:%s*(%a+)") or ""):lower()
-  if align ~= "center" and align ~= "right" then align = nil end
+  if align ~= "center" and align ~= "right" and align ~= "left" and align ~= "justify" then align = nil end
   if (not before and not after and not align) or el.identifier ~= "" then
     return nil
   end
@@ -458,7 +445,9 @@ function main.Div(el)
     table.insert(blocks, pandoc.RawBlock("typst", "#pagebreak()"))
   end
   if align then
-    table.insert(blocks, pandoc.RawBlock("typst", "#align(" .. align .. ")["))
+    local justify = align == "justify"
+    table.insert(blocks, pandoc.RawBlock("typst", "#align(" .. (justify and "left" or align)
+      .. ")[#set par(justify: " .. tostring(justify) .. ")"))
   end
   for _, b in ipairs(el.content) do
     table.insert(blocks, b)
@@ -599,6 +588,13 @@ function main.RawInline(el)
   return nil
 end
 
+function main.Image(el)
+  if remote_image(el.src) then
+    el.src = "fastmd-remote:" .. el.src
+    return el
+  end
+end
+
 function main.RawBlock(el)
   if el.format ~= "html" then
     return nil
@@ -606,12 +602,6 @@ function main.RawBlock(el)
   local text = trim(el.text)
   if is_br(text) then
     return pandoc.RawBlock("typst", "#linebreak()")
-  end
-  if is_img(text) then
-    local code = figure_call(text)
-    if code then
-      return pandoc.RawBlock("typst", code)
-    end
   end
   local inline = main.RawInline(pandoc.RawInline("html", text))
   return inline and pandoc.Plain({ inline }) or nil

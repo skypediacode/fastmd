@@ -6,14 +6,20 @@
 #include "ExportManager.h"
 #include "TypstDiagrams.h"
 
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QDeadlineTimer>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
+#include <QImageReader>
 #include <QLoggingCategory>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
 #include <QObject>
 #include <QProcess>
 #include <QRegularExpression>
@@ -21,7 +27,11 @@
 #include <QSet>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QUrl>
+#include <QXmlStreamReader>
+
+#include <memory>
 
 // Stage timings: QT_LOGGING_RULES="fastmd.typst.debug=true".
 Q_LOGGING_CATEGORY(lcTypst, "fastmd.typst", QtWarningMsg)
@@ -106,6 +116,154 @@ bool isRemote(const QString& source)
     return url.scheme().size() > 1 && url.scheme() != QStringLiteral("file");
 }
 
+constexpr qsizetype kImageBytes = 8 * 1024 * 1024;
+constexpr qsizetype kAssetBytes = 64 * 1024 * 1024;
+
+bool cancelled(const std::atomic_bool* cancel)
+{
+    return AppShutdown::started() || (cancel && cancel->load());
+}
+
+bool isWebImageUrl(const QUrl& url)
+{
+    return url.isValid() && !url.host().isEmpty() && url.userInfo().isEmpty()
+        && (url.scheme() == QStringLiteral("http") || url.scheme() == QStringLiteral("https"));
+}
+
+class RemoteImages
+{
+public:
+    QByteArray fetch(QUrl url, const std::atomic_bool* cancel)
+    {
+        if (!isWebImageUrl(url) || m_requests >= 64 || m_remaining <= 0 || cancelled(cancel))
+            return {};
+        if (!m_network) {
+            m_network = std::make_unique<QNetworkAccessManager>();
+            m_deadline = QDeadlineTimer(30000);
+        }
+        QDeadlineTimer imageDeadline(10000);
+        for (int redirects = 0; redirects <= 5; ++redirects) {
+            const qint64 remainingMs = qMin(m_deadline.remainingTime(), imageDeadline.remainingTime());
+            if (remainingMs <= 0 || m_requests >= 64 || m_remaining <= 0 || cancelled(cancel))
+                break;
+            ++m_requests;
+            QNetworkRequest request(url);
+            request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+            request.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
+            request.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
+            request.setAttribute(QNetworkRequest::AuthenticationReuseAttribute, QNetworkRequest::Manual);
+            request.setRawHeader("Accept", "image/*");
+            request.setTransferTimeout(int(remainingMs));
+            std::unique_ptr<QNetworkReply> reply(m_network->get(request));
+            reply->setReadBufferSize(64 * 1024);
+            QByteArray bytes;
+            const qsizetype limit = qMin(kImageBytes, m_remaining);
+            QEventLoop loop;
+            QTimer deadline;
+            deadline.setSingleShot(true);
+            QTimer cancellation;
+            const auto drain = [&] {
+                if (reply->error() != QNetworkReply::NoError)
+                    return;
+                bytes += reply->read(limit - bytes.size() + 1);
+                if (bytes.size() > limit)
+                    reply->abort();
+            };
+            QObject::connect(reply.get(), &QNetworkReply::readyRead, &loop, drain);
+            QObject::connect(reply.get(), &QNetworkReply::metaDataChanged, &loop, [&] {
+                if (reply->header(QNetworkRequest::ContentLengthHeader).toLongLong() > limit)
+                    reply->abort();
+            });
+            QObject::connect(reply.get(), &QNetworkReply::finished, &loop, &QEventLoop::quit);
+            QObject::connect(&deadline, &QTimer::timeout, reply.get(), &QNetworkReply::abort);
+            QObject::connect(&cancellation, &QTimer::timeout, &loop, [&] {
+                if (cancelled(cancel))
+                    reply->abort();
+            });
+            if (!reply->isFinished()) {
+                deadline.start(int(remainingMs));
+                cancellation.start(100);
+                loop.exec();
+            }
+            // Drain any final bytes without aborting an already finished reply.
+            if (reply->error() == QNetworkReply::NoError)
+                bytes += reply->read(limit - bytes.size() + 1);
+            m_remaining -= bytes.size();
+            if (reply->error() != QNetworkReply::NoError || bytes.size() > limit || cancelled(cancel))
+                break;
+            const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            if (status >= 200 && status < 300)
+                return bytes;
+            const QUrl target = reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl();
+            const QUrl next = url.resolved(target);
+            if (target.isEmpty() || !isWebImageUrl(next)
+                || (url.scheme() == QStringLiteral("https") && next.scheme() != url.scheme()))
+                break;
+            url = next;
+        }
+        return {};
+    }
+
+private:
+    std::unique_ptr<QNetworkAccessManager> m_network;
+    QDeadlineTimer m_deadline;
+    qsizetype m_remaining = kAssetBytes;
+    int m_requests = 0;
+};
+
+QString imageExtension(QByteArray& bytes)
+{
+    QBuffer buffer(&bytes);
+    if (!buffer.open(QIODevice::ReadOnly))
+        return {};
+    QImageReader reader(&buffer);
+    reader.setDecideFormatFromContent(true);
+    const QByteArray format = reader.format();
+    if (format == "svg" || format.isEmpty()) {
+        // Both Qt and Typst can resolve file-backed SVG image references.
+        // Validate the XML before handing downloaded or embedded SVG to either.
+        QXmlStreamReader xml(bytes);
+        bool svg = false;
+        while (!xml.atEnd()) {
+            xml.readNext();
+            if (xml.isDTD())
+                return {};
+            if (!xml.isStartElement())
+                continue;
+            if (!svg) {
+                if (xml.name() != u"svg" || xml.namespaceUri() != u"http://www.w3.org/2000/svg")
+                    return {};
+                svg = true;
+            }
+            for (const QXmlStreamAttribute& attr : xml.attributes()) {
+                if (attr.name() != u"href")
+                    continue;
+                const QStringView href = attr.value().trimmed();
+                if (!href.isEmpty() && !href.startsWith(u'#'))
+                    return {};
+            }
+        }
+        return svg && !xml.hasError() ? QStringLiteral("svg") : QString();
+    }
+    if (format == "svgz")
+        return {};
+    const QSize size = reader.size();
+    if (size.isEmpty() || qint64(size.width()) * size.height() > 16 * 1024 * 1024)
+        return {};
+    // Verify the first frame before handing untrusted bytes to Typst.
+    const QImage image = reader.read();
+    if (image.isNull())
+        return {};
+    if (format == "png" || format == "jpeg" || format == "gif" || format == "webp")
+        return format == "jpeg" ? QStringLiteral("jpg") : QString::fromLatin1(format);
+    QByteArray png;
+    QBuffer output(&png);
+    if (!output.open(QIODevice::WriteOnly) || !image.save(&output, "PNG") || png.size() > kImageBytes)
+        return {};
+    bytes = std::move(png);
+    return QStringLiteral("png");
+}
+
 // The local file an image source names, or empty.
 QString resolveLocal(const QString& source, const QString& documentDir)
 {
@@ -120,13 +278,19 @@ QString resolveLocal(const QString& source, const QString& documentDir)
     };
     if (source.startsWith(QStringLiteral("file:"), Qt::CaseInsensitive))
         return existing(QUrl(source).toLocalFile());
-    QString path = source;
-    const qsizetype query = path.indexOf(u'?');
-    if (query > 0)
-        path.truncate(query);
-    QString found = existing(path);
-    if (found.isEmpty() && path.contains(u'%'))
-        found = existing(QUrl::fromPercentEncoding(path.toUtf8()));
+    const auto lookup = [&existing](const QString& path) {
+        QString found = existing(path);
+        if (found.isEmpty() && path.contains(u'%'))
+            found = existing(QUrl::fromPercentEncoding(path.toUtf8()));
+        return found;
+    };
+    QString found = lookup(source);
+    if (found.isEmpty()) {
+        static const QRegularExpression suffixRe(QStringLiteral("[?#]"));
+        const qsizetype suffix = source.indexOf(suffixRe);
+        if (suffix > 0)
+            found = lookup(source.left(suffix));
+    }
     return found;
 }
 
@@ -389,7 +553,7 @@ OutputPaths outputPaths(const QString& pdfPath)
 
 ImageRewrite rewriteImages(const QString& body, const QString& documentDir,
                            const QString& outputDir, const QString& assetsName,
-                           const QString& temporaryDir)
+                           const QString& temporaryDir, const std::atomic_bool* cancel)
 {
     ImageRewrite result;
     if (!body.contains(QStringLiteral("image("))) {
@@ -397,47 +561,84 @@ ImageRewrite rewriteImages(const QString& body, const QString& documentDir,
         result.compileBody = body;
         return result;
     }
-    static const QRegularExpression imageRe(
-        QStringLiteral(R"re((?<=[#(])image\(\s*"((?:[^"\\]|\\.)*)")re"));
+    static const QRegularExpression imageRe(QStringLiteral(
+        R"re((?<![\\`])(?<ticks>`+)(?!`)[\s\S]*?(?<!`)\k<ticks>(?!`)(*SKIP)(*F)|)re"
+        R"re((?<=[#(])image\(\s*"(?<path>[^"\\]*+(?:\\.[^"\\]*+)*+)")re"));
+    const QString remotePrefix = QStringLiteral("fastmd-remote:");
     const QDir output(outputDir);
     QHash<QString, QString> assetBySource;
     QSet<QString> taken;
+    RemoteImages downloads;
+    qsizetype generatedBytesLeft = kAssetBytes;
+    const auto storeGenerated = [&](const QString& key, const QString& baseName, QByteArray bytes) {
+        QString name;
+        if (!bytes.isEmpty() && bytes.size() <= kImageBytes) {
+            const QString type = imageExtension(bytes);
+            if (!type.isEmpty() && bytes.size() <= generatedBytesLeft) {
+                name = uniqueAssetName(baseName + u'.' + type, taken);
+                generatedBytesLeft -= bytes.size();
+                result.generated.append({ name, std::move(bytes) });
+            }
+        }
+        assetBySource.insert(key, name);
+        return name;
+    };
     qsizetype last = 0;
     QRegularExpressionMatchIterator it = imageRe.globalMatch(body);
     while (it.hasNext()) {
+        if (cancelled(cancel))
+            return {};
         const QRegularExpressionMatch match = it.next();
         const qsizetype callStart = match.capturedStart();      // "image("
-        const qsizetype quoteStart = match.capturedStart(1) - 1; // the path's opening quote
+        const qsizetype quoteStart = match.capturedStart(u"path") - 1; // the path's opening quote
         const qsizetype quoteEnd = match.capturedEnd();          // past its closing quote
         if (callStart < last)
             continue;
-        const QString source = unescapeString(match.capturedView(1));
+        QString source = unescapeString(match.capturedView(u"path"));
+        const bool download = source.startsWith(remotePrefix);
+        if (download)
+            source.remove(0, remotePrefix.size());
         const auto append = [&result](const QString& text) {
             result.publishBody += text;
             result.compileBody += text;
         };
 
-        if (source.startsWith(QStringLiteral("data:"), Qt::CaseInsensitive)) {
-            static const QRegularExpression dataRe(
-                QStringLiteral(R"(^data:image/([A-Za-z0-9.+-]+);base64,)"),
-                QRegularExpression::CaseInsensitiveOption);
-            const QRegularExpressionMatch data = dataRe.match(source);
-            const QByteArray bytes = data.hasMatch()
-                ? QByteArray::fromBase64(source.mid(data.capturedEnd()).toLatin1()) : QByteArray();
-            if (!bytes.isEmpty()) {
-                const QString key = QStringLiteral("data:") + QString::number(qHash(bytes), 16)
-                                  + QLatin1Char(':') + QString::number(bytes.size());
-                QString name = assetBySource.value(key);
-                if (name.isEmpty()) {
-                    QString type = data.captured(1).toLower();
-                    if (type == QStringLiteral("jpeg"))
-                        type = QStringLiteral("jpg");
-                    else if (type == QStringLiteral("svg+xml"))
-                        type = QStringLiteral("svg");
-                    name = uniqueAssetName(QStringLiteral("image.") + type, taken);
-                    assetBySource.insert(key, name);
-                    result.generated.append({ name, bytes });
+        const bool embedded = source.startsWith(QStringLiteral("data:"), Qt::CaseInsensitive);
+        if (embedded || download) {
+            QUrl url;
+            QByteArray bytes;
+            QString key;
+            if (download) {
+                url = QUrl(source.startsWith(QStringLiteral("//")) ? QStringLiteral("https:") + source : source);
+                url.setFragment(QString());
+                key = url.toString(QUrl::FullyEncoded);
+            } else if (source.size() <= kImageBytes * 3 + 128) {
+                static const QRegularExpression dataRe(
+                    QStringLiteral(R"(^data:image/[A-Za-z0-9.+-]+(?:;charset=[A-Za-z0-9_-]+)?(;base64)?,)"),
+                    QRegularExpression::CaseInsensitiveOption);
+                const QRegularExpressionMatch data = dataRe.match(source);
+                if (data.hasMatch()) {
+                    const auto payload = QStringView(source).mid(data.capturedEnd());
+                    if (data.hasCaptured(1)) {
+                        if (payload.size() <= (kImageBytes + 2) / 3 * 4)
+                            bytes = QByteArray::fromBase64(payload.toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
+                    } else {
+                        bytes = QByteArray::fromPercentEncoding(payload.toUtf8());
+                    }
+                    if (!bytes.isEmpty() && bytes.size() <= kImageBytes)
+                        key = QStringLiteral("data:") + QString::fromLatin1(
+                            QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
                 }
+            }
+            QString name = assetBySource.value(key);
+            if (!key.isEmpty() && !assetBySource.contains(key)) {
+                if (download)
+                    bytes = downloads.fetch(url, cancel);
+                if (cancelled(cancel))
+                    return {};
+                name = storeGenerated(key, QStringLiteral("image"), std::move(bytes));
+            }
+            if (!name.isEmpty()) {
                 const QString path = assetsName + QLatin1Char('/') + name;
                 append(body.mid(last, quoteStart - last) + stringLiteral(path));
                 last = quoteEnd;
@@ -445,8 +646,32 @@ ImageRewrite rewriteImages(const QString& body, const QString& documentDir,
             }
         }
 
-        const QString local = isRemote(source) || source.startsWith(QStringLiteral("data:"))
+        const bool remote = !embedded && (download || isRemote(source));
+        QString local = remote || embedded
             ? QString() : resolveLocal(source, documentDir);
+        bool conversionFailed = false;
+        if (!local.isEmpty()) {
+            static const QSet<QString> transcode { QStringLiteral("bmp"), QStringLiteral("dib"),
+                QStringLiteral("ico"), QStringLiteral("tif"), QStringLiteral("tiff"), QStringLiteral("avif") };
+            if (transcode.contains(QFileInfo(local).suffix().toLower())) {
+                const QString key = local.toCaseFolded();
+                QString name = assetBySource.value(key);
+                if (!assetBySource.contains(key)) {
+                    QFile file(local);
+                    QByteArray bytes;
+                    if (file.size() <= kImageBytes && file.open(QIODevice::ReadOnly))
+                        bytes = file.read(kImageBytes + 1);
+                    name = storeGenerated(key, QFileInfo(local).completeBaseName(), std::move(bytes));
+                }
+                if (!name.isEmpty()) {
+                    append(body.mid(last, quoteStart - last) + stringLiteral(assetsName + u'/' + name));
+                    last = quoteEnd;
+                    continue;
+                }
+                local.clear();
+                conversionFailed = true;
+            }
+        }
         if (local.isEmpty()) {
             const qsizetype end = callEnd(body, callStart + 5);
             if (end < 0) {
@@ -455,13 +680,21 @@ ImageRewrite rewriteImages(const QString& body, const QString& documentDir,
                 continue;
             }
             QString replacement;
-            if (isRemote(source)) {
-                result.warnings << QObject::tr("Remote image not downloaded: %1").arg(source);
-                replacement = QStringLiteral("link(%1, %2)")
-                    .arg(stringLiteral(source), placeholder(QObject::tr("[Image: %1]").arg(source)));
-            } else if (source.startsWith(QStringLiteral("data:"))) {
+            if (remote) {
+                const QUrl address(source.startsWith(QStringLiteral("//"))
+                                       ? QStringLiteral("https:") + source : source);
+                const QString label = address.isValid() ? address.toString(QUrl::RemoveUserInfo)
+                                                         : QObject::tr("invalid address");
+                result.warnings << QObject::tr("Remote image could not be loaded: %1").arg(label);
+                replacement = placeholder(QObject::tr("[Image: %1]").arg(label));
+                if (isWebImageUrl(address))
+                    replacement = QStringLiteral("link(%1, %2)").arg(stringLiteral(address.toString()), replacement);
+            } else if (embedded) {
                 result.warnings << QObject::tr("An embedded image could not be decoded and was left out.");
                 replacement = placeholder(QObject::tr("[Embedded image]"));
+            } else if (conversionFailed) {
+                result.warnings << QObject::tr("Image could not be converted: %1").arg(source);
+                replacement = placeholder(QObject::tr("[Image: %1]").arg(source));
             } else {
                 result.warnings << QObject::tr("Image not found: %1").arg(source);
                 replacement = placeholder(QObject::tr("[Image not found: %1]").arg(source));
@@ -476,7 +709,8 @@ ImageRewrite rewriteImages(const QString& body, const QString& documentDir,
         const QString relative = output.relativeFilePath(local);
         const bool temporary = !temporaryDir.isEmpty()
             && local.startsWith(QDir::cleanPath(temporaryDir) + QLatin1Char('/'), Qt::CaseInsensitive);
-        if (!temporary && !QDir::isAbsolutePath(relative) && !relative.startsWith(QStringLiteral("../"))
+        if (!temporary && !relative.startsWith(assetsName + QLatin1Char('/'), Qt::CaseInsensitive)
+            && !QDir::isAbsolutePath(relative) && !relative.startsWith(QStringLiteral("../"))
             && relative != QStringLiteral("..")) {
             publishPath = relative;
             compilePath = QStringLiteral("../") + relative;
@@ -542,6 +776,7 @@ bool isBuiltInTemplateText(const QByteArray& text, const QByteArray& currentBuil
     // the outgoing version here whenever fastmd-template.typ changes, so an
     // unedited copy of it is not mistaken for a custom template.
     static const char* const earlier[] = {
+        "0cafe76963b6836082c7c8719e1c0214ccdd0cc7f3fac24fbc5868faeca1a439",
         "3d0b308a90a8945d88fd697df1f39913da786a81e41cfc2cb3c846a88a3ec52c",
         "0bee8886247fbe67888cb576df31544d9d7decac801a5c9fa0cb467a26b9c3b5",
         "0a2ec61d1f972b33d1e0a5ccec745ad374321a98d50a1d129b25a2b72afc8298",
@@ -796,7 +1031,9 @@ bool run(const Job& sourceJob, QString* error, QStringList* warnings, bool* comp
     const QString documentDir = job.documentPath.isEmpty() ? QString()
                                                            : QFileInfo(job.documentPath).absolutePath();
     const ImageRewrite images = rewriteImages(body, documentDir, outputDir, paths.assetsName,
-                                              diagramDir.path());
+                                              diagramDir.path(), cancel);
+    if (cancelled(cancel))
+        return false;
     if (warnings)
         for (const QString& warning : images.warnings) {
             if (!warnings->contains(warning))

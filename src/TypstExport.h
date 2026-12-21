@@ -76,9 +76,8 @@ OutputPaths outputPaths(const QString& pdfPath);
 // Image references of the converter's Typst output, made valid for the .typ
 // written to `outputDir`: images inside that folder keep a relative path,
 // other local images are copied to the assets folder, and images Typst cannot
-// read (remote, missing) become a visible placeholder. Embedded base64 data:
-// images are written to the assets folder too. Files in `temporaryDir` are
-// always copied.
+// read become a visible placeholder. Downloaded and embedded images belong
+// in the assets folder, as do files in `temporaryDir`.
 struct ImageRewrite {
     QString publishBody;  // for <outputDir>/Report.typ
     QString compileBody;  // for a staging folder one level below outputDir
@@ -89,7 +88,7 @@ struct ImageRewrite {
 };
 ImageRewrite rewriteImages(const QString& body, const QString& documentDir,
                            const QString& outputDir, const QString& assetsName,
-                           const QString& temporaryDir = {});
+                           const QString& temporaryDir = {}, const std::atomic_bool* cancel = nullptr);
 
 QString assemble(const QString& settingsBlock, const QString& templateText, const QString& body);
 
