@@ -1,9 +1,9 @@
 Copyright (c) 2014--2024, John MacFarlane
 
 These files are equal to the files of the data/templates directory of Pandoc 3.14.
-Weavon copied them from Pandoc 3.13, and COPYRIGHT of Pandoc 3.13 says that
-they are dual-licensed as GPL (v2 or higher) or, at the option of the
-recipient, the BSD 3-clause license. Weavon uses the BSD 3-clause option.
+COPYRIGHT of Pandoc 3.14 says that they are dual-licensed as GPL (v2 or
+higher) or, at the option of the recipient, the BSD 3-clause license. Weavon
+uses the BSD 3-clause option.
 
 All rights reserved.
 

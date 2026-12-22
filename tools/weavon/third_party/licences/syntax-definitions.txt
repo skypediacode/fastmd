@@ -22,7 +22,8 @@ comments.xml: licence MIT (license="MIT")
 commonlisp.xml: licence MIT (license="MIT")
   Copyright: Dominik Haumann (dhaumann@kde.org)
 csv.xml: licence MIT (license="MIT")
-  Copyright: Jonathan Poelen (jonathan.poelen@gmail.com)
+  Copyright 2026 Weavon contributors, changes for the CSV highlighting of Pandoc 3.14
+  Copyright: Jonathan Poelen (jonathan.poelen@gmail.com), modified by Weavon contributors
 dart.xml: licence MIT (license="MIT")
   Copyright: Waqar Ahmed (waqar.17a@gmail.com)
 default.xml: licence MIT (license="MIT")

@@ -131,7 +131,7 @@ Reads both upstream release feeds and reports what you have pinned against
 what's available. Changes nothing.
 
 ```
-  Weavon  0.3.1 is current.
+  Weavon  0.3.2 is current.
   AnyDoc  0.2.5 is current.
 ```
 
@@ -140,9 +140,9 @@ what's available. Changes nothing.
 Open **`scripts\sync-bundled-tools.ps1`** and edit the param block at the top:
 
 ```powershell
-[string]$WeavonVersion = "0.3.1",   # https://github.com/weavon/weavon/releases
-[string]$WeavonArchiveSha256 = "cb9502f9...", # SHA256SUMS.txt of that release
-[string]$WeavonCommit = "0ce19776ae9622901799575d434fa10d1dd47cd8",
+[string]$WeavonVersion = "0.3.2",   # https://github.com/weavon/weavon/releases
+[string]$WeavonArchiveSha256 = "92f5db52...", # SHA256SUMS.txt of that release
+[string]$WeavonCommit = "41bbdc4b3bd28f93251314496dbd6c2b802cecfb",
 [string]$AnyDocVersion = "0.2.5",   # https://crates.io/crates/anydoc/versions
 ```
 
@@ -236,26 +236,31 @@ the only edit you make.
   Git, Rust stable 1.97.1 with the `aarch64-pc-windows-msvc` target, and the MSVC
   ARM64 cross compiler and Windows SDK. No Rust tooling ships to users.
 
-  The ARM64 sync uses upstream v0.3.1 commit
-  `0ce19776ae9622901799575d434fa10d1dd47cd8`, default features, and the
+  The ARM64 sync uses upstream v0.3.2 commit
+  `41bbdc4b3bd28f93251314496dbd6c2b802cecfb`, default features, and the
   `dist` profile. It sets `WEAVON_ZOPFLI=1` and `RUSTFLAGS` to
-  `-Cllvm-args=-homogeneous-prolog-epilog -Cllvm-args=-machine-outliner-reruns=1 -C link-arg=/OPT:REF -C link-arg=/OPT:ICF=5 -C link-arg=/INCREMENTAL:NO -C link-arg=/DEBUG:NONE`, then runs:
+  `-Cllvm-args=-homogeneous-prolog-epilog -Cllvm-args=-machine-outliner-reruns=1 -C link-arg=/OPT:REF -C link-arg=/OPT:ICF=5 -C link-arg=/INCREMENTAL:NO -C link-arg=/DEBUG:NONE`, plus `--remap-path-prefix` for the Cargo registry
+  and source folder (as upstream does, so the binary does not name the builder's
+  profile), then runs:
 
   ```powershell
   cargo +stable build --locked --profile dist --target aarch64-pc-windows-msvc -p weavon-cli --bin weavon
   ```
 
+  Default features since v0.3.2 include `pdf-edit`, `office-edit` and `index`,
+  which FastMD does not call; they are kept so both architectures ship the same
+  program. `build-weavon-source/` must be a git checkout or absent.
   Upstream's checked-in toolchain pin is 1.99.1; this cross-build uses the
   installed 1.97.1 instead and rejects a different stable version. Reassess
   that pin, the release workflow and supported targets when upgrading Weavon.
   This build's ARM64 executable SHA-256 is
-  `49e524f4065c5bc5c3c7ca26ff7d7fcee20ed64ac5984a0b879302361a4e6f89`;
+  `bb429b1130a1d1a744c91af4b141eb2543501617f26adc36e5724074356b4eff`;
   `Get-FileHash tools\weavon-arm64\weavon.exe -Algorithm SHA256` verifies it.
   Packaging includes the matching Microsoft VC143 redistributable
   `vcruntime140.dll` beside the converter and also retains the identical copy
   beside FastMD.exe for the normal application runtime. Both copies are
   verified by SHA-256 and PE architecture (ARM64 runtime SHA-256
-  `d8a8513921544569837e400d37cc71302819967aefa932266a7ecb41dbaf9`);
+  `d8a8513921544569837e400d37cc71302819967ae6defa932266a7ecb41dbaf9`);
   the converter resolves its copy from its own executable directory, and the
   application resolves the root copy from its own directory. Its other imports
   are Windows system/API-set and universal CRT components, not additional
@@ -287,7 +292,7 @@ Most upgrades are boring. These are the ones that aren't.
 The release has no `x86_64-pc-windows-msvc.zip` asset, the version doesn't
 exist, or the pinned hash was not updated with the version. Check the
 [releases page](https://github.com/weavon/weavon/releases) — the tag carries a
-`v` prefix (`v0.3.1`) and `SHA256SUMS.txt` lists the archive hash.
+`v` prefix (`v0.3.2`) and `SHA256SUMS.txt` lists the archive hash.
 
 ### Weavon: a new version changes output
 
@@ -330,11 +335,22 @@ highlighting added about 0.09 s and display-math splitting added about 4.2 s.
 Documents without these markers skip both Lua passes and the display-math
 preprocessor.
 
-Weavon v0.3.1 uses Windows' `curl.exe` to download images. Export runs on the
+Weavon v0.3.2 uses Windows' `curl.exe` to download images. Export runs on the
 export thread pool. On application shutdown or converter timeout, FastMD stops
 the converter and its downloaders and discards staged output. Failed downloads
 can still produce a document with missing images. Weavon's warnings are logged
 and the GUI currently reports success if the file was produced.
+
+Since v0.3.2 the writers decode `%xx` in image paths, so images in folders or
+files with spaces embed in DOCX, ODT and RTF (guarded by
+`ConverterExportTest::encodedImagePaths`). The Typst writer decodes web
+addresses too, which breaks signed URLs, so `fastmd-typst.lua` escapes `%` in
+image sources before the writer sees them; `TypstExportTest` checks the request
+that reaches the server.
+
+Checked against v0.3.2 and still needed: the RTF and ODT table patches, the RTF
+`<mark>` sentinel, and the `\displaystyle`, nested `\frac` and `#divider()`
+handling in `resources/typst/`.
 
 ### Rolling back to Pandoc
 

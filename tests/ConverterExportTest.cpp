@@ -177,6 +177,7 @@ private slots:
     void odtDisplayMath();
     void odtHighlight();
     void remoteImages();
+    void encodedImagePaths();
     void minimalDocuments();
     void largeDocument();
     void timedDocument();
@@ -821,6 +822,26 @@ void ConverterExportTest::remoteImages()
     QVERIFY(exportTo(QStringLiteral("RTF"), QStringLiteral("![remote](%1)\n").arg(url), QString(), unsaved));
     QCOMPARE(rtfText(readFile(unsaved)).count(QStringLiteral("\\pngblip")), 1);
 
+}
+
+void ConverterExportTest::encodedImagePaths()
+{
+    writePng(m_docDir + QStringLiteral("/sub/my picture.png"), Qt::blue);
+    const QString markdown = QStringLiteral("![angle](<sub/my picture.png>)\n\n![escaped](sub/my%20picture.png)\n");
+
+    const QString docx = m_outDir + QStringLiteral("/spaced.docx");
+    QVERIFY(exportTo(QStringLiteral("DOCX"), markdown, m_docPath, docx));
+    QCOMPARE(QString::fromUtf8(readZip(docx).value(QStringLiteral("word/document.xml")))
+                 .count(QStringLiteral("<w:drawing>")), 2);
+
+    const QString odt = m_outDir + QStringLiteral("/spaced.odt");
+    QVERIFY(exportTo(QStringLiteral("ODT"), markdown, m_docPath, odt));
+    QCOMPARE(QString::fromUtf8(readZip(odt).value(QStringLiteral("content.xml")))
+                 .count(QStringLiteral("<draw:image ")), 2);
+
+    const QString rtf = m_outDir + QStringLiteral("/spaced.rtf");
+    QVERIFY(exportTo(QStringLiteral("RTF"), markdown, m_docPath, rtf));
+    QCOMPARE(rtfText(readFile(rtf)).count(QStringLiteral("\\pngblip")), 2);
 }
 
 void ConverterExportTest::cancelledRtfPreservesDestination()

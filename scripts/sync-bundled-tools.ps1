@@ -14,9 +14,9 @@ param(
     # (without its leading "v"). Change it together with the archive digest
     # below, copied from that release's SHA256SUMS.txt.
     # Releases: https://github.com/weavon/weavon/releases
-    [string]$WeavonVersion = "0.3.1",
-    [string]$WeavonArchiveSha256 = "cb9502f9d928cff9c946f84203c508c08a7b5a6a25e6d35936691f5b72c73710",
-    [string]$WeavonCommit = "0ce19776ae9622901799575d434fa10d1dd47cd8",
+    [string]$WeavonVersion = "0.3.2",
+    [string]$WeavonArchiveSha256 = "92f5db52bcf80481eea0c924f81c9cc408882e97c93b972f79776dee196345d9",
+    [string]$WeavonCommit = "41bbdc4b3bd28f93251314496dbd6c2b802cecfb",
 
     # AnyDoc is a crates.io *library*, so there is no binary to download: this
     # pins the crate that tools\anydoc-wrapper compiles against, and the
@@ -187,8 +187,9 @@ function Sync-Arm64Weavon {
     }
     Push-Location $source
     try {
+        $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE ".cargo" }
         $env:WEAVON_ZOPFLI = "1"
-        $env:RUSTFLAGS = "-Cllvm-args=-homogeneous-prolog-epilog -Cllvm-args=-machine-outliner-reruns=1 -C link-arg=/OPT:REF -C link-arg=/OPT:ICF=5 -C link-arg=/INCREMENTAL:NO -C link-arg=/DEBUG:NONE"
+        $env:RUSTFLAGS = "-Cllvm-args=-homogeneous-prolog-epilog -Cllvm-args=-machine-outliner-reruns=1 -C link-arg=/OPT:REF -C link-arg=/OPT:ICF=5 -C link-arg=/INCREMENTAL:NO -C link-arg=/DEBUG:NONE --remap-path-prefix=$cargoHome\registry\src\= --remap-path-prefix=$source=w"
         & cargo +stable build --locked --profile dist --target aarch64-pc-windows-msvc -p weavon-cli --bin weavon
         if ($LASTEXITCODE -ne 0) { throw "Weavon ARM64 build failed" }
     } finally {

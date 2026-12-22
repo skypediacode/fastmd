@@ -589,10 +589,14 @@ function main.RawInline(el)
 end
 
 function main.Image(el)
-  if remote_image(el.src) then
-    el.src = "fastmd-remote:" .. el.src
-    return el
-  end
+  local src = el.src
+  -- A data: URL is decoded into the document by the writer itself.
+  if src:lower():match("^data:") then return nil end
+  if remote_image(src) then src = "fastmd-remote:" .. src end
+  -- The writer decodes %xx once, which would change a web address such as a
+  -- signed URL: TypstExport needs it as written.
+  el.src = src:gsub("%%", "%%25")
+  return el
 end
 
 function main.RawBlock(el)

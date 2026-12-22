@@ -1527,7 +1527,7 @@ void remoteImageExport(const QString& dir)
                 socket->write("HTTP/1.1 302 Found\r\nLocation: file:///C:/image.png\r\nContent-Length: 0\r\n\r\n");
             else if (path == "/large")
                 socket->write("HTTP/1.1 200 OK\r\nContent-Length: 8388609\r\n\r\n");
-            else if (path == "/image?x=1&y=2")
+            else if (path == "/image?x=1&y=2" || path.startsWith("/signed"))
                 socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n\r\n" + png);
             else
                 socket->write("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\n\r\n<html>Not an image</html>");
@@ -1548,6 +1548,8 @@ void remoteImageExport(const QString& dir)
         "![Credentials](%2/credentials)\n\n"
         "```typst\n#image(\"%1/literal\")\n```\n")
         .arg(base, QString(base).replace(QStringLiteral("//"), QStringLiteral("//user:pass@")));
+    job.markdown += QStringLiteral("\n![Signed](<") + base
+        + QStringLiteral("/signed%2Fa%20b?sig=ab%2Bcd%3D&u=%23x%26y>)\n");
     QString error;
     QStringList warnings;
     CHECK(TypstExport::run(job, &error, &warnings));
@@ -1565,6 +1567,8 @@ void remoteImageExport(const QString& dir)
     CHECK(requests.value("/image?x=1&y=2") == 2);
     CHECK(requests.value("/redirect?a=b") == 1 && requests.value("/invalid") == 1);
     CHECK(requests.value("/large") == 1 && requests.value("/unsafe") == 1);
+    // Escapes in a web address reach the server as written.
+    CHECK(requests.value("/signed%2Fa%20b?sig=ab%2Bcd%3D&u=%23x%26y") == 1);
     CHECK(!requests.contains("/credentials") && !requests.contains("/literal"));
     CHECK(warnings.size() == 4);
     CHECK(QImage(dir + QStringLiteral("/Remote.assets/image.png")).size() == QSize(80, 40));
