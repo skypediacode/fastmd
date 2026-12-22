@@ -233,7 +233,8 @@ the only edit you make.
 ## Requirements
 
 - **Weavon x64** needs only a network connection. ARM64 additionally needs
-  Git, Rust stable 1.97.1 with the `aarch64-pc-windows-msvc` target, and the MSVC
+  Git, the Rust version named in upstream's `rust-toolchain.toml` (1.99.1 for
+  v0.3.2) with the `aarch64-pc-windows-msvc` target, and the MSVC
   ARM64 cross compiler and Windows SDK. No Rust tooling ships to users.
 
   The ARM64 sync uses upstream v0.3.2 commit
@@ -244,17 +245,17 @@ the only edit you make.
   profile), then runs:
 
   ```powershell
-  cargo +stable build --locked --profile dist --target aarch64-pc-windows-msvc -p weavon-cli --bin weavon
+  cargo +1.99.1 build --locked --profile dist --target aarch64-pc-windows-msvc -p weavon-cli --bin weavon
   ```
 
   Default features since v0.3.2 include `pdf-edit`, `office-edit` and `index`,
   which FastMD does not call; they are kept so both architectures ship the same
   program. `build-weavon-source/` must be a git checkout or absent.
-  Upstream's checked-in toolchain pin is 1.99.1; this cross-build uses the
-  installed 1.97.1 instead and rejects a different stable version. Reassess
-  that pin, the release workflow and supported targets when upgrading Weavon.
+  The script reads the toolchain from the checked-out source and stops with the
+  `rustup toolchain install` command when it is missing. Reassess the release
+  workflow and supported targets when upgrading Weavon.
   This build's ARM64 executable SHA-256 is
-  `bb429b1130a1d1a744c91af4b141eb2543501617f26adc36e5724074356b4eff`;
+  `78764bcc9ec974eff0dda71f5360f134353e7adbd693a2c2f4e729b9089738af`;
   `Get-FileHash tools\weavon-arm64\weavon.exe -Algorithm SHA256` verifies it.
   Packaging includes the matching Microsoft VC143 redistributable
   `vcruntime140.dll` beside the converter and also retains the identical copy
@@ -346,7 +347,8 @@ files with spaces embed in DOCX, ODT and RTF (guarded by
 `ConverterExportTest::encodedImagePaths`). The Typst writer decodes web
 addresses too, which breaks signed URLs, so `fastmd-typst.lua` escapes `%` in
 image sources before the writer sees them; `TypstExportTest` checks the request
-that reaches the server.
+that reaches the server. One case changed for the worse, as in Pandoc: a file
+literally named with `%20` is found only when referenced as `%2520`.
 
 Checked against v0.3.2 and still needed: the RTF and ODT table patches, the RTF
 `<mark>` sentinel, and the `\displaystyle`, nested `\frac` and `#divider()`

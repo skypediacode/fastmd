@@ -181,16 +181,18 @@ function Sync-Arm64Weavon {
     if (& git -C $source status --porcelain --untracked-files=all) { throw "Weavon source cache has local changes" }
     $oldFlags = $env:RUSTFLAGS
     $oldZopfli = $env:WEAVON_ZOPFLI
-    $rustVersion = & rustc +stable --version
-    if ($LASTEXITCODE -ne 0 -or $rustVersion -notmatch '^rustc 1\.97\.1\b') {
-        throw "The Weavon build requires Rust stable 1.97.1; found '$rustVersion'."
+    # Build with the compiler upstream releases with.
+    $channel = [regex]::Match((Get-Content (Join-Path $source "rust-toolchain.toml") -Raw), 'channel\s*=\s*"([^"]+)"').Groups[1].Value
+    $installed = if ($channel) { & rustup target list --installed --toolchain $channel 2>$null }
+    if ($installed -notcontains "aarch64-pc-windows-msvc") {
+        throw "The Weavon build requires Rust $channel. Run: rustup toolchain install $channel --profile minimal --target aarch64-pc-windows-msvc"
     }
     Push-Location $source
     try {
         $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE ".cargo" }
         $env:WEAVON_ZOPFLI = "1"
         $env:RUSTFLAGS = "-Cllvm-args=-homogeneous-prolog-epilog -Cllvm-args=-machine-outliner-reruns=1 -C link-arg=/OPT:REF -C link-arg=/OPT:ICF=5 -C link-arg=/INCREMENTAL:NO -C link-arg=/DEBUG:NONE --remap-path-prefix=$cargoHome\registry\src\= --remap-path-prefix=$source=w"
-        & cargo +stable build --locked --profile dist --target aarch64-pc-windows-msvc -p weavon-cli --bin weavon
+        & cargo "+$channel" build --locked --profile dist --target aarch64-pc-windows-msvc -p weavon-cli --bin weavon
         if ($LASTEXITCODE -ne 0) { throw "Weavon ARM64 build failed" }
     } finally {
         Pop-Location
