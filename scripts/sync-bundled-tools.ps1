@@ -135,6 +135,21 @@ function Sync-Weavon {
     Set-Pin $dir $WeavonVersion $exe
 }
 
+function Get-Arm64VCRuntime {
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+    $vsBase = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1
+    $runtime = Get-ChildItem (Join-Path $vsBase "VC\Redist\MSVC") -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' } |
+        Sort-Object { [version]$_.Name } -Descending |
+        ForEach-Object { Join-Path $_.FullName "arm64\Microsoft.VC143.CRT\vcruntime140.dll" } |
+        Where-Object { Test-Path $_ } |
+        Select-Object -First 1
+    if (-not $runtime) {
+        throw "Official ARM64 Microsoft VC143 redist runtime vcruntime140.dll was not found."
+    }
+    return $runtime
+}
+
 function Sync-Arm64Weavon {
     $dir = Join-Path $Root "tools\weavon-arm64"
     $exe = Join-Path $dir "weavon.exe"
@@ -149,16 +164,7 @@ function Sync-Arm64Weavon {
         Write-Host "  Weavon $WeavonVersion arm64 already built." -ForegroundColor DarkGray
         return
     }
-    $redistRoot = "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Redist\MSVC"
-    $runtimeSource = Get-ChildItem $redistRoot -Directory -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' } |
-        Sort-Object { [version]$_.Name } -Descending |
-        ForEach-Object { Join-Path $_.FullName "arm64\Microsoft.VC143.CRT\vcruntime140.dll" } |
-        Where-Object { Test-Path $_ } |
-        Select-Object -First 1
-    if (-not $runtimeSource) {
-        throw "Official ARM64 Microsoft VC143 redist runtime vcruntime140.dll was not found."
-    }
+    $runtimeSource = Get-Arm64VCRuntime
     if (!$Force -and (Test-Path $exe) -and
         (Get-Stamp $stamp) -eq "$WeavonVersion $WeavonCommit" -and
         (Get-Stamp $hashFile) -eq (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()) {
@@ -206,16 +212,7 @@ function Sync-Arm64Weavon {
     Set-Content $stamp "$WeavonVersion $WeavonCommit" -NoNewline
     Set-Content $hashFile (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant() -NoNewline
 
-    $redistRoot = "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Redist\MSVC"
-    $runtimeSource = Get-ChildItem $redistRoot -Directory -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' } |
-        Sort-Object { [version]$_.Name } -Descending |
-        ForEach-Object { Join-Path $_.FullName "arm64\Microsoft.VC143.CRT\vcruntime140.dll" } |
-        Where-Object { Test-Path $_ } |
-        Select-Object -First 1
-    if (-not $runtimeSource) {
-        throw "Official ARM64 Microsoft VC143 redist runtime vcruntime140.dll was not found."
-    }
+    $runtimeSource = Get-Arm64VCRuntime
     Copy-Item $runtimeSource (Join-Path $dir "vcruntime140.dll") -Force
     Set-Content (Join-Path $dir "VCRUNTIME140.SHA256.txt") (
         Get-FileHash (Join-Path $dir "vcruntime140.dll") -Algorithm SHA256

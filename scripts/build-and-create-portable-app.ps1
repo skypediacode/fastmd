@@ -17,7 +17,9 @@ $BuildScript = Join-Path $Root "scripts\build.ps1"
 $BuildDir = if ($Architecture -eq "x64") { "build" } else { "build-$Architecture" }
 $DistDir = if ($Architecture -eq "x64") { "dist\FastMD" } else { "dist\FastMD-$Architecture" }
 $QtKitArchitecture = if ($Architecture -eq "x64") { "64" } else { "arm64" }
-$VCRedistRoot = "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Redist\MSVC"
+# Same toolchain lookup as build.ps1.
+$QtRoot = if ($env:FASTMD_QT_ROOT) { $env:FASTMD_QT_ROOT } else { "C:\Qt" }
+$QtVersionDir = Join-Path $QtRoot "6.11.1"
 $RequiredVCRuntimeDlls = @(
     "msvcp140.dll"
     "msvcp140_1.dll"
@@ -27,6 +29,9 @@ $RequiredVCRuntimeDlls = @(
 )
 
 function Get-VCRuntimeSourceDir {
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+    $VSBase = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1
+    $VCRedistRoot = Join-Path $VSBase "VC\Redist\MSVC"
     if (!(Test-Path $VCRedistRoot)) {
         throw "Visual C++ redist root not found at $VCRedistRoot"
     }
@@ -102,7 +107,7 @@ function Deploy-QtRuntime {
     param([string]$DestinationDir)
 
     if ($Architecture -ne "arm64") {
-        $WindeployQt = "C:\Qt\6.11.1\msvc2022_$QtKitArchitecture\bin\windeployqt.exe"
+        $WindeployQt = Join-Path $QtVersionDir "msvc2022_$QtKitArchitecture\bin\windeployqt.exe"
         if (!(Test-Path $WindeployQt)) {
             throw "Qt $Architecture windeployqt not found at $WindeployQt"
         }
@@ -114,21 +119,28 @@ function Deploy-QtRuntime {
     # Qt's Arm64 deployment tool is itself Arm64 and cannot run on this x64
     # build host. Copy the runtime surface windeployqt selects for FastMD,
     # strictly from the Arm64 kit.
-    $qtBin = "C:\Qt\6.11.1\msvc2022_arm64\bin"
+    $qtBin = Join-Path $QtVersionDir "msvc2022_arm64\bin"
     foreach ($dll in @("Qt6Core.dll", "Qt6Gui.dll", "Qt6Network.dll", "Qt6PrintSupport.dll", "Qt6Svg.dll", "Qt6Widgets.dll")) {
         $source = Join-Path $qtBin $dll
         if (!(Test-Path $source)) { throw "Required Arm64 Qt DLL not found: $source" }
         Copy-Item $source -Destination $DestinationDir -Force
     }
 
-    $qtPlugins = "C:\Qt\6.11.1\msvc2022_arm64\plugins"
+    $qtPlugins = Join-Path $QtVersionDir "msvc2022_arm64\plugins"
     foreach ($pluginDir in @("generic", "iconengines", "imageformats", "networkinformation", "platforms", "styles", "tls")) {
         $source = Join-Path $qtPlugins $pluginDir
         if (!(Test-Path $source)) { throw "Required Arm64 Qt plugin directory not found: $source" }
         $destination = Join-Path $DestinationDir $pluginDir
-        Copy-Item $source -Destination $destination -Recurse -Force
-        # Qt's optional debug-information files put PDBs beside the plugins.
-        Get-ChildItem $destination -Recurse -File -Filter *.pdb | Remove-Item -Force
+        New-Item -ItemType Directory -Path $destination -Force | Out-Null
+        # Match windeployqt's x64 selection: no debug twins (qwindowsd.dll),
+        # only the Windows platform plugin, and Schannel rather than OpenSSL.
+        $plugins = Get-ChildItem $source -File -Filter *.dll | Where-Object {
+            !($_.BaseName.EndsWith('d') -and
+              (Test-Path (Join-Path $source "$($_.BaseName.Substring(0, $_.BaseName.Length - 1)).dll"))) -and
+            ($pluginDir -ne "platforms" -or $_.Name -eq "qwindows.dll") -and
+            $_.Name -ne "qopensslbackend.dll"
+        }
+        $plugins | Copy-Item -Destination $destination -Force
     }
 }
 

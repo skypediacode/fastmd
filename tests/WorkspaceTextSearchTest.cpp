@@ -40,7 +40,7 @@ static void writeFile(const QString& path, const QByteArray& data)
 {
     QDir().mkpath(QFileInfo(path).absolutePath());
     QFile f(path);
-    f.open(QIODevice::WriteOnly);
+    expect(f.open(QIODevice::WriteOnly), "open fixture for writing");
     f.write(data);
 }
 

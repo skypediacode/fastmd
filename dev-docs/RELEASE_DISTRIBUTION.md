@@ -34,6 +34,46 @@ user through Microsoft Store and is not a standalone installer.
 Routine tooling only reads that asset: it downloads it to attach a copy to each
 version release, checked against the pinned hash, and never changes it.
 
+## What a clone needs
+
+The packaging scripts and the logos under
+`windows-store-images/PackageAssets` are tracked. These inputs are not:
+
+- `cert/`: a local test certificate, generated on first use.
+- Converter binaries: `scripts/sync-bundled-tools.ps1` downloads or builds them
+  from pinned versions.
+- Qt 6.11.1 (`FASTMD_QT_ROOT`, default `C:\Qt`), Visual Studio 2022 with C++
+  tools, a Windows 10/11 SDK, and Rust for AnyDoc and ARM64 Weavon.
+
+Qt and the bundled tools are pinned. MSVC, the VC++ runtime and the Windows SDK
+are whatever is newest on the build machine, and x64 `windeployqt` adds
+`dxcompiler.dll`/`dxil.dll` only when it can find them, so two machines can
+produce different packages. `dist/build-receipt.json` records what was released.
+
+The manifest carries the Partner Center publisher and package identity. A fork
+must replace them in `scripts/build-msix.ps1`.
+
+## ARM64 runtime validation (outstanding)
+
+ARM64 packages are cross-compiled on x64. A successful build, packaging run and
+dependency check show that the files are present and have the right
+architecture, **not** that the app runs. No ARM64 runtime validation is recorded,
+including for 3.10.1.
+
+On Windows 11 ARM64 hardware or a VM, using the Store or MSIX build and the
+portable ZIP:
+
+1. Install, launch, and confirm Task Manager shows the process as ARM64.
+2. Open, edit and save a Markdown file; check the preview, math and Mermaid
+   (WebView2), and light and dark themes.
+3. Export HTML, PDF (Standard and Professional) and DOCX (Weavon), and use
+   Import as Markdown (AnyDoc).
+4. Open PNG, WebP, TIFF and SVG files; open the Terminal and Source Control.
+5. Check `fastmd .` from a terminal and Explorer's "Edit with FastMD" (MSIX only).
+6. Upgrade from the previous Store version and confirm settings survive.
+
+Record the version, device, Windows build and result here.
+
 ## Validation
 
 `tests/ReleaseWorkflowTest.ps1` exercises the release script with temporary

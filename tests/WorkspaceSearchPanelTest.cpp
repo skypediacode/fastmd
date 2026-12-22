@@ -42,14 +42,14 @@ static void writeBytes(const QString& path, const QByteArray& data)
 {
     QDir().mkpath(QFileInfo(path).absolutePath());
     QFile f(path);
-    f.open(QIODevice::WriteOnly);
+    expect(f.open(QIODevice::WriteOnly), "open fixture for writing");
     f.write(data);
 }
 
 static QByteArray readBytes(const QString& path)
 {
     QFile f(path);
-    f.open(QIODevice::ReadOnly);
+    expect(f.open(QIODevice::ReadOnly), "open fixture for reading");
     return f.readAll();
 }
 

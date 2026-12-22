@@ -54,8 +54,21 @@ cert/
 /scratch/
 /bench/
 /marketing/
-/windows-store-images/
 /samples/
+
+# Store listing artwork stays local; the logos build-msix.ps1 packages are tracked.
+/windows-store-images/*
+!/windows-store-images/PackageAssets/
+/windows-store-images/PackageAssets/*
+!/windows-store-images/PackageAssets/StoreLogo.scale-*.png
+!/windows-store-images/PackageAssets/SplashScreen.scale-*.png
+!/windows-store-images/PackageAssets/Square44x44Logo.png
+!/windows-store-images/PackageAssets/Square44x44Logo.targetsize-*.png
+!/windows-store-images/PackageAssets/Square71x71Logo.png
+!/windows-store-images/PackageAssets/Square150x150Logo.png
+!/windows-store-images/PackageAssets/Square150x150Logo.targetsize-150_altform-unplated.png
+!/windows-store-images/PackageAssets/Square310x310Logo.png
+!/windows-store-images/PackageAssets/Wide310x150Logo.png
 stderr.txt
 debug.html
 CMakeLists_test.txt
@@ -64,14 +77,8 @@ CMakeLists_test.txt
 /fastmd.iss
 /scripts/retired/
 
-# Maintainer-only release and Store packaging: tied to the maintainer's GitHub
-# account, repository and Partner Center identity (publisher name, package
-# identity, local test certificate). Keep them local.
-/scripts/build-all-and-publish-to-github.ps1
-/scripts/build-store-release.ps1
-/scripts/build-msix.ps1
+# Local troubleshooting: wipes this user's icon cache and Jump Lists.
 /scripts/clear-icon-cache.ps1
-/scripts/README.md
 
 # Maintainer docs: publish reference documentation only; plans, audits and
 # investigations stay local.

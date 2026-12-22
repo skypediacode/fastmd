@@ -101,7 +101,7 @@ bool searchText(const QString& text, const QRegularExpression& re, int limit,
         const QStringView line = view.mid(lineStart, lineEnd - lineStart);
 
         if (!line.isEmpty()) {
-            QRegularExpressionMatchIterator it = re.globalMatch(line);
+            QRegularExpressionMatchIterator it = re.globalMatchView(line);
             while (it.hasNext()) {
                 const QRegularExpressionMatch m = it.next();
                 if (m.capturedLength() == 0)
@@ -205,7 +205,7 @@ int replaceAll(const QString& text, const QRegularExpression& re, const Query& q
         const QStringView line = QStringView(text).mid(lineStart, lineEnd - lineStart);
 
         qsizetype copied = 0;
-        QRegularExpressionMatchIterator it = re.globalMatch(line);
+        QRegularExpressionMatchIterator it = re.globalMatchView(line);
         while (it.hasNext()) {
             const QRegularExpressionMatch m = it.next();
             if (m.capturedLength() == 0)
