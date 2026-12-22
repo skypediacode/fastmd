@@ -1,5 +1,15 @@
 # FastMD Changelog
 
+## [3.10.1] - 2026-12-22
+
+### Changed
+- Updated the bundled Weavon document converter to 0.3.2.
+- Professional PDF shows a code block's language as Standard PDF does: top right, in subtle regular-weight uppercase. Unedited built-in templates upgrade automatically.
+- As in Preview, `%20` in an image link means a space in exports. A file whose name literally contains `%20` must be referenced as `%2520`.
+
+### Fixed
+- Images in files or folders with spaces in their names are now embedded in DOCX, ODT and RTF exports, and found by the exported Typst source.
+
 ## [3.10.0] - 2026-12-21
 
 ### Added
