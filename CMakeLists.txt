@@ -1125,7 +1125,8 @@ if(FASTMD_BUILD_TESTS)
     target_include_directories(MarkdownEditorHeadingTest PRIVATE
         $<TARGET_PROPERTY:FastMD,INCLUDE_DIRECTORIES>)
     target_compile_definitions(MarkdownEditorHeadingTest PRIVATE
-        $<TARGET_PROPERTY:FastMD,COMPILE_DEFINITIONS>)
+        $<TARGET_PROPERTY:FastMD,COMPILE_DEFINITIONS>
+        FASTMD_QT_PLATFORMS_DIR="$<TARGET_FILE_DIR:Qt6::Core>/../plugins/platforms")
     target_compile_options(MarkdownEditorHeadingTest PRIVATE
         $<TARGET_PROPERTY:FastMD,COMPILE_OPTIONS>)
     target_link_libraries(MarkdownEditorHeadingTest PRIVATE
@@ -1137,7 +1138,8 @@ if(FASTMD_BUILD_TESTS)
     target_include_directories(MarkdownEditorPasteTest PRIVATE
         $<TARGET_PROPERTY:FastMD,INCLUDE_DIRECTORIES>)
     target_compile_definitions(MarkdownEditorPasteTest PRIVATE
-        $<TARGET_PROPERTY:FastMD,COMPILE_DEFINITIONS>)
+        $<TARGET_PROPERTY:FastMD,COMPILE_DEFINITIONS>
+        FASTMD_QT_PLATFORMS_DIR="$<TARGET_FILE_DIR:Qt6::Core>/../plugins/platforms")
     target_compile_options(MarkdownEditorPasteTest PRIVATE
         $<TARGET_PROPERTY:FastMD,COMPILE_OPTIONS>)
     target_link_libraries(MarkdownEditorPasteTest PRIVATE

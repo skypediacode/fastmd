@@ -1146,6 +1146,66 @@ QString markdownTable(const QStringList& header, const QList<QStringList>& rows)
     return table + QLatin1Char('\n');
 }
 
+// When a table is split, and what happens to its words.
+void splitRules(const QString& dir)
+{
+    TypstExport::Settings narrowPage = defaultSettings();
+    narrowPage.fontProfile = TypstFonts::Profile::Academic;
+    narrowPage.pageSizeMm = QSizeF(148, 210);
+    const auto count = [](const QList<Token>& list, const char* text) {
+        int n = 0;
+        for (const Token& token : list)
+            n += token.text == QLatin1String(text);
+        return n;
+    };
+    // Six columns too wide for one A5 table. `first` is the first column.
+    const auto wideTable = [](const QStringList& first) {
+        const QString wide = QStringLiteral("measurement");
+        QList<QStringList> rows;
+        for (const QString& value : first)
+            rows.append({ value, wide, wide, wide, wide, wide + QStringLiteral("END") });
+        return markdownTable({ QStringLiteral("HEAD"), QStringLiteral("B"), QStringLiteral("C"), QStringLiteral("D"),
+                               QStringLiteral("E"), QStringLiteral("F") }, rows);
+    };
+    const auto build = [&](const char* name, const QString& markdown, const char* pattern) {
+        const QList<Token> list = tokens(buildTyp(dir, QString::fromLatin1(name),
+                                                  tracked(pattern) + typstBody(markdown), narrowPage));
+        checkPlacement(list, narrowPage, QString::fromLatin1(name));
+        return list;
+    };
+
+    // Distinct values identify the rows: the column is repeated in every part.
+    const QList<Token> keyed = build("split-key", wideTable({ QStringLiteral("KEYA"), QStringLiteral("KEYB") }),
+                                     "KEY[AB]|HEAD");
+    CHECK(count(keyed, "HEAD") > 1);
+    CHECK(count(keyed, "KEYA") == count(keyed, "HEAD"));
+
+    // Repeated values do not: they appear once and every part numbers its rows.
+    const QString repeated = wideTable({ QStringLiteral("SAME"), QStringLiteral("SAME") });
+    const QList<Token> numbered = build("split-numbered", repeated, "SAME|HEAD|#");
+    CHECK(count(numbered, "HEAD") == 1);
+    CHECK(count(numbered, "SAME") == 2);
+    CHECK(count(numbered, "#") > 1);
+
+    // A long URL breaks after its separators instead of splitting the table.
+    const QString url = QStringLiteral("https://example.com/") + QStringLiteral("segment/").repeated(12);
+    const QList<Token> linked = build("split-url",
+        markdownTable({ QStringLiteral("HEAD"), QStringLiteral("Link"), QStringLiteral("Note") },
+                      { { QStringLiteral("a"), url, QStringLiteral("x") }, { QStringLiteral("b"), url, QStringLiteral("y") } }),
+        "HEAD");
+    CHECK(count(linked, "HEAD") == 1);
+
+    // Merged cells cannot split: only a word wider than its column is broken.
+    const QString huge = QStringLiteral("Z").repeated(90);
+    const QList<Token> merged = build("split-merged",
+        QStringLiteral("<table><tr><th colspan=\"2\">HEAD</th></tr><tr><td>Considerably ordinary sentences</td><td>")
+            + huge + QStringLiteral("</td></tr></table>\n"),
+        "HEAD|Considerably|ordinary|sentences");
+    CHECK(count(merged, "Considerably") == 1);
+    CHECK(count(merged, "ordinary") == 1);
+    CHECK(count(merged, "sentences") == 1);
+}
+
 // Tables are sized by measuring them, on any page and in any profile.
 void tableLayout(const QString& dir)
 {
@@ -1205,6 +1265,8 @@ void tableLayout(const QString& dir)
             CHECK(values == 12); // every column is still there
         }
     }
+
+    splitRules(dir);
 
     // A wide table of short values gets equal value columns; unaligned values
     // are centered, aligned columns stay as written.
@@ -1323,7 +1385,7 @@ void templateAutonomy(const QString& dir)
     const QJsonArray changed = probe(edited, QStringLiteral("plain")).at(0).toArray();
     CHECK(changed.at(0).toDouble() == 13.0 && !changed.at(1).toBool());
 
-    for (const char* name : { "3.8.9", "3.9.1", "3.10.0", "3.10.1", "c7fc4c3" }) {
+    for (const char* name : { "3.8.9", "3.9.1", "3.10.0", "3.10.1", "c7fc4c3", "d4564d3" }) {
         const QString old = readText(QStringLiteral(FASTMD_FIXTURES_DIR "/typst/fastmd-template-%1.typ").arg(QLatin1String(name)));
         CHECK(!old.isEmpty());
         const QString path = dir + QStringLiteral("/custom-") + QLatin1String(name) + QStringLiteral(".typ");
@@ -1334,7 +1396,7 @@ void templateAutonomy(const QString& dir)
             std::printf("  %s template: %s\n", name, qPrintable(r.err));
     }
     CHECK(TypstExport::isBuiltInTemplateText(
-        readText(QStringLiteral(FASTMD_FIXTURES_DIR "/typst/fastmd-template-c7fc4c3.typ")).toUtf8(), builtInTemplate().toUtf8()));
+        readText(QStringLiteral(FASTMD_FIXTURES_DIR "/typst/fastmd-template-d4564d3.typ")).toUtf8(), builtInTemplate().toUtf8()));
 }
 
 // Every profile lays out the mixed sample.

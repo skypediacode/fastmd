@@ -238,22 +238,35 @@
   out.join()
 }
 
+// Long identifiers, paths and URLs may also break after their separators.
+#let fastmd-word = regex("[\p{Han}\p{Hiragana}\p{Katakana}\p{Thai}]|[^ \t\n\p{Han}\p{Hiragana}\p{Katakana}\p{Thai}]*?\p{L}-|[^ \t\n\p{Han}\p{Hiragana}\p{Katakana}\p{Thai}]+")
+#let fastmd-long = regex("[^\\s\u{200b}]{16,}")
+#let fastmd-parts = regex("[^/\\\\_.?&=]*[/\\\\_.?&=]+|[^/\\\\_.?&=]+")
+
 // The pieces of a cell that cannot be broken across lines: words, formulas,
-// images. Used to find how narrow a column may become.
-#let fastmd-atoms(node) = {
+// images. Used to find how narrow a column may become. `natural` also splits
+// long tokens at their separators.
+#let fastmd-atoms(node, natural) = {
   let kind = node.func()
+  let inner(child) = fastmd-atoms(child, natural)
   if node.has("text") and type(node.text) == str {
-    node.text
-      .matches(regex("[\p{Han}\p{Hiragana}\p{Katakana}\p{Thai}]|[^ \t\n\p{Han}\p{Hiragana}\p{Katakana}\p{Thai}]*?\p{L}-|[^ \t\n\p{Han}\p{Hiragana}\p{Katakana}\p{Thai}]+"))
-      .map(m => if kind == raw { raw(m.text) } else { [#m.text] })
+    let words = node.text
+      .matches(fastmd-word)
+      .map(m => m.text)
+    if natural {
+      words = words.map(w => if w.clusters().len() < 16 { (w,) } else {
+        w.matches(fastmd-parts).map(m => m.text)
+      }).sum(default: ())
+    }
+    words.map(w => if kind == raw { raw(w) } else { [#w] })
   } else if node.has("children") {
-    node.children.map(fastmd-atoms).sum(default: ())
+    node.children.map(inner).sum(default: ())
   } else if node.has("child") {
-    fastmd-atoms(node.child)
+    inner(node.child)
   } else if kind == strong {
-    fastmd-atoms(node.body).map(strong)
+    inner(node.body).map(strong)
   } else if kind in (emph, link, underline, strike, highlight, super, sub, smallcaps, align) {
-    fastmd-atoms(node.body)
+    inner(node.body)
   } else if kind in (fastmd-space, linebreak, parbreak, metadata) {
     ()
   } else {
@@ -296,15 +309,12 @@
   cells
 }
 
-// The widest of `width(cell)` per column; a merged cell that needs more than
-// its columns have spreads the difference over them.
-#let fastmd-widest(cells, columns, width) = {
-  let widest = (0pt,) * columns
-  for cell in cells.filter(c => c.across == 1) {
-    widest.at(cell.x) = calc.max(widest.at(cell.x), width(cell))
-  }
-  for cell in cells.filter(c => c.across > 1) {
-    let span = range(cell.x, calc.min(cell.x + cell.across, columns))
+// Column widths from those of the single cells, `single`; a merged cell that
+// needs more than its columns have spreads the difference over them.
+#let fastmd-spread(single, merged, width) = {
+  let widest = single
+  for cell in merged {
+    let span = range(cell.x, calc.min(cell.x + cell.across, single.len()))
     let short = width(cell) - span.map(i => widest.at(i)).sum()
     if short > 0pt {
       for i in span { widest.at(i) += short / span.len() }
@@ -334,23 +344,37 @@
   let _ = fields.remove("columns", default: none)
   let align = fields.remove("align", default: auto)
   let cells = fastmd-cells(children, columns)
-  // Cell bodies are measured with the cell's text style and padding. Measuring
-  // whole tables would lay each one out again.
+  let merged = cells.filter(c => c.across > 1)
+  let single = ((),) * columns
+  for cell in cells {
+    if cell.across == 1 { single.at(cell.x).push(cell) }
+  }
   let padding = 2 * style.inset.x.to-absolute()
+  // Measured with the cell's text style and padding.
   let size-of(body, head) = {
     let weight = if head { (weight: "semibold") } else { (:) }
-    measure(text(..style.cell-text, ..weight, body)).width + padding
+    measure({ set par(justify: false, linebreaks: "simple"); text(..style.cell-text, ..weight, body) }).width + padding
   }
-  let wide = fastmd-widest(cells, columns, cell => size-of(cell.body, cell.y == 0))
+  // The widest of many pieces from one measurement: each on a line of its own.
+  // Measuring them one by one costs seconds in table-heavy documents.
+  let longest(pieces, head) = if pieces.len() == 0 { 0pt } else { size-of(pieces.join(linebreak()), head) }
+  let widest(list, pieces) = calc.max(
+    longest(list.filter(c => c.y == 0).map(pieces).sum(default: ()), true),
+    longest(list.filter(c => c.y != 0).map(pieces).sum(default: ()), false),
+  )
+  let body-width = single.map(list => widest(list, c => (c.body,)))
+  let wide = fastmd-spread(body-width, merged, c => size-of(c.body, c.y == 0))
   let natural = wide.sum()
   if not grid-wanted and natural <= available { return it }
 
-  let build(widths, keep, align) = {
+  // `keep` lists the columns of one part. With `numbered`, each row starts with
+  // its number, so that parts without a key column can still be read across.
+  let header = children.any(c => c.func() == table.header)
+  let build(widths, keep, align, numbered: false) = {
     let pick(array) = keep.map(i => array.at(calc.rem(i, array.len())))
     let parts = children
     if keep.len() < columns {
       // Leave out the other columns' cells; `index` follows the cell order.
-      let placed = fastmd-cells(children, columns)
       let index = 0
       parts = ()
       for child in children {
@@ -361,15 +385,24 @@
           if part.func() != table.cell {
             chosen.push(part)
           } else {
-            if placed.at(index).x in keep { chosen.push(part) }
+            let at = cells.at(index)
+            if numbered and at.x == 0 {
+              chosen.push(table.cell(if child.func() == table.footer { [] }
+                else if header and at.y == 0 { [\#] }
+                else { str(if header { at.y } else { at.y + 1 }) }))
+            }
+            if at.x in keep { chosen.push(part) }
             index += 1
           }
         }
         if grouped { parts.push((child.func())(..own, ..chosen)) } else { parts += chosen }
       }
     }
-    let alignment = if type(align) == array { (align: pick(align)) } else { (align: align) }
-    [#table(..fields, ..alignment, columns: widths, ..parts)<fastmd-fitted>]
+    let alignment = if type(align) == array { pick(align) } else { align }
+    if numbered {
+      alignment = (right,) + if type(alignment) == array { alignment } else { (alignment,) * keep.len() }
+    }
+    [#table(..fields, align: alignment, columns: widths, ..parts)<fastmd-fitted>]
   }
   let all = range(columns)
 
@@ -377,7 +410,8 @@
   if grid-wanted {
     let first = calc.max(wide.first(), available * 1.5 / (columns + 0.5))
     let value = (available - first) / (columns - 1)
-    if cells.all(c => c.x == 0 or size-of(c.body, c.y == 0) <= value * c.across) {
+    if (body-width.slice(1).all(w => w <= value)
+        and merged.all(c => c.x == 0 or size-of(c.body, c.y == 0) <= value * c.across)) {
       let free = children.map(c => if c.func() == table.header { c.children.map(fastmd-unaligned).sum(default: ()) } else { () }).sum(default: ())
       let centered = if type(align) == array {
         align.enumerate().map(((i, a)) => if i in free { center } else { a })
@@ -389,15 +423,23 @@
 
   // Narrowest width of each column: its longest unbreakable piece. A picture
   // without a set width may shrink to an equal share.
-  let narrow = fastmd-widest(cells, columns, cell => {
-    let pieces = fastmd-atoms(cell.body).map(piece => {
-      let width = size-of(piece, cell.y == 0)
-      if piece.func() == image and type(piece.fields().at("width", default: auto)) != length {
-        calc.min(width, available / columns)
-      } else { width }
-    })
-    pieces.fold(0pt, calc.max)
-  })
+  let loose(piece) = piece.func() == image and type(piece.fields().at("width", default: auto)) != length
+  let narrowest(split) = {
+    // Text pieces are measured together, pictures one by one.
+    let parts(list) = {
+      let (head, body, pictures) = ((), (), 0pt)
+      for c in list {
+        for piece in fastmd-atoms(c.body, split) {
+          if loose(piece) {
+            pictures = calc.max(pictures, calc.min(size-of(piece, c.y == 0), available / columns))
+          } else if c.y == 0 { head.push(piece) } else { body.push(piece) }
+        }
+      }
+      calc.max(longest(head, true), longest(body, false), pictures)
+    }
+    fastmd-spread(single.map(parts), merged, c => parts((c,)))
+  }
+  let narrow = narrowest(false)
 
   if narrow.sum() <= available {
     // Typst gives columns below an equal share their width and splits the
@@ -417,41 +459,67 @@
     return build(fastmd-share(narrow, wide, available), all, align)
   }
 
-  // Too wide even when wrapped: continue the columns in further tables below,
-  // each repeating the first column and the header row.
-  let label = calc.max(narrow.first(), calc.min(wide.first(), available / 3))
-  let room = available - label
-  if columns > 2 and cells.all(c => c.across == 1 and c.down == 1) and narrow.slice(1).all(w => w <= room) {
-    let groups = ()
-    let (group, used) = ((), 0pt)
-    for i in range(1, columns) {
-      if group.len() > 0 and used + narrow.at(i) > room {
-        groups.push(group)
-        (group, used) = ((), 0pt)
-      }
-      group.push(i)
-      used += narrow.at(i)
+  // Words alone do not fit: let long identifiers and URLs break at separators.
+  let separable(body) = {
+    show fastmd-long: token => token.text.matches(fastmd-parts).map(m => m.text).join("\u{200b}")
+    body
+  }
+  narrow = narrowest(true)
+  if narrow.sum() <= available { return separable(build(fastmd-share(narrow, wide, available), all, align)) }
+
+  // Still too wide: continue the columns in further tables below, each under
+  // the header row. The first column is repeated only when it identifies the
+  // rows (filled, never the same twice, not too wide); otherwise the rows of
+  // every part are numbered.
+  if columns > 2 and cells.all(c => c.across == 1 and c.down == 1) {
+    let seen = (:)
+    let key = narrow.first() <= available / 3
+    for cell in single.first() {
+      if not key or (header and cell.y == 0) { continue }
+      let value = fastmd-plain(cell.body).trim()
+      key = value != "" and value not in seen
+      if key { seen.insert(value, true) }
     }
-    groups.push(group)
-    // Prefer groups of near-equal size over one that holds a leftover column.
-    let (size, extra) = (calc.quo(columns - 1, groups.len()), calc.rem(columns - 1, groups.len()))
-    let even = range(groups.len()).map(g => {
-      let from = 1 + g * size + calc.min(g, extra)
-      range(from, from + size + if g < extra { 1 } else { 0 })
-    })
-    if even.all(g => g.map(i => narrow.at(i)).sum() <= room) { groups = even }
-    let most = calc.max(..groups.map(g => g.len()))
-    return groups.map(g => {
-      let equal = room / most
-      let widths = if g.all(i => wide.at(i) <= equal) { (equal,) * g.len() } else {
-        fastmd-share(g.map(i => narrow.at(i)), g.map(i => wide.at(i)), room)
+    let label = if key {
+      calc.max(narrow.first(), calc.min(wide.first(), available / 3))
+    } else {
+      size-of([#(cells.last().y + 1)], false)
+    }
+    let room = available - label
+    let rest = if key { range(1, columns) } else { all }
+    if rest.all(i => narrow.at(i) <= room) {
+      let groups = ()
+      let (group, used) = ((), 0pt)
+      for i in rest {
+        if group.len() > 0 and used + narrow.at(i) > room {
+          groups.push(group)
+          (group, used) = ((), 0pt)
+        }
+        group.push(i)
+        used += narrow.at(i)
       }
-      build((label,) + widths, (0,) + g, align)
-    }).join(v(0.8em, weak: true))
+      groups.push(group)
+      // Prefer groups of near-equal size over one that holds a leftover column.
+      let (size, extra) = (calc.quo(rest.len(), groups.len()), calc.rem(rest.len(), groups.len()))
+      let even = range(groups.len()).map(g => {
+        let from = g * size + calc.min(g, extra)
+        rest.slice(from, from + size + if g < extra { 1 } else { 0 })
+      })
+      if even.all(g => g.map(i => narrow.at(i)).sum() <= room) { groups = even }
+      let most = calc.max(..groups.map(g => g.len()))
+      return separable(groups.map(g => {
+        let equal = room / most
+        let widths = if g.all(i => wide.at(i) <= equal) { (equal,) * g.len() } else {
+          fastmd-share(g.map(i => narrow.at(i)), g.map(i => wide.at(i)), room)
+        }
+        build((label,) + widths, if key { (0,) + g } else { g }, align, numbered: not key)
+      }).join(v(0.8em, weak: true)))
+    }
   }
 
   // Last resort (merged cells, or one column wider than the page): shrink only
-  // the widest columns, to a common cap, and allow breaks inside their words.
+  // the widest columns, to a common cap, and break inside only those words that
+  // are wider than their column.
   let (left, open) = (available, columns)
   for width in narrow.sorted() {
     if width > left / open { break }
@@ -459,10 +527,27 @@
     open -= 1
   }
   let cap = if open > 0 { left / open } else { available }
-  let base = narrow.map(n => calc.min(n, cap))
-  let widths = if narrow.sum() <= available { fastmd-share(narrow, wide, available) } else { base }
-  show regex("[^\s\u{200b}]{2,}"): word => word.text.clusters().join("\u{200b}")
-  build(widths, all, align)
+  let widths = narrow.map(n => calc.min(n, cap))
+  let long = (:)
+  for cell in cells {
+    let room = widths.slice(cell.x, calc.min(cell.x + cell.across, columns)).sum()
+    for piece in fastmd-atoms(cell.body, true) {
+      let word = fastmd-plain(piece)
+      if word.clusters().len() > 1 and size-of(piece, cell.y == 0) > room + 0.1pt {
+        long.insert(word.replace(regex("[\\\\.+*?()\\[\\]{}|^$#&~-]"), m => "\\" + m.text), word.clusters().len())
+      }
+    }
+  }
+  let broken(body) = {
+    if long.len() == 0 { return body }
+    // Past a few hundred words the pattern would exceed the regex size limit.
+    let pattern = if long.len() <= 200 { long.keys().sorted(key: k => -k.len()).join("|") } else {
+      "[^\\s\\u{200b}]{" + str(long.values().fold(1000, calc.min)) + ",}"
+    }
+    show regex(pattern): word => word.text.clusters().join("\u{200b}")
+    body
+  }
+  separable(broken(build(widths, all, align)))
 }
 
 // One header/footer slot: literal text plus {page} / {pages} counters.
