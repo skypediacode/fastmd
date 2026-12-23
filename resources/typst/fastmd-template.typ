@@ -79,6 +79,42 @@
   line(length: 100%, stroke: 0.4pt + luma(55%)),
 )
 
+// Typography of each Font profile. The families come from the profile; these
+// are the values that depend on their metrics and character. Sizes are in em
+// of the body text unless they are points; title and heading sizes are
+// multiples of the body size.
+#let fastmd-styles = (
+  // STIX Two: a textbook page. Centered title, justified text, open tables.
+  academic: (
+    size: 11pt, leading: 0.36em, spacing: 0.72em, justify: true, math-scale: 1em,
+    center-title: true, title: 1.65, headings: (1.45, 1.27, 1.1, 1, 1, 1),
+    weights: ("bold", "bold", "bold", "semibold", "semibold", "semibold"),
+    tables: "open",
+  ),
+  // Cambria and Calibri: a word-processor document with ruled tables.
+  "windows-native": (
+    size: 11pt, leading: 0.38em, spacing: 0.75em, justify: true, math-scale: 1em,
+    center-title: false, title: 1.75, headings: (1.5, 1.3, 1.14, 1, 1, 1),
+    weights: ("bold", "bold", "bold", "bold", "bold", "bold"),
+    tables: "grid",
+  ),
+  // Segoe UI: large x-height, so smaller and looser; ragged right. Cambria
+  // Math is scaled up to match the x-height.
+  modern: (
+    size: 10.5pt, leading: 0.45em, spacing: 0.85em, justify: false, math-scale: 1.05em,
+    center-title: false, title: 1.8, headings: (1.5, 1.3, 1.14, 1, 1, 1),
+    weights: ("bold", "semibold", "semibold", "semibold", "semibold", "semibold"),
+    tables: "rows",
+  ),
+  // New Computer Modern: LaTeX proportions.
+  "typst-built-in": (
+    size: 11pt, leading: 0.34em, spacing: 0.7em, justify: true, math-scale: 1em,
+    center-title: true, title: 1.7, headings: (1.44, 1.3, 1.15, 1, 1, 1),
+    weights: ("bold", "bold", "bold", "bold", "bold", "bold"),
+    tables: "open",
+  ),
+)
+
 // One header/footer slot: literal text plus {page} / {pages} counters.
 #let fastmd-slot(parts) = {
   for part in parts {
@@ -109,18 +145,23 @@
   )
 
   // ---- Design ---------------------------------------------------------------
-  let body-size = 11pt
-  let heading-sizes = (17pt, 14pt, 12pt, 11pt, 11pt, 11pt)
-  let heading-weights = ("bold", "semibold", "semibold", "semibold", "semibold", "semibold")
-  // Space above and below headings, levels 1 to 4 (5 and 6 reuse level 4).
+  // The Font profile picks the typography (fastmd-styles above). Change a value
+  // for every profile with, for example, style = (..style, size: 12pt)
+  let chosen = settings.at("fonts", default: none)
+  let style = fastmd-styles.at(
+    if chosen == none { "academic" } else { chosen.at("profile", default: "academic") },
+    default: fastmd-styles.academic,
+  )
+  let body-size = style.size
+  // Space above and below headings, levels 1 to 4 (5 and 6 reuse level 4), in
+  // body text sizes: more above than below, so a heading belongs to what follows.
   let heading-gaps = (
-    (above: 1.55em, below: 0.7em),
-    (above: 1.3em, below: 0.6em),
-    (above: 1.05em, below: 0.5em),
-    (above: 0.9em, below: 0.45em),
+    (above: 1.8, below: 0.85),
+    (above: 1.55, below: 0.7),
+    (above: 1.2, below: 0.55),
+    (above: 1, below: 0.5),
   )
   let number-headings = false // true: 1., 1.1., like LaTeX \section
-  let justify = true
 
   // Fonts: the Font profile chosen in Preferences, else the defaults above.
   let fonts = settings.at("fonts", default: none)
@@ -159,25 +200,48 @@
     footer: if settings.footer != none { fastmd-band(settings.footer, body-font) },
   )
 
-  // Text and paragraphs: close to Typst's defaults.
-  set text(font: body-font, size: body-size, lang: doc.lang)
-  set par(justify: justify, first-line-indent: 0pt, leading: 0.65em, spacing: 0.75em)
+  // Text and paragraphs. Fixed text edges (one em per line) keep baselines
+  // evenly spaced; only a formula taller than that moves its line apart.
+  set text(font: body-font, size: body-size, lang: doc.lang, top-edge: 0.78em, bottom-edge: -0.22em)
+  set par(justify: style.justify, first-line-indent: 0pt, leading: style.leading, spacing: style.spacing)
 
-  // Headings: more room above than below, so each heading belongs to the text
-  // it introduces. Levels 5 and 6 use the level 4 spacing.
+  // Headings stay with what they introduce. Levels 5 and 6 use the level 4
+  // spacing. A single level 1 heading on the first page is the document title.
   set heading(numbering: if number-headings { "1.1." } else { none })
   show heading: it => {
     let i = calc.min(it.level, 6) - 1
     let gap = heading-gaps.at(calc.min(i, 3))
-    set text(font: heading-font, size: heading-sizes.at(i), weight: heading-weights.at(i))
-    set block(above: gap.above, below: gap.below, sticky: true)
-    it
+    set text(font: heading-font, size: style.headings.at(i) * body-size, weight: style.weights.at(i))
+    set par(justify: false, leading: 0.3em)
+    set text(style: "italic") if it.level > 4
+    set block(above: gap.above * body-size, below: gap.below * body-size, sticky: true)
+    // No `return` here: it would drop the set rules above.
+    if it.level > 1 { it } else {
+      context {
+        let titles = query(heading.where(level: 1))
+        if titles.len() == 1 and it.location().page() == 1 {
+          set text(size: style.title * body-size)
+          set align(if style.center-title { center } else { left })
+          it
+        } else { it }
+      }
+    }
   }
 
-  // Math. Inline formulas take their real height (fractions, roots, systems)
-  // instead of the text height, so only lines that hold one grow.
+  // A bold line of its own that introduces what follows (FastMD labels it).
+  show <fastmd-lead>: set block(above: 1em, below: style.leading + 0.15em, sticky: true)
+
+  // Lists: markers indented from the text edge, so items read as subordinate.
+  set list(indent: 0.4em, body-indent: 0.55em, marker: ([•], [–], [∘]))
+  set enum(indent: 0.4em, body-indent: 0.55em)
+  set terms(hanging-indent: 1.4em)
+
+  // Math. Inline formulas take their real height (fractions, roots, systems),
+  // so only lines that hold a tall one grow. Long display math may break.
   show math.equation: set text(font: math-font)
+  show math.equation: set text(size: style.math-scale) if style.math-scale != 1em
   show math.equation.where(block: false): set text(top-edge: "bounds", bottom-edge: "bounds")
+  show math.equation.where(block: true): set block(above: 1em, below: 1em, breakable: true)
 
   // Links are colored like the preview's; footnote numbers are links too.
   show link: set text(fill: fastmd-colors.link)
@@ -201,21 +265,33 @@
     )
   }
 
-  // Tables: thin rules, shaded bold header row, cells vertically centered (the
-  // Markdown column alignment is kept), no stretched words in narrow cells.
-  // Long tables continue on the next page with their header repeated.
+  // Tables, by profile: "open" has rules above and below and hairlines between
+  // rows (as in books), "grid" rules every cell, "rows" only rules rows. Cells
+  // are vertically centered (the Markdown column alignment is kept), without
+  // stretched words. Long tables continue with their header repeated.
   // A Markdown table always starts with its header row.
+  let hairline = 0.4pt + luma(80%)
   set table(
-    stroke: 0.35pt + luma(62%),
-    inset: (x: 5pt, y: 4.5pt),
-    fill: (_, y) => if y == 0 { fastmd-colors.head-fill },
+    stroke: if style.tables == "grid" { 0.4pt + luma(62%) } else {
+      (_, y) => (top: if y == 1 { 0.5pt + luma(25%) } else if y > 1 { hairline }, bottom: none, x: none)
+    },
+    inset: (x: 0.6em, y: 0.36em),
+    fill: (_, y) => if y == 0 and style.tables != "open" { fastmd-colors.head-fill },
   )
+  set table.hline(stroke: 0.5pt + luma(25%))
+  show table: it => {
+    if style.tables == "grid" { return it }
+    let rule = if style.tables == "open" { 0.9pt + luma(15%) } else { 0.6pt + luma(55%) }
+    block(stroke: (top: rule, bottom: rule), it)
+  }
+  show table.cell: set text(size: 0.95em)
   show table.cell.where(y: 0): set text(weight: "semibold")
-  show table.cell: set par(justify: false)
+  show table.cell: set par(justify: false, leading: 0.5em)
   show table.cell: set align(horizon)
   show figure.where(kind: table): set block(breakable: true)
+  show figure: set block(above: 1.1em, below: 1.1em)
 
-  show figure.caption: set text(size: 10pt)
+  show figure.caption: set text(size: 0.9em)
 
   // Limit the image box to the available width and page height, preserving
   // both its proportions and the fit policy inside it.
@@ -233,7 +309,9 @@
 
   // Code. Inline code uses a highlight rather than a box so long code still
   // breaks across lines; <fastmd-kbd> marks a <kbd> key.
-  show raw: set text(font: mono, size: 9.5pt)
+  // 0.8em is Typst's own size for code; this makes it 0.86em, which matches
+  // the x-height of the monospace fonts to the text.
+  show raw: set text(font: mono, size: 1.075em)
   show raw.where(block: false): it => {
     if it.at("label", default: none) == <fastmd-kbd> {
       box(
@@ -296,6 +374,8 @@
       )
     } else {
       show <fastmd-callout-title>: set text(fill: callout.title)
+      // The title never ends a page without the text it announces.
+      show <fastmd-callout-title>: title => block(sticky: true, title)
       block(
         above: 1em,
         below: 1em,

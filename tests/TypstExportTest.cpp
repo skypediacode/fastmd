@@ -739,6 +739,12 @@ void templates(const QTemporaryDir& scratch)
     CHECK(!TypstExport::isCustomTemplate(status, builtIn));
     CHECK(TypstExport::ensureUserTemplate(status, builtIn, &error));
     CHECK(readText(status) == text);
+    const QString uniform = readText(QStringLiteral(FASTMD_FIXTURES_DIR "/typst/fastmd-template-3.10.1.typ"));
+    CHECK(!uniform.isEmpty() && uniform != text);
+    CHECK(writeText(status, uniform));
+    CHECK(!TypstExport::isCustomTemplate(status, builtIn));
+    CHECK(TypstExport::ensureUserTemplate(status, builtIn, &error));
+    CHECK(readText(status) == text);
     // An edited earlier template is the user's and stays untouched.
     const QString editedPrevious = previous + QStringLiteral("// mine\n");
     CHECK(writeText(status, editedPrevious));
@@ -864,7 +870,7 @@ void md2pdfRegressionCases(const QString& dir)
     // Template rules md2pdf checked textually.
     const QString tpl = builtInTemplate();
     CHECK(tpl.contains(QStringLiteral("show table.cell: set align(horizon)")));
-    CHECK(tpl.contains(QStringLiteral("show table.cell: set par(justify: false)")));
+    CHECK(tpl.contains(QStringLiteral("show table.cell: set par(justify: false")));
 
     // Inline math takes its real height.
     const QString heights = buildTyp(dir, QStringLiteral("heights"), QStringLiteral(
@@ -1062,6 +1068,54 @@ void checkCompiles(const QString& dir, const QString& name, const QString& body)
     CHECK(r.exitCode == 0);
     if (r.exitCode != 0)
         std::printf("  %s with the 3.8.9 template: %s\n", qPrintable(name), qPrintable(r.err));
+}
+
+// Labels, compact tables, the heading hierarchy and every Font profile.
+void layoutRules(const QString& dir)
+{
+    const QString marks = typstBody(QStringLiteral(
+        "**Method**\n\n- one\n\n**Note:** run in with text.\n\n"
+        "| Item | 1 | 2 | 3 | 4 | 5 | 6 |\n|---|---|---|---|---|---|---|\n| Answer | 8 | 3 | $1{,}2$ | 3 | 4 | 19 |\n\n"
+        "| a | b | c |\n|---|---|---|\n| 1 | 2 | 3 |\n"));
+    CHECK(marks.count(QStringLiteral("<fastmd-lead>")) == 1);
+    CHECK(marks.count(QStringLiteral("columns: (20%, 13.33%")) == 1);
+    CHECK(marks.count(QStringLiteral("[Answer]")) == 1); // header rows are not repeated
+    CHECK(marks.contains(QStringLiteral("columns: 3,")));
+
+    // Sizes are read where the heading is laid out, so a template rule that
+    // loses its settings shows here.
+    const auto seen = [](const char* text, const char* label) {
+        return QStringLiteral("%1 #context [#metadata((calc.round(text.size.pt(), digits: 2), text.style))<%2>]\n\n")
+            .arg(QString::fromUtf8(text), QString::fromUtf8(label));
+    };
+    const auto size = [](const QString& typ, const char* label) {
+        return probe(typ, QString::fromUtf8(label)).at(0).toArray().at(0).toDouble();
+    };
+    const QString titled = buildTyp(dir, QStringLiteral("titled"),
+        seen("= Title", "h1") + seen("== Two", "h2") + seen("===== Five", "h5"));
+    CHECK(size(titled, "h1") == 18.15);
+    CHECK(size(titled, "h2") == 13.97);
+    CHECK(size(titled, "h5") == 11.0);
+    CHECK(probe(titled, QStringLiteral("h5")).at(0).toArray().at(1).toString() == QStringLiteral("italic"));
+    const QString chapters = buildTyp(dir, QStringLiteral("chapters"),
+                                      seen("= One", "h1") + seen("= Two", "other"));
+    CHECK(size(chapters, "h1") == 15.95);
+
+    QString sample = readText(QStringLiteral(FASTMD_FIXTURES_DIR "/typst/layout-sample.md"));
+    sample.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    sample.remove(QStringLiteral("![A raster chart](chart.png)"));
+    const QString body = typstBody(sample);
+    for (const TypstFonts::Profile profile : { TypstFonts::Profile::Academic, TypstFonts::Profile::WindowsNative,
+                                               TypstFonts::Profile::Modern, TypstFonts::Profile::TypstBuiltIn,
+                                               TypstFonts::Profile::TemplateDefined }) {
+        TypstExport::Settings settings = defaultSettings();
+        settings.fontProfile = profile;
+        const RunResult r = compileTyp(buildTyp(dir, QStringLiteral("layout-") + TypstFonts::key(profile), body, settings),
+                                       { QStringLiteral("--font-path"), QStringLiteral(FASTMD_SOURCE_FONTS_DIR) });
+        CHECK(r.exitCode == 0);
+        if (r.exitCode != 0)
+            std::printf("  layout sample: %s\n", qPrintable(r.err));
+    }
 }
 
 void chemistryAndMath(const QString& dir)
@@ -1463,7 +1517,8 @@ void fontDiscoveryFailures(const QTemporaryDir& scratch)
 // Opt-in: FASTMD_TYPST_TEST_DOC=<file.md> FASTMD_TYPST_TEST_OUT=<dir> runs only
 // this: a real document through the Professional PDF pipeline, leaving the
 // .typ/.pdf there. QT_LOGGING_RULES="fastmd.typst*.debug=true" prints the time
-// of each stage; FASTMD_TYPST_TEST_REPEAT=<n> exports n times.
+// of each stage; FASTMD_TYPST_TEST_REPEAT=<n> exports n times,
+// FASTMD_TYPST_TEST_PROFILE=<key> picks a Font profile.
 void realDocumentExport(const QString& markdownPath, const QString& outDir)
 {
     QDir().mkpath(outDir);
@@ -1475,6 +1530,8 @@ void realDocumentExport(const QString& markdownPath, const QString& outDir)
     job.templateText = builtInTemplate();
     job.settings = defaultSettings();
     job.settings.lang = TypstExport::documentLanguage(job.markdown);
+    if (qEnvironmentVariableIsSet("FASTMD_TYPST_TEST_PROFILE"))
+        job.fontProfile = TypstFonts::fromKey(qEnvironmentVariable("FASTMD_TYPST_TEST_PROFILE"));
     QString error;
     QStringList warnings;
     bool ok = false;
@@ -1819,6 +1876,7 @@ int main(int argc, char* argv[])
         literalText(dir);
         htmlBlocks(dir);
         definitionLists(dir);
+        layoutRules(dir);
         mermaidDiagrams(scratch.path());
         largeDocument();
         fullExport(scratch.path(), qEnvironmentVariable("FASTMD_TYPST_TEST_KEEP"));

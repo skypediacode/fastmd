@@ -611,18 +611,56 @@ function main.RawBlock(el)
   return inline and pandoc.Plain({ inline }) or nil
 end
 
+-- A wide table of short entries (an answer key, a row of measurements).
+local function is_compact(tbl)
+  local columns = #tbl.colspecs
+  if columns < 7 or columns > 16 then return nil end
+  local first = 0
+  local rows = pandoc.List({})
+  rows:extend(tbl.head.rows)
+  for _, body in ipairs(tbl.bodies) do rows:extend(body.body) end
+  for _, row in ipairs(rows) do
+    for i, cell in ipairs(row.cells) do
+      local length = pandoc.text.len(pandoc.utils.stringify(cell.contents))
+      if cell.col_span ~= 1 or cell.row_span ~= 1 or (i > 1 and length > 8) then return nil end
+      if i == 1 and length > first then first = length end
+    end
+  end
+  return first <= 16 and first or nil
+end
+
 -- Tables: the reader sizes columns from the length of the |---| rule in the
 -- Markdown, so a column holding only a number can still be wide. Make every
 -- column `auto` so Typst measures the content: short columns fit tightly and
--- long ones take the rest and wrap. A column without `:` is left-aligned, as
--- in the preview; the writer's `auto` would inherit the figure's centering.
+-- long ones take the rest and wrap. A compact table instead gets equal value
+-- columns across the page, so consecutive ones line up. A column without `:`
+-- is left-aligned, as in the preview (the writer's `auto` would inherit the
+-- figure's centering); values of a compact table are centered.
 function main.Table(tbl)
+  local first = is_compact(tbl)
+  local columns = #tbl.colspecs
+  -- The label column is one to three value columns wide.
+  local weight = first and (first <= 4 and 1 or first >= 12 and 3 or first / 4)
   for i, spec in ipairs(tbl.colspecs) do
     local align = spec[1]
-    if align == "AlignDefault" then align = "AlignLeft" end
-    tbl.colspecs[i] = { align }
+    if align == "AlignDefault" then align = first and i > 1 and "AlignCenter" or "AlignLeft" end
+    tbl.colspecs[i] = { align, first and (i == 1 and weight or 1) / (columns - 1 + weight) or nil }
   end
   return tbl
+end
+
+-- A paragraph that is only a short bold phrase labels what follows: keep them
+-- on one page. The template may style <fastmd-lead>.
+function main.Para(el)
+  if #el.content ~= 1 or el.content[1].t ~= "Strong"
+    or pandoc.text.len(pandoc.utils.stringify(el)) > 80 then
+    return nil
+  end
+  return {
+    pandoc.RawBlock("typst", "#block(sticky: true)["),
+    pandoc.Plain(el.content),
+    pandoc.RawBlock("typst", "] <fastmd-lead>"),
+  }
 end
 
 -- Every formula goes through fastmd-math.lua. One it cannot convert is shown
