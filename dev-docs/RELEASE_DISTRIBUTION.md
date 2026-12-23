@@ -58,7 +58,7 @@ must replace them in `scripts/build-msix.ps1`.
 ARM64 packages are cross-compiled on x64. A successful build, packaging run and
 dependency check show that the files are present and have the right
 architecture, **not** that the app runs. No ARM64 runtime validation is recorded,
-including for 3.10.1.
+including for 3.10.1 and 3.10.2.
 
 On Windows 11 ARM64 hardware or a VM, using the Store or MSIX build and the
 portable ZIP:

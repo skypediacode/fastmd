@@ -1,5 +1,18 @@
 # FastMD Changelog
 
+## [3.10.2] - 2026-12-23
+
+### Changed
+- Professional PDF typography is refined for each font profile: type scale, leading, titles and table styles.
+- Tables fit the page using their measured content. Wide tables continue on the next page under a repeated header, with repeated labels or numbered rows; long URLs and identifiers break at separators.
+- Compact tables such as answer keys use equal value columns.
+- Unedited built-in Professional PDF templates from 3.10.0 and 3.10.1 upgrade automatically.
+
+### Fixed
+- Headings of levels 2 to 6 keep their Professional PDF styles.
+- Bold lead-ins and callout titles stay with the content that follows them.
+- Text edges in Professional PDF keep their baselines next to inline math, and header and footer text is no longer shifted.
+
 ## [3.10.1] - 2026-12-22
 
 ### Changed
