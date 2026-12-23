@@ -739,6 +739,12 @@ void templates(const QTemporaryDir& scratch)
     CHECK(!TypstExport::isCustomTemplate(status, builtIn));
     CHECK(TypstExport::ensureUserTemplate(status, builtIn, &error));
     CHECK(readText(status) == text);
+    const QString uniform = readText(QStringLiteral(FASTMD_FIXTURES_DIR "/typst/fastmd-template-3.10.1.typ"));
+    CHECK(!uniform.isEmpty() && uniform != text);
+    CHECK(writeText(status, uniform));
+    CHECK(!TypstExport::isCustomTemplate(status, builtIn));
+    CHECK(TypstExport::ensureUserTemplate(status, builtIn, &error));
+    CHECK(readText(status) == text);
     // An edited earlier template is the user's and stays untouched.
     const QString editedPrevious = previous + QStringLiteral("// mine\n");
     CHECK(writeText(status, editedPrevious));
@@ -864,7 +870,7 @@ void md2pdfRegressionCases(const QString& dir)
     // Template rules md2pdf checked textually.
     const QString tpl = builtInTemplate();
     CHECK(tpl.contains(QStringLiteral("show table.cell: set align(horizon)")));
-    CHECK(tpl.contains(QStringLiteral("show table.cell: set par(justify: false)")));
+    CHECK(tpl.contains(QStringLiteral("show table.cell: set par(..style.cell-par)")));
 
     // Inline math takes its real height.
     const QString heights = buildTyp(dir, QStringLiteral("heights"), QStringLiteral(
@@ -1062,6 +1068,360 @@ void checkCompiles(const QString& dir, const QString& name, const QString& body)
     CHECK(r.exitCode == 0);
     if (r.exitCode != 0)
         std::printf("  %s with the 3.8.9 template: %s\n", qPrintable(name), qPrintable(r.err));
+}
+
+// The value of a Typst expression evaluated against a laid-out document.
+QJsonValue evalTyp(const QString& typ, const QString& expression)
+{
+    const RunResult r = runProcess(g_typst, { QStringLiteral("eval"), expression, QStringLiteral("--in"), typ,
+                                              QStringLiteral("--font-path"), QStringLiteral(FASTMD_SOURCE_FONTS_DIR) });
+    if (r.exitCode != 0)
+        std::printf("  %s: %s\n", qPrintable(expression), qPrintable(r.err));
+    return QJsonDocument::fromJson("[" + r.out.toUtf8() + "]").array().at(0);
+}
+
+// Records where every match of `pattern` was actually laid out, and its width.
+QString tracked(const char* pattern)
+{
+    return QStringLiteral(
+               "#show regex(\"%1\"): it => {\n"
+               "  box(context { let p = here().position()\n"
+               "    [#metadata((t: it.text, page: p.page, x: p.x.pt(), y: p.y.pt(), w: measure(it).width.pt()))<tok>]\n"
+               "    it })\n"
+               "}\n")
+        .arg(QString::fromLatin1(pattern));
+}
+
+struct Token {
+    QString text;
+    int page;
+    double x, y, width;
+};
+
+QList<Token> tokens(const QString& typ)
+{
+    QList<Token> list;
+    for (const QJsonValue& value : evalTyp(typ, QStringLiteral("query(<tok>).map(m => m.value)")).toArray()) {
+        const QJsonObject o = value.toObject();
+        list.append({ o.value(QLatin1String("t")).toString(), o.value(QLatin1String("page")).toInt(),
+                      o.value(QLatin1String("x")).toDouble(), o.value(QLatin1String("y")).toDouble(),
+                      o.value(QLatin1String("w")).toDouble() });
+    }
+    return list;
+}
+
+// No tracked text runs into another on its line or past the margins.
+void checkPlacement(const QList<Token>& list, const TypstExport::Settings& settings, const QString& name)
+{
+    const double pt = 72.0 / 25.4;
+    const double width = (settings.landscape ? settings.pageSizeMm.height() : settings.pageSizeMm.width()) * pt;
+    const double left = settings.marginsMm.left() * pt;
+    const double right = width - settings.marginsMm.right() * pt;
+    int outside = 0;
+    int overlapping = 0;
+    for (int i = 0; i < list.size(); ++i) {
+        const Token& a = list.at(i);
+        if (a.x < left - 0.5 || a.x + a.width > right + 0.5)
+            ++outside;
+        for (int j = i + 1; j < list.size(); ++j) {
+            const Token& b = list.at(j);
+            if (a.page == b.page && qAbs(a.y - b.y) < 4.0 && a.x < b.x + b.width - 0.5 && b.x < a.x + a.width - 0.5)
+                ++overlapping;
+        }
+    }
+    CHECK(outside == 0);
+    CHECK(overlapping == 0);
+    if (outside || overlapping)
+        std::printf("  %s: %d outside the margins, %d overlapping\n", qPrintable(name), outside, overlapping);
+}
+
+QString markdownTable(const QStringList& header, const QList<QStringList>& rows)
+{
+    const auto line = [](const QStringList& cells) {
+        return QStringLiteral("| ") + cells.join(QStringLiteral(" | ")) + QStringLiteral(" |\n");
+    };
+    QString table = line(header) + QStringLiteral("|") + QStringLiteral("---|").repeated(header.size()) + QLatin1Char('\n');
+    for (const QStringList& row : rows)
+        table += line(row);
+    return table + QLatin1Char('\n');
+}
+
+// When a table is split, and what happens to its words.
+void splitRules(const QString& dir)
+{
+    TypstExport::Settings narrowPage = defaultSettings();
+    narrowPage.fontProfile = TypstFonts::Profile::Academic;
+    narrowPage.pageSizeMm = QSizeF(148, 210);
+    const auto count = [](const QList<Token>& list, const char* text) {
+        int n = 0;
+        for (const Token& token : list)
+            n += token.text == QLatin1String(text);
+        return n;
+    };
+    // Six columns too wide for one A5 table. `first` is the first column.
+    const auto wideTable = [](const QStringList& first) {
+        const QString wide = QStringLiteral("measurement");
+        QList<QStringList> rows;
+        for (const QString& value : first)
+            rows.append({ value, wide, wide, wide, wide, wide + QStringLiteral("END") });
+        return markdownTable({ QStringLiteral("HEAD"), QStringLiteral("B"), QStringLiteral("C"), QStringLiteral("D"),
+                               QStringLiteral("E"), QStringLiteral("F") }, rows);
+    };
+    const auto build = [&](const char* name, const QString& markdown, const char* pattern) {
+        const QList<Token> list = tokens(buildTyp(dir, QString::fromLatin1(name),
+                                                  tracked(pattern) + typstBody(markdown), narrowPage));
+        checkPlacement(list, narrowPage, QString::fromLatin1(name));
+        return list;
+    };
+
+    // Distinct values identify the rows: the column is repeated in every part.
+    const QList<Token> keyed = build("split-key", wideTable({ QStringLiteral("KEYA"), QStringLiteral("KEYB") }),
+                                     "KEY[AB]|HEAD");
+    CHECK(count(keyed, "HEAD") > 1);
+    CHECK(count(keyed, "KEYA") == count(keyed, "HEAD"));
+
+    // Repeated values do not: they appear once and every part numbers its rows.
+    const QString repeated = wideTable({ QStringLiteral("SAME"), QStringLiteral("SAME") });
+    const QList<Token> numbered = build("split-numbered", repeated, "SAME|HEAD|#");
+    CHECK(count(numbered, "HEAD") == 1);
+    CHECK(count(numbered, "SAME") == 2);
+    CHECK(count(numbered, "#") > 1);
+
+    // A long URL breaks after its separators instead of splitting the table.
+    const QString url = QStringLiteral("https://example.com/") + QStringLiteral("segment/").repeated(12);
+    const QList<Token> linked = build("split-url",
+        markdownTable({ QStringLiteral("HEAD"), QStringLiteral("Link"), QStringLiteral("Note") },
+                      { { QStringLiteral("a"), url, QStringLiteral("x") }, { QStringLiteral("b"), url, QStringLiteral("y") } }),
+        "HEAD");
+    CHECK(count(linked, "HEAD") == 1);
+
+    // Merged cells cannot split: only a word wider than its column is broken.
+    const QString huge = QStringLiteral("Z").repeated(90);
+    const QList<Token> merged = build("split-merged",
+        QStringLiteral("<table><tr><th colspan=\"2\">HEAD</th></tr><tr><td>Considerably ordinary sentences</td><td>")
+            + huge + QStringLiteral("</td></tr></table>\n"),
+        "HEAD|Considerably|ordinary|sentences");
+    CHECK(count(merged, "Considerably") == 1);
+    CHECK(count(merged, "ordinary") == 1);
+    CHECK(count(merged, "sentences") == 1);
+}
+
+// Tables are sized by measuring them, on any page and in any profile.
+void tableLayout(const QString& dir)
+{
+    QStringList years { QStringLiteral("Quarter") };
+    QStringList revenue { QStringLiteral("Revenue") };
+    for (int year = 14; year <= 25; ++year) {
+        years << QStringLiteral("FY%1X").arg(year);
+        revenue << QStringLiteral("1,234.56");
+    }
+    QString markdown = markdownTable(years, { revenue });
+    markdown += QStringLiteral(
+        "<table><tr><th>K</th><th>A1</th><th>A2</th><th>A3</th><th>A4</th><th>A5</th><th>A6</th></tr>"
+        "<tr><td>v</td><td>V1</td><td>V2</td><td>V3</td><td>V4</td><td>V5</td><td>V6</td></tr>"
+        "<tfoot><tr><td>F0</td><td>FOOTLONG a very long footer cell that has to be taken into account FOOTEND</td>"
+        "<td>F2</td><td>F3</td><td>F4</td><td>F5</td><td>F6</td></tr></tfoot></table>\n\n");
+    markdown += QStringLiteral(
+        "<table><tr><th colspan=\"3\">MERGED header over three</th><th>X1</th></tr>"
+        "<tr><td rowspan=\"2\">SPAN</td><td>$\\sqrt{a^2+b^2+c^2+d^2+e^2+f^2+g^2}$</td>"
+        "<td><img src=\"pic.png\" alt=\"p\"></td><td>Y1</td></tr><tr><td>Z1</td><td>Z2</td><td>Z3</td></tr></table>\n\n");
+    markdown += markdownTable({ QStringLiteral("Key"), QStringLiteral("Link"), QStringLiteral("Note") },
+                              { { QStringLiteral("a"), QStringLiteral("https://example.com/") + QStringLiteral("very").repeated(30),
+                                  QStringLiteral("SHORT") } });
+    QImage picture(1600, 500, QImage::Format_RGB32);
+    picture.fill(Qt::darkCyan);
+    CHECK(picture.save(dir + QStringLiteral("/pic.png")));
+
+    const QString body = tracked("FY[0-9]+X|1,234\\\\.56|Quarter|Revenue|FOOTLONG|FOOTEND|F[0-6]|V[1-6]|A[1-6]|MERGED|X1|SPAN|Y1|Z[1-3]|Key|Note|SHORT")
+        + typstBody(markdown);
+
+    struct Page {
+        const char* name;
+        QSizeF size;
+        bool landscape;
+        double side;
+    };
+    const Page pages[] = {
+        { "a4", { 210, 297 }, false, 15 },
+        { "a5", { 148, 210 }, false, 12 },
+        { "a4-landscape", { 210, 297 }, true, 15 },
+        { "wide-margins", { 210, 297 }, false, 55 },
+    };
+    for (const TypstFonts::Profile profile : { TypstFonts::Profile::Academic, TypstFonts::Profile::WindowsNative,
+                                               TypstFonts::Profile::Modern, TypstFonts::Profile::TypstBuiltIn,
+                                               TypstFonts::Profile::TemplateDefined }) {
+        for (const Page& page : pages) {
+            TypstExport::Settings settings = defaultSettings();
+            settings.fontProfile = profile;
+            settings.pageSizeMm = page.size;
+            settings.landscape = page.landscape;
+            settings.marginsMm = QMarginsF(page.side, 18, page.side, 18);
+            const QString name = QStringLiteral("tables-%1-%2").arg(TypstFonts::key(profile), QLatin1String(page.name));
+            const QList<Token> list = tokens(buildTyp(dir, name, body, settings));
+            checkPlacement(list, settings, name);
+            int values = 0;
+            for (const Token& token : list)
+                values += token.text == QLatin1String("1,234.56");
+            CHECK(values == 12); // every column is still there
+        }
+    }
+
+    splitRules(dir);
+
+    // A wide table of short values gets equal value columns; unaligned values
+    // are centered, aligned columns stay as written.
+    TypstExport::Settings academic = defaultSettings();
+    academic.fontProfile = TypstFonts::Profile::Academic;
+    const QString answers = tracked("N[0-9]+")
+        + typstBody(QStringLiteral("| Item | N1 | N2 | N3 | N4 | N5 | N6 |\n|---|---|---|---|---|--:|---|\n"
+                                   "| Answer | N7 | N8 | N9 | N10 | N11 | N12 |\n"));
+    const QList<Token> grid = tokens(buildTyp(dir, QStringLiteral("answers"), answers, academic));
+    CHECK(grid.size() == 12);
+    if (grid.size() == 12) {
+        const auto center = [&grid](int i) { return grid.at(i).x + grid.at(i).width / 2; };
+        const double pitch = center(1) - center(0);
+        CHECK(qAbs((center(2) - center(1)) - pitch) < 0.1);
+        CHECK(qAbs((center(3) - center(2)) - pitch) < 0.1);
+        CHECK(qAbs(center(9) - center(3)) < 0.1);                                        // centered
+        CHECK(qAbs((grid.at(4).x + grid.at(4).width) - (grid.at(10).x + grid.at(10).width)) < 0.1); // right
+    }
+
+    // Only a header gets a header rule.
+    const QString stroke = tracked("CELL")
+        + typstBody(QStringLiteral("<table><tr><td>CELL</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>\n"))
+        + QStringLiteral("\n#context [#metadata(repr((table.stroke)(0, 1).top.thickness))<rule>]\n");
+    const QString headerless = buildTyp(dir, QStringLiteral("headerless"), stroke, academic);
+    CHECK(probe(headerless, QStringLiteral("rule")).at(0).toString() == QLatin1String("0.4pt"));
+    CHECK(!readText(headerless).contains(QStringLiteral("table.hline(),\n    [CELL]")));
+
+    // A formula alone in its cell sits on the baseline of the text beside it.
+    // An empty box rests on the baseline, so its position is the baseline's.
+    const QString baseline = QStringLiteral(
+        "#let mark = box(context { let p = here().position()\n"
+        "  [#metadata((t: \"\", page: p.page, x: p.x.pt(), y: p.y.pt(), w: 0))<tok>] })\n"
+        "#show regex(\"LABEL\"): it => { mark; it }\n"
+        "#show math.equation: it => { mark; it }\n")
+        + typstBody(QStringLiteral("| a | b |\n|---|---|\n| LABEL | $x$ |\n"));
+    const QList<Token> row = tokens(buildTyp(dir, QStringLiteral("baseline"), baseline, academic));
+    CHECK(row.size() == 2 && qAbs(row.at(0).y - row.at(1).y) < 0.1);
+}
+
+// Document titles and labels follow the structure of the document.
+void structureRules(const QString& dir)
+{
+    TypstExport::Settings academic = defaultSettings();
+    academic.fontProfile = TypstFonts::Profile::Academic;
+    const auto seen = [](const char* text) {
+        return QStringLiteral("%1 #context [#metadata(calc.round(text.size.pt(), digits: 2))<%1>]\n\n")
+            .arg(QString::fromUtf8(text));
+    };
+    const auto size = [](const QString& typ, const char* label) {
+        return probe(typ, QString::fromUtf8(label)).at(0).toDouble();
+    };
+    const auto heading = [&seen](const char* marks, const char* text) {
+        return QString::fromLatin1(marks) + QLatin1Char(' ') + seen(text);
+    };
+
+    const QString titled = buildTyp(dir, QStringLiteral("titled"),
+        heading("=", "Top") + heading("==", "Two") + heading("=====", "Five"), academic);
+    CHECK(size(titled, "Top") == 18.15);
+    CHECK(size(titled, "Two") == 13.97);
+    CHECK(size(titled, "Five") == 11.0);
+
+    // Not first, or not alone: an ordinary level 1 heading.
+    const QString late = buildTyp(dir, QStringLiteral("late"), QStringLiteral("Intro.\n\n") + heading("=", "Late"), academic);
+    CHECK(size(late, "Late") == 15.95);
+    const QString chapters = buildTyp(dir, QStringLiteral("chapters"), heading("=", "One") + heading("=", "Other"), academic);
+    CHECK(size(chapters, "One") == 15.95);
+    // The first content wherever it lands: a heading after a page break.
+    const QString broken = buildTyp(dir, QStringLiteral("broken"),
+                                    QStringLiteral("#pagebreak()\n\n") + heading("=", "Second"), academic);
+    CHECK(size(broken, "Second") == 18.15);
+
+    // With numbered headings the title has no number and sections start at 1.
+    const QString numbered = buildTyp(dir, QStringLiteral("numbered"),
+                                      QStringLiteral("= Name\n\n== Part\n\n== Next\n"), academic);
+    QString text = readText(numbered);
+    CHECK(text.contains(QStringLiteral("let number-headings = false")));
+    CHECK(writeText(numbered, text.replace(QStringLiteral("let number-headings = false"),
+                                           QStringLiteral("let number-headings = true"))));
+    const QJsonArray numbers = evalTyp(numbered, QStringLiteral(
+        "query(heading).map(h => if h.numbering != none { numbering(h.numbering, ..counter(std.heading).at(h.location())) })")).toArray();
+    CHECK(numbers.size() == 3 && numbers.at(0).isNull() && numbers.at(1).toString() == QLatin1String("1.")
+          && numbers.at(2).toString() == QLatin1String("2."));
+    CHECK(evalTyp(numbered, QStringLiteral("query(heading.where(outlined: true)).len()")).toInt() == 3);
+
+    const QString labels = buildTyp(dir, QStringLiteral("labels"), typstBody(QStringLiteral(
+        "**Method**\n\n- one\n\n"
+        "**A rather long introductory label that still announces the list that follows it below**\n\n1. one\n\n"
+        "**Do not delete the database.**\n\n- item\n\n"
+        "**Bold paragraph**\n\nfollowed by text.\n\n"
+        "**Note:** run in with text.\n\n"
+        "- loose\n\n  **Inside an item**\n\n- other\n\n"
+        "> **Quoted**\n>\n> - q\n\n"
+        "**Data**\n\n| a |\n|---|\n| 1 |\n")), academic);
+    CHECK(evalTyp(labels, QStringLiteral("query(<fastmd-lead>).len()")).toInt() == 3);
+}
+
+// "Template-defined" and custom templates get no editorial decisions.
+void templateAutonomy(const QString& dir)
+{
+    const QString body = typstBody(QStringLiteral("= Title\n\n**Label**\n\n- one\n\n| a | b |\n|---|---|\n| 1 | 2 |\n"))
+        + QStringLiteral("\n#context [#metadata((text.size.pt(), par.justify))<plain>]\n");
+    const QString neutral = buildTyp(dir, QStringLiteral("neutral"), body);
+    const QJsonArray plain = probe(neutral, QStringLiteral("plain")).at(0).toArray();
+    CHECK(plain.at(0).toDouble() == 11.0 && plain.at(1).toBool());
+    CHECK(evalTyp(neutral, QStringLiteral("query(<fastmd-lead>).len()")).toInt() == 0);
+    // The converter leaves widths to the template.
+    CHECK(body.contains(QStringLiteral("columns: 2,")));
+
+    // The override the template documents, together with another body font.
+    const QString edited = dir + QStringLiteral("/override.typ");
+    QString custom = builtInTemplate();
+    custom.replace(QStringLiteral("let number-headings = false"),
+                   QStringLiteral("style = (..style, size: 13pt, justify: false)\n  let number-headings = false"));
+    CHECK(custom.contains(QStringLiteral("size: 13pt")));
+    CHECK(writeText(edited, TypstExport::assemble(TypstExport::settingsBlock(defaultSettings()), custom, body)));
+    const QJsonArray changed = probe(edited, QStringLiteral("plain")).at(0).toArray();
+    CHECK(changed.at(0).toDouble() == 13.0 && !changed.at(1).toBool());
+
+    for (const char* name : { "3.8.9", "3.9.1", "3.10.0", "3.10.1", "c7fc4c3", "d4564d3" }) {
+        const QString old = readText(QStringLiteral(FASTMD_FIXTURES_DIR "/typst/fastmd-template-%1.typ").arg(QLatin1String(name)));
+        CHECK(!old.isEmpty());
+        const QString path = dir + QStringLiteral("/custom-") + QLatin1String(name) + QStringLiteral(".typ");
+        CHECK(writeText(path, TypstExport::assemble(TypstExport::settingsBlock(defaultSettings()), old, body)));
+        const RunResult r = compileTyp(path, { QStringLiteral("--font-path"), QStringLiteral(FASTMD_SOURCE_FONTS_DIR) });
+        CHECK(r.exitCode == 0);
+        if (r.exitCode != 0)
+            std::printf("  %s template: %s\n", name, qPrintable(r.err));
+    }
+    CHECK(TypstExport::isBuiltInTemplateText(
+        readText(QStringLiteral(FASTMD_FIXTURES_DIR "/typst/fastmd-template-d4564d3.typ")).toUtf8(), builtInTemplate().toUtf8()));
+}
+
+// Every profile lays out the mixed sample.
+void layoutRules(const QString& dir)
+{
+    tableLayout(dir);
+    structureRules(dir);
+    templateAutonomy(dir);
+
+    QString sample = readText(QStringLiteral(FASTMD_FIXTURES_DIR "/typst/layout-sample.md"));
+    sample.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    sample.remove(QStringLiteral("![A raster chart](chart.png)"));
+    sample += QStringLiteral("\n\n中文内容 ภาษาไทย مرحبا Tiếng Việt: Ễ Ổ Ậ, $\\frac{a}{b}$.\n");
+    const QString body = typstBody(sample);
+    for (const TypstFonts::Profile profile : { TypstFonts::Profile::Academic, TypstFonts::Profile::WindowsNative,
+                                               TypstFonts::Profile::Modern, TypstFonts::Profile::TypstBuiltIn,
+                                               TypstFonts::Profile::TemplateDefined }) {
+        TypstExport::Settings settings = defaultSettings();
+        settings.fontProfile = profile;
+        const RunResult r = compileTyp(buildTyp(dir, QStringLiteral("layout-") + TypstFonts::key(profile), body, settings),
+                                       { QStringLiteral("--font-path"), QStringLiteral(FASTMD_SOURCE_FONTS_DIR) });
+        CHECK(r.exitCode == 0);
+        if (r.exitCode != 0)
+            std::printf("  layout sample: %s\n", qPrintable(r.err));
+    }
 }
 
 void chemistryAndMath(const QString& dir)
@@ -1463,7 +1823,8 @@ void fontDiscoveryFailures(const QTemporaryDir& scratch)
 // Opt-in: FASTMD_TYPST_TEST_DOC=<file.md> FASTMD_TYPST_TEST_OUT=<dir> runs only
 // this: a real document through the Professional PDF pipeline, leaving the
 // .typ/.pdf there. QT_LOGGING_RULES="fastmd.typst*.debug=true" prints the time
-// of each stage; FASTMD_TYPST_TEST_REPEAT=<n> exports n times.
+// of each stage; FASTMD_TYPST_TEST_REPEAT=<n> exports n times,
+// FASTMD_TYPST_TEST_PROFILE=<key> picks a Font profile.
 void realDocumentExport(const QString& markdownPath, const QString& outDir)
 {
     QDir().mkpath(outDir);
@@ -1475,6 +1836,8 @@ void realDocumentExport(const QString& markdownPath, const QString& outDir)
     job.templateText = builtInTemplate();
     job.settings = defaultSettings();
     job.settings.lang = TypstExport::documentLanguage(job.markdown);
+    if (qEnvironmentVariableIsSet("FASTMD_TYPST_TEST_PROFILE"))
+        job.fontProfile = TypstFonts::fromKey(qEnvironmentVariable("FASTMD_TYPST_TEST_PROFILE"));
     QString error;
     QStringList warnings;
     bool ok = false;
@@ -1819,6 +2182,7 @@ int main(int argc, char* argv[])
         literalText(dir);
         htmlBlocks(dir);
         definitionLists(dir);
+        layoutRules(dir);
         mermaidDiagrams(scratch.path());
         largeDocument();
         fullExport(scratch.path(), qEnvironmentVariable("FASTMD_TYPST_TEST_KEEP"));

@@ -613,14 +613,39 @@ end
 
 -- Tables: the reader sizes columns from the length of the |---| rule in the
 -- Markdown, so a column holding only a number can still be wide. Make every
--- column `auto` so Typst measures the content: short columns fit tightly and
--- long ones take the rest and wrap. A column without `:` is left-aligned, as
--- in the preview; the writer's `auto` would inherit the figure's centering.
+-- column `auto`; the template sizes them to the page. A column without `:` is
+-- left-aligned, as in the preview (the writer's `auto` would inherit the
+-- figure's centering), and noted in the first header cell, so a template may
+-- align it differently without overriding the ones the author chose.
 function main.Table(tbl)
+  local unaligned = {}
   for i, spec in ipairs(tbl.colspecs) do
     local align = spec[1]
-    if align == "AlignDefault" then align = "AlignLeft" end
+    if align == "AlignDefault" then
+      align = "AlignLeft"
+      if i > 1 then unaligned[#unaligned + 1] = tostring(i - 1) end
+    end
     tbl.colspecs[i] = { align }
+  end
+  local head = tbl.head
+  local row = head.rows[1]
+  local cell = row and row.cells[1]
+  local last = cell and cell.contents[#cell.contents]
+  if #unaligned > 0 and last and (last.t == "Plain" or last.t == "Para") then
+    local inlines = last.content
+    inlines:insert(pandoc.RawInline("typst",
+      "#metadata((" .. table.concat(unaligned, ", ") .. ",))<fastmd-unaligned>"))
+    last.content = inlines
+    local contents = cell.contents
+    contents[#contents] = last
+    cell.contents = contents
+    local cells = row.cells
+    cells[1] = cell
+    row.cells = cells
+    local rows = head.rows
+    rows[1] = row
+    head.rows = rows
+    tbl.head = head
   end
   return tbl
 end

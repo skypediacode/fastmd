@@ -5,6 +5,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QDir>
 #include <QSettings>
 #include <QStringList>
 #include <QTemporaryDir>
@@ -177,6 +178,9 @@ void actionsAndPalette()
 
 int main(int argc, char* argv[])
 {
+    // The offscreen platform is not deployed beside the test executables.
+    if (QDir(QStringLiteral(FASTMD_QT_PLATFORMS_DIR)).exists(QStringLiteral("qoffscreen.dll")))
+        qputenv("QT_QPA_PLATFORM_PLUGIN_PATH", QStringLiteral(FASTMD_QT_PLATFORMS_DIR).toLocal8Bit());
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("FastMDTests"));
