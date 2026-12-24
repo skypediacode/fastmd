@@ -83,3 +83,16 @@ safety and relative-path resolution the host applies to every `openLink`.
 through a real ConPTY with FastMD's profile arguments, changes directory, and
 checks that the shell reports it with OSC 9;9, which is what relative links
 resolve against.
+
+# Terminal file drop test
+
+`droptest.html` drives real `terminal.js` with synthetic drag events: files are
+posted to the host as File objects for the visible session, while text and link
+payloads are refused without reaching the shell. Run headlessly, as above, using
+`droptest.html`; expect `DROPTEST_VERDICT ALL PASSED`. `TerminalDropTest` is the
+native half (path filtering and per-shell quoting, checked against real
+PowerShell, cmd and Git Bash), and `TerminalSessionListTest` covers tab
+reordering and the tab context menu.
+
+Real OLE drags from the Workspace panel and Windows Explorer are only covered
+by hand: drop one file and a multi-selection onto each shell.

@@ -14,6 +14,7 @@
 // common to both.
 
 #include <QString>
+#include <QStringList>
 #include <QWidget>
 
 class QLabel;
@@ -73,6 +74,9 @@ signals:
     void commandRequested(TerminalView::Command command);
     void selectionCopyRequested(const QString& text);
     void pasteRequested(int sessionId);
+    // Files or folders dropped on the page. Unfiltered: an item with no path on
+    // disk arrives as an empty string.
+    void filesDropped(int sessionId, const QStringList& paths);
     // A Ctrl+Click on a link. `text` and `reportedCwd` come straight from the
     // page and are untrusted; TerminalLinks::resolve() is what validates them.
     void linkActivated(int sessionId, const QString& text, const QString& reportedCwd);
@@ -84,7 +88,7 @@ protected:
 private:
     class Impl;
 
-    void handleWebMessage(const QString& json);
+    void handleWebMessage(const QString& json, const QStringList& filePaths);
     void showFallback(const QString& message);
 
     Impl* d = nullptr;

@@ -16,12 +16,11 @@
 #include <functional>
 
 class QLabel;
-class QListWidget;
-class QListWidgetItem;
 class QShowEvent;
 class QAction;
 class QToolButton;
 class TerminalController;
+class TerminalSessionList;
 class TerminalView;
 class ThemedSplitter;
 
@@ -160,6 +159,14 @@ private:
     void openProfileMenu();
     void openOverflowMenu();
     void closeSession(int id);
+    void copySelection(int id);
+    void pasteClipboard(int id);
+    void selectAll(int id);
+    void clearTerminal(int id);
+    void beginRenameSession(int id);
+    void openSessionMenu(int id, const QPoint& globalPos);
+    void insertDroppedPaths(int id, const QStringList& paths);
+    void selectActiveRow();
     void closeAllTerminals();
     void beginRenameActiveSession();
     void refreshSessionList();
@@ -175,6 +182,8 @@ private:
     void updateIcons();
     void setFontSize(int pixelSize);
     void showStatus(const QString& message, bool isError);
+    // A notice that clears itself unless something else replaced it.
+    void showBriefStatus(const QString& message);
     // Web links and folders are handled here; files go out through
     // fileLinkActivated().
     void followLink(const QString& text, const QString& reportedCwd,
@@ -190,7 +199,7 @@ private:
 
     TerminalController* m_controller = nullptr;
     TerminalView* m_view = nullptr;
-    QListWidget* m_sessionList = nullptr;
+    TerminalSessionList* m_sessionList = nullptr;
     ThemedSplitter* m_splitter = nullptr;
     QLabel* m_status = nullptr;
     QToolButton* m_newButton = nullptr;
@@ -204,6 +213,7 @@ private:
     QAction* m_increaseFontSizeAction = nullptr;
     QAction* m_decreaseFontSizeAction = nullptr;
     QAction* m_resetFontSizeAction = nullptr;
+    QAction* m_renameAction = nullptr;
     std::function<QString()> m_workingDirectoryProvider;
 
     // Never launch a shell until xterm is ready: otherwise its initial prompt

@@ -43,6 +43,8 @@ public:
 
     void closeSession(int id);
     void setActiveSession(int id);
+    // Changes order only; the active session stays active.
+    void moveSession(int id, int newIndex);
     // Changes presentation only; the ConPTY process and its state remain intact.
     void renameSession(int id, const QString& title);
 
