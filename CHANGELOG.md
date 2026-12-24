@@ -1,5 +1,12 @@
 # FastMD Changelog
 
+## [3.10.3] - 2026-12-24
+
+### Added
+- Drag terminal session rows in the session list to reorder them. Running shells are not affected.
+- Right-click a terminal tab for Rename Terminal and Close Terminal, without switching to that tab.
+- Drop files and folders onto the terminal to insert their paths, quoted for the session's shell: PowerShell, cmd, Git Bash or WSL. Nothing is run and the clipboard is not used.
+
 ## [3.10.2] - 2026-12-23
 
 ### Changed
