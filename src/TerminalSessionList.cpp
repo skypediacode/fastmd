@@ -237,14 +237,6 @@ void populate(QMenu& menu, int sessionId, const Actions& actions,
         });
         return action;
     };
-    add(QT_TRANSLATE_NOOP("TerminalPanel", "Copy"), actions.copy,
-        QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C));
-    add(QT_TRANSLATE_NOOP("TerminalPanel", "Paste"), actions.paste,
-        QKeySequence(Qt::CTRL | Qt::Key_V));
-    add(QT_TRANSLATE_NOOP("TerminalPanel", "Select All"), actions.selectAll);
-    menu.addSeparator();
-    add(QT_TRANSLATE_NOOP("TerminalPanel", "Clear"), actions.clear);
-    menu.addSeparator();
     add(QT_TRANSLATE_NOOP("TerminalPanel", "Rename Terminal"), actions.rename, renameShortcut);
     menu.addSeparator();
     add(QT_TRANSLATE_NOOP("TerminalPanel", "Close Terminal"), actions.close)->setIcon(closeIcon);

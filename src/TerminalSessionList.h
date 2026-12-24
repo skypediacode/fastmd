@@ -59,10 +59,6 @@ private:
 namespace TerminalSessionMenu {
 
 struct Actions {
-    std::function<void(int)> copy;
-    std::function<void(int)> paste;
-    std::function<void(int)> selectAll;
-    std::function<void(int)> clear;
     std::function<void(int)> rename;
     std::function<void(int)> close;
 };

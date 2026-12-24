@@ -177,8 +177,7 @@ void testMenuRouting()
         };
     };
     const TerminalSessionMenu::Actions actions{
-        record("copy"), record("paste"), record("selectAll"),
-        record("clear"), record("rename"), record("close"),
+        record("rename"), record("close"),
     };
     QMenu menu;
     TerminalSessionMenu::populate(menu, 7, actions, QKeySequence(Qt::Key_F2), QIcon());
@@ -188,14 +187,9 @@ void testMenuRouting()
         if (!action->isSeparator())
             action->trigger();
     }
-    CHECK(titles == QStringList({ QStringLiteral("Copy"), QStringLiteral("Paste"),
-                                  QStringLiteral("Select All"), QStringLiteral("-"),
-                                  QStringLiteral("Clear"), QStringLiteral("-"),
-                                  QStringLiteral("Rename Terminal"), QStringLiteral("-"),
+    CHECK(titles == QStringList({ QStringLiteral("Rename Terminal"), QStringLiteral("-"),
                                   QStringLiteral("Close Terminal") }));
-    CHECK(calls == QStringList({ QStringLiteral("copy:7"), QStringLiteral("paste:7"),
-                                 QStringLiteral("selectAll:7"), QStringLiteral("clear:7"),
-                                 QStringLiteral("rename:7"), QStringLiteral("close:7") }));
+    CHECK(calls == QStringList({ QStringLiteral("rename:7"), QStringLiteral("close:7") }));
 }
 
 // Real shells: reordering must leave each session object and process alone.

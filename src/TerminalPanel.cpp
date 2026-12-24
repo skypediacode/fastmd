@@ -950,10 +950,6 @@ void TerminalPanel::clearTerminal(int id)
 void TerminalPanel::openSessionMenu(int id, const QPoint& globalPos)
 {
     TerminalSessionMenu::Actions actions;
-    actions.copy = [this](int session) { copySelection(session); };
-    actions.paste = [this](int session) { pasteClipboard(session); };
-    actions.selectAll = [this](int session) { selectAll(session); };
-    actions.clear = [this](int session) { clearTerminal(session); };
     actions.rename = [this](int session) { beginRenameSession(session); };
     actions.close = [this](int session) { closeSession(session); };
 
