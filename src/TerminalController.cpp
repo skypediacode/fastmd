@@ -139,6 +139,18 @@ void TerminalController::setActiveSession(int id)
     emit activeSessionChanged(id);
 }
 
+void TerminalController::moveSession(int id, int newIndex)
+{
+    const int from = m_sessions.indexOf(sessionById(id));
+    if (from < 0)
+        return;
+    const int to = qBound(0, newIndex, int(m_sessions.size()) - 1);
+    if (from == to)
+        return;
+    m_sessions.move(from, to);
+    emit sessionsChanged();
+}
+
 void TerminalController::renameSession(int id, const QString& title)
 {
     TerminalSession* session = sessionById(id);

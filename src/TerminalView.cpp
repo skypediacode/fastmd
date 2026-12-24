@@ -54,6 +54,33 @@ public:
     // must not touch the view that replaced it.
     quint64 hostGeneration = 0;
 
+    // The page cannot read a dropped file's path; WebView2 hands the host the
+    // File objects the page posts alongside its message.
+    static QStringList additionalFilePaths(ICoreWebView2WebMessageReceivedEventArgs* args)
+    {
+        QStringList paths;
+        ComPtr<ICoreWebView2WebMessageReceivedEventArgs2> args2;
+        ComPtr<ICoreWebView2ObjectCollectionView> objects;
+        UINT32 count = 0;
+        if (FAILED(args->QueryInterface(IID_PPV_ARGS(&args2)))
+            || FAILED(args2->get_AdditionalObjects(&objects)) || !objects
+            || FAILED(objects->get_Count(&count)))
+            return paths;
+        for (UINT32 i = 0; i < count; ++i) {
+            ComPtr<IUnknown> object;
+            ComPtr<ICoreWebView2File> file;
+            LPWSTR path = nullptr;
+            if (SUCCEEDED(objects->GetValueAtIndex(i, &object)) && object
+                && SUCCEEDED(object.As(&file)) && SUCCEEDED(file->get_Path(&path)) && path) {
+                paths.append(QString::fromWCharArray(path));
+                CoTaskMemFree(path);
+            } else {
+                paths.append(QString());
+            }
+        }
+        return paths;
+    }
+
     static QString environmentErrorMessage()
     {
         return TerminalView::tr(
@@ -189,7 +216,8 @@ public:
                         return S_OK;
                     LPWSTR raw = nullptr;
                     if (SUCCEEDED(args->get_WebMessageAsJson(&raw)) && raw) {
-                        q->handleWebMessage(QString::fromWCharArray(raw));
+                        q->handleWebMessage(QString::fromWCharArray(raw),
+                                            additionalFilePaths(args));
                         CoTaskMemFree(raw);
                     }
                     return S_OK;
@@ -423,7 +451,7 @@ void TerminalView::focusTerminal()
         d->controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
 }
 
-void TerminalView::handleWebMessage(const QString& json)
+void TerminalView::handleWebMessage(const QString& json, const QStringList& filePaths)
 {
     const QJsonObject object = QJsonDocument::fromJson(json.toUtf8()).object();
     const QString type = object.value(QStringLiteral("type")).toString();
@@ -456,6 +484,10 @@ void TerminalView::handleWebMessage(const QString& json)
     }
     if (type == QLatin1String("requestPaste")) {
         emit pasteRequested(object.value(QStringLiteral("id")).toInt());
+        return;
+    }
+    if (type == QLatin1String("dropFiles")) {
+        emit filesDropped(object.value(QStringLiteral("id")).toInt(), filePaths);
         return;
     }
     if (type == QLatin1String("openLink")) {

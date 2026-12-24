@@ -6,6 +6,7 @@
  * Host -> page:  create | destroy | show | output | theme | clear
  *                copy | paste | selectAll
  * Page -> host:  ready | input | resize | copy | requestPaste | openLink
+ *                dropFiles (with the dropped File objects)
  *
  * Bytes, not strings: ConPTY output is UTF-8 and a multi-byte sequence can be
  * split across two reads on the host side, so output arrives base64-encoded and
@@ -853,6 +854,32 @@
     event.preventDefault();
     post({ type: 'input', id: activeId, data: encodeUtf8(text) });
   });
+
+  // Only files and folders may be dropped. Everything else is refused here, or
+  // Chromium would type dragged text into the shell and navigate to a link.
+  // The page cannot see paths, so the host gets the File objects themselves and
+  // answers with an ordinary 'paste'.
+  function dropTarget(event) {
+    var data = event.dataTransfer;
+    var hasFiles = !!data && Array.prototype.indexOf.call(data.types, 'Files') >= 0;
+    return hasFiles && host && host.postMessageWithAdditionalObjects
+      ? sessions[activeId] : undefined;
+  }
+  function trackDrag(event) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = dropTarget(event) ? 'copy' : 'none';
+  }
+  window.addEventListener('dragenter', trackDrag, true);
+  window.addEventListener('dragover', trackDrag, true);
+  window.addEventListener('drop', function (event) {
+    event.preventDefault();
+    event.stopPropagation();
+    var session = dropTarget(event);
+    if (!session || !event.dataTransfer.files.length) return;
+    host.postMessageWithAdditionalObjects({ type: 'dropFiles', id: session.id },
+      event.dataTransfer.files);
+  }, true);
 
   window.addEventListener('resize', fitAll);
 

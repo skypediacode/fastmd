@@ -241,6 +241,8 @@ set(SOURCES
     src/TerminalController.cpp
     src/TerminalView.cpp
     src/TerminalPanel.cpp
+    src/TerminalSessionList.cpp
+    src/TerminalDrop.cpp
     src/TerminalCommands.cpp
     src/PreferencesTargets.cpp
     src/DetachedTerminalWindow.cpp
@@ -434,6 +436,19 @@ if(FASTMD_BUILD_TESTS)
     add_executable(TerminalProfilesTest tests/TerminalProfilesTest.cpp src/TerminalProfiles.cpp)
     target_include_directories(TerminalProfilesTest PRIVATE src)
     target_link_libraries(TerminalProfilesTest PRIVATE Qt6::Core)
+
+    add_executable(TerminalDropTest tests/TerminalDropTest.cpp src/TerminalDrop.cpp)
+    target_include_directories(TerminalDropTest PRIVATE src)
+    target_compile_options(TerminalDropTest PRIVATE /utf-8)
+    target_link_libraries(TerminalDropTest PRIVATE Qt6::Core)
+
+    add_executable(TerminalSessionListTest tests/TerminalSessionListTest.cpp
+        src/TerminalSessionList.cpp src/TerminalController.cpp src/TerminalSession.cpp
+        src/ConPtySession.cpp src/TerminalProfiles.cpp)
+    target_include_directories(TerminalSessionListTest PRIVATE src)
+    target_link_libraries(TerminalSessionListTest PRIVATE Qt6::Widgets Qt6::Test)
+    target_compile_definitions(TerminalSessionListTest PRIVATE
+        FASTMD_QT_PLATFORMS_DIR="$<TARGET_FILE_DIR:Qt6::Core>/../plugins/platforms")
 
     add_executable(TerminalLinksTest tests/TerminalLinksTest.cpp src/TerminalLinks.cpp)
     target_include_directories(TerminalLinksTest PRIVATE src)

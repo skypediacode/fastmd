@@ -7,8 +7,10 @@
 #include "Stylesheet.h"
 #include "TerminalCloseAllPreferences.h"
 #include "TerminalController.h"
+#include "TerminalDrop.h"
 #include "TerminalLinks.h"
 #include "TerminalSession.h"
+#include "TerminalSessionList.h"
 #include "TerminalView.h"
 #include "ThemedSplitter.h"
 #include "ThemedMessageBox.h"
@@ -27,9 +29,9 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
-#include <QListWidget>
 #include <QMenu>
 #include <QMouseEvent>
+#include <QScrollBar>
 #include <QSettings>
 #include <QStyle>
 #include <QPushButton>
@@ -40,6 +42,7 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <QWindow>
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <utility>
@@ -148,6 +151,9 @@ public:
         m_editor->setText(m_originalName);
         m_text->setVisible(false);
         m_editor->setVisible(true);
+        // Native focus may still be in the WebView2 child.
+        if (QWindow* handle = window()->windowHandle())
+            handle->requestActivate();
         m_editor->setFocus(Qt::OtherFocusReason);
         m_editor->selectAll();
     }
@@ -169,7 +175,8 @@ protected:
     {
         if (event->button() == Qt::LeftButton && onRowClicked)
             onRowClicked();
-        QWidget::mousePressEvent(event);
+        // Passed on, a right press would select -- and so activate -- the row.
+        event->accept();
     }
 
     void resizeEvent(QResizeEvent* event) override
@@ -341,7 +348,7 @@ void TerminalPanel::buildUi()
                          TerminalView::MaximumFontSize);
     m_view->setFontSize(m_fontSize);
 
-    m_sessionList = new QListWidget(m_splitter);
+    m_sessionList = new TerminalSessionList(m_splitter);
     m_sessionList->setObjectName(QStringLiteral("terminalSessionList"));
     m_sessionList->setFrameShape(QFrame::NoFrame);
     m_sessionList->setUniformItemSizes(true);
@@ -419,12 +426,12 @@ void TerminalPanel::buildUi()
             [this] { setFontSize(TerminalView::DefaultFontSize); });
     addAction(m_resetFontSizeAction);
 
-    auto* renameSessionAction = new QAction(tr("Rename Terminal"), this);
-    renameSessionAction->setShortcut(CommandShortcutRegistry::defaultShortcut(CommandId::TerminalRenameSession));
-    renameSessionAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
-    connect(renameSessionAction, &QAction::triggered,
+    m_renameAction = new QAction(tr("Rename Terminal"), this);
+    m_renameAction->setShortcut(CommandShortcutRegistry::defaultShortcut(CommandId::TerminalRenameSession));
+    m_renameAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+    connect(m_renameAction, &QAction::triggered,
             this, &TerminalPanel::beginRenameActiveSession);
-    addAction(renameSessionAction);
+    addAction(m_renameAction);
 
     // A detached TerminalPanel is its own top-level window, so MainWindow's
     // window shortcut cannot see a key pressed in its session list/header.
@@ -449,14 +456,23 @@ void TerminalPanel::buildUi()
             [this](QListWidgetItem* current, QListWidgetItem*) {
         if (!current)
             return;
-        const int id = current->data(Qt::UserRole).toInt();
+        const int id = current->data(TerminalSessionList::SessionIdRole).toInt();
         m_controller->setActiveSession(id);
     });
+    connect(m_sessionList, &TerminalSessionList::reorderRequested, this, [this](int id, int index) {
+        const int scroll = m_sessionList->verticalScrollBar()->value();
+        m_controller->moveSession(id, index);
+        m_sessionList->doItemsLayout();
+        m_sessionList->verticalScrollBar()->setValue(scroll);
+    });
+    connect(m_sessionList, &TerminalSessionList::sessionMenuRequested,
+            this, &TerminalPanel::openSessionMenu);
 
     connect(m_controller, &TerminalController::activeSessionChanged, this, [this](int id) {
         if (id >= 0 && m_view)
             m_view->showTerminal(id);
-        refreshSessionList();
+        // Not a rebuild: the pressed row has to survive to be dragged.
+        selectActiveRow();
     });
     connect(m_controller, &TerminalController::sessionsChanged,
             this, &TerminalPanel::refreshSessionList);
@@ -511,6 +527,7 @@ void TerminalPanel::buildUi()
         if (!text.isEmpty() && m_view)
             m_view->pasteText(id, text);
     });
+    connect(m_view, &TerminalView::filesDropped, this, &TerminalPanel::insertDroppedPaths);
     connect(m_view, &TerminalView::commandRequested, this, [this](TerminalView::Command command) {
         switch (command) {
         case TerminalView::Command::ImportMarkdown: emit importMarkdownRequested(); break;
@@ -888,26 +905,81 @@ void TerminalPanel::activateAdjacentSession(int delta)
 
 void TerminalPanel::copySelection()
 {
-    if (m_view && hasActiveSession())
-        m_view->copySelection(m_controller->activeSessionId());
+    copySelection(m_controller->activeSessionId());
 }
 
 void TerminalPanel::pasteClipboard()
 {
-    if (m_view && hasActiveSession())
-        m_view->pasteText(m_controller->activeSessionId(), QApplication::clipboard()->text());
+    pasteClipboard(m_controller->activeSessionId());
 }
 
 void TerminalPanel::selectAll()
 {
-    if (m_view && hasActiveSession())
-        m_view->selectAll(m_controller->activeSessionId());
+    selectAll(m_controller->activeSessionId());
 }
 
 void TerminalPanel::clearTerminal()
 {
-    if (m_view && hasActiveSession())
-        m_view->clearTerminal(m_controller->activeSessionId());
+    clearTerminal(m_controller->activeSessionId());
+}
+
+void TerminalPanel::copySelection(int id)
+{
+    if (m_view && m_controller->sessionById(id))
+        m_view->copySelection(id);
+}
+
+void TerminalPanel::pasteClipboard(int id)
+{
+    if (m_view && m_controller->sessionById(id))
+        m_view->pasteText(id, QApplication::clipboard()->text());
+}
+
+void TerminalPanel::selectAll(int id)
+{
+    if (m_view && m_controller->sessionById(id))
+        m_view->selectAll(id);
+}
+
+void TerminalPanel::clearTerminal(int id)
+{
+    if (m_view && m_controller->sessionById(id))
+        m_view->clearTerminal(id);
+}
+
+void TerminalPanel::openSessionMenu(int id, const QPoint& globalPos)
+{
+    TerminalSessionMenu::Actions actions;
+    actions.copy = [this](int session) { copySelection(session); };
+    actions.paste = [this](int session) { pasteClipboard(session); };
+    actions.selectAll = [this](int session) { selectAll(session); };
+    actions.clear = [this](int session) { clearTerminal(session); };
+    actions.rename = [this](int session) { beginRenameSession(session); };
+    actions.close = [this](int session) { closeSession(session); };
+
+    AlignedMenu menu(this);
+    menu.setShowAnimationStyle(AlignedMenu::ContextMenu);
+    menu.setStyleSheet(AppStyle::terminalMenu(m_dark));
+    TerminalSessionMenu::populate(menu, id, actions, m_renameAction->shortcut(),
+                                  rowIcon(kIconClose));
+    menu.exec(globalPos);
+}
+
+void TerminalPanel::insertDroppedPaths(int id, const QStringList& paths)
+{
+    const TerminalSession* session = m_controller->sessionById(id);
+    if (!session || !m_view)
+        return;
+    const QStringList usable = TerminalDrop::usablePaths(paths);
+    if (usable.size() < paths.size())
+        showBriefStatus(tr("Only local files and folders can be dropped"));
+    if (usable.isEmpty())
+        return;
+    // Typed through xterm's paste, which never touches the clipboard.
+    m_view->pasteText(id, TerminalDrop::formatForShell(usable, session->profile().id));
+    m_controller->setActiveSession(id);
+    window()->activateWindow();
+    m_view->focusTerminal();
 }
 
 void TerminalPanel::stepFontSize(int delta)
@@ -970,6 +1042,7 @@ void TerminalPanel::refreshSessionList()
         return;
 
     const QSignalBlocker blocker(m_sessionList);
+    m_sessionList->cancelDrag();
     m_sessionList->clear();
 
     for (TerminalSession* session : m_controller->sessions()) {
@@ -978,7 +1051,7 @@ void TerminalPanel::refreshSessionList()
         QString label = session->title();
         if (session->hasExited())
             label += tr(" (exited)");
-        item->setData(Qt::UserRole, id);
+        item->setData(TerminalSessionList::SessionIdRole, id);
         item->setSizeHint(QSize(0, kSessionRowHeight));
         item->setToolTip(tr("%1\nStarted in %2")
                              .arg(session->profile().name,
@@ -998,11 +1071,9 @@ void TerminalPanel::refreshSessionList()
             m_controller->renameSession(id, name);
         };
         row->wireClose();
-        m_sessionList->setItemWidget(item, row);
-
-        if (id == m_controller->activeSessionId())
-            m_sessionList->setCurrentItem(item);
+        m_sessionList->setSessionRow(item, row);
     }
+    selectActiveRow();
 
     // With one session the list is noise; VS Code hides it too.
     const bool wasVisible = m_sessionList->isVisible();
@@ -1014,15 +1085,30 @@ void TerminalPanel::refreshSessionList()
         applySessionListWidth();
 }
 
-void TerminalPanel::beginRenameActiveSession()
+void TerminalPanel::selectActiveRow()
 {
-    if (!m_sessionList || !m_controller)
-        return;
-    const int activeId = m_controller->activeSessionId();
+    const QSignalBlocker blocker(m_sessionList);
     for (int row = 0; row < m_sessionList->count(); ++row) {
         QListWidgetItem* item = m_sessionList->item(row);
-        if (item && item->data(Qt::UserRole).toInt() == activeId) {
+        if (item->data(TerminalSessionList::SessionIdRole).toInt()
+            == m_controller->activeSessionId()) {
             m_sessionList->setCurrentItem(item);
+            return;
+        }
+    }
+}
+
+void TerminalPanel::beginRenameActiveSession()
+{
+    if (m_sessionList && m_controller)
+        beginRenameSession(m_controller->activeSessionId());
+}
+
+void TerminalPanel::beginRenameSession(int id)
+{
+    for (int row = 0; row < m_sessionList->count(); ++row) {
+        QListWidgetItem* item = m_sessionList->item(row);
+        if (item->data(TerminalSessionList::SessionIdRole).toInt() == id) {
             if (auto* sessionRow = dynamic_cast<TerminalSessionRow*>(m_sessionList->itemWidget(item)))
                 sessionRow->startRename();
             return;
@@ -1142,6 +1228,8 @@ void TerminalPanel::applyEffectiveTheme()
         m_view->setDarkMode(m_dark);
     if (m_splitter)
         m_splitter->setDarkMode(m_dark);
+    if (m_sessionList)
+        m_sessionList->setDarkTheme(m_dark);
     // Cached row glyphs carry the old theme's color.
     m_rowIcons.clear();
     updateIcons();
@@ -1180,7 +1268,6 @@ void TerminalPanel::followLink(const QString& text, const QString& reportedCwd,
         case TerminalLinks::Target::Kind::NotFound:
         case TerminalLinks::Target::Kind::Invalid: {
             constexpr int kShownChars = 120;
-            constexpr int kStatusMs = 4000;
             // A missing file names where it was looked for, which is what
             // tells a typo apart from a link resolved in the wrong directory.
             const bool missing = target.kind == TerminalLinks::Target::Kind::NotFound;
@@ -1189,11 +1276,7 @@ void TerminalPanel::followLink(const QString& text, const QString& reportedCwd,
                 ? QChar(0x2026) + shown.right(kShownChars) : shown;
             const QString message = missing ? tr("File not found: %1").arg(elided)
                                             : tr("Cannot open link: %1").arg(elided);
-            showStatus(message, false);
-            QTimer::singleShot(kStatusMs, this, [this, message] {
-                if (m_status && m_status->text() == message)
-                    showStatus(QString(), false);
-            });
+            showBriefStatus(message);
             break;
         }
         }
@@ -1201,6 +1284,16 @@ void TerminalPanel::followLink(const QString& text, const QString& reportedCwd,
     watcher->setFuture(QtConcurrent::run([text, reportedCwd, startDirectory] {
         return TerminalLinks::resolve(text, reportedCwd, startDirectory);
     }));
+}
+
+void TerminalPanel::showBriefStatus(const QString& message)
+{
+    constexpr int kStatusMs = 4000;
+    showStatus(message, false);
+    QTimer::singleShot(kStatusMs, this, [this, message] {
+        if (m_status && m_status->text() == message)
+            showStatus(QString(), false);
+    });
 }
 
 void TerminalPanel::showStatus(const QString& message, bool isError)
