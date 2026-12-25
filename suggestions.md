@@ -55,7 +55,7 @@ Listed in implementation order.
 | DAT-01 | Saving replaces non-breaking spaces with ordinary spaces | Critical | Low | Done |
 | SEC-03 | Event handlers in Markdown raw HTML run in the live preview | High | Low | Done |
 | SEC-04 | PDF export connects to network shares named in a document | High | Medium | Open |
-| SEC-05 | Programs planted beside a document can be run by FastMD | High | Low | Open |
+| SEC-05 | Programs planted beside a document can be run by FastMD | High | Low | Done |
 | SEC-06 | Viewing a repository can run commands from its configuration | High | Low | Open |
 | DAT-02 | Files that are not Unicode are damaged when saved | High | Medium | Open |
 | UX-01 | A restored terminal takes the keyboard at startup | High | Low | Open |
@@ -157,7 +157,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 
 ### SEC-05: Programs planted beside a document can be run by FastMD
 
-- **Status:** Open
+- **Status:** Done
 - **Category:** Security (confirmed problem)
 - **Priority:** High. **Complexity:** Low. **Depends on:** None
 - **Current behavior:** FastMD starts `git`, `explorer.exe` and `wt.exe` by name. Windows looks in the current folder before `PATH`, and the current folder is usually the folder of the file that was opened.
@@ -168,6 +168,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 - **Risks:** Code that relies on the working folder: relative command-line paths and terminal start folders.
 - **Acceptance:** Relative command-line paths still open. Git runs from `PATH` only.
 - **Verification:** Automated test with a planted `git.exe` in the working folder.
+- **Result:** FastMD makes the user's home folder its working folder once the command line is read, and starts Git by its full path from `PATH`. The home folder was chosen over FastMD's own, because Windows also uses the working folder as the default in some file dialogs. `GitRunnerSafetyTest` plants a `git.exe` in the working folder and checks that it is ignored.
 
 ### SEC-06: Viewing a repository can run commands from its configuration
 

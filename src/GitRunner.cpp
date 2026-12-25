@@ -5,6 +5,7 @@
 #include <QMutexLocker>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QStandardPaths>
 
 namespace {
 
@@ -27,6 +28,14 @@ QProcessEnvironment gitEnvironment()
     env.insert(QStringLiteral("GIT_PAGER"), QStringLiteral("cat"));
     env.insert(QStringLiteral("PAGER"), QStringLiteral("cat"));
     return env;
+}
+
+// A full path: Windows would otherwise look for git.exe in the current folder
+// before PATH. Resolved once per process, like isAvailable().
+const QString& gitProgram()
+{
+    static const QString path = QStandardPaths::findExecutable(QStringLiteral("git.exe"));
+    return path;
 }
 
 QStringList commonArgs()
@@ -85,7 +94,7 @@ Result run(const QString& repoRoot, const QStringList& args,
     process.setProcessEnvironment(gitEnvironment());
     if (!repoRoot.isEmpty())
         process.setWorkingDirectory(repoRoot);
-    process.start(QStringLiteral("git"), commonArgs() + args);
+    process.start(gitProgram(), commonArgs() + args);
 
     if (!process.waitForStarted(kStartTimeoutMs)) {
         Result failed;
@@ -155,7 +164,7 @@ Result runCancellable(const QString& repoRoot, const QStringList& args,
     process.setProcessEnvironment(gitEnvironment());
     if (!repoRoot.isEmpty())
         process.setWorkingDirectory(repoRoot);
-    process.start(QStringLiteral("git"), commonArgs() + args);
+    process.start(gitProgram(), commonArgs() + args);
 
     if (!process.waitForStarted(kStartTimeoutMs)) {
         Result failed;
@@ -188,7 +197,7 @@ bool isAvailable()
     static const bool available = [] {
         QProcess process;
         process.setProcessEnvironment(gitEnvironment());
-        process.start(QStringLiteral("git"), { QStringLiteral("--version") });
+        process.start(gitProgram(), { QStringLiteral("--version") });
         if (!process.waitForStarted(kStartTimeoutMs)) {
             process.kill();
             process.waitForFinished(2000);

@@ -323,6 +323,10 @@ int main(int argc, char* argv[])
     const bool restart = args.contains(QStringLiteral("--restart"));
     const bool notepadMode = args.contains(QStringLiteral("--notepad"));
     const QStringList pathsToOpen = launchPaths(args);
+    // Launched from Explorer, the current folder is the document's own. Windows
+    // looks there first for programs FastMD starts by name, and refuses to
+    // rename or delete it while it is current.
+    QDir::setCurrent(QDir::homePath());
     QLocalServer instanceServer;
 
     if (!newWindow) {
