@@ -70,7 +70,7 @@ include(FetchContent)
 FetchContent_Declare(
     md4c
     GIT_REPOSITORY https://github.com/mity/md4c.git
-    GIT_TAG        release-0.5.2
+    GIT_TAG        729e6b8b320caa96328968ab27d7db2235e4fb47 # release-0.5.2
 )
 set(BUILD_MD2HTML_EXECUTABLE OFF CACHE BOOL "" FORCE)
 set(BUILD_TESTING             OFF CACHE BOOL "" FORCE)
@@ -88,6 +88,8 @@ set(FASTMD_WEBVIEW2_VERSION "1.0.4078.44")
 FetchContent_Declare(
     webview2
     URL "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/${FASTMD_WEBVIEW2_VERSION}/microsoft.web.webview2.${FASTMD_WEBVIEW2_VERSION}.nupkg"
+    # Changes with the version.
+    URL_HASH SHA256=dc4d1d9168df26b830398303e50210b6e1729f6ce5a7ac69d2c766852f489962
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 )
 FetchContent_MakeAvailable(webview2)
@@ -107,7 +109,7 @@ endif()
 FetchContent_Declare(
     extra-cmake-modules
     GIT_REPOSITORY https://github.com/KDE/extra-cmake-modules.git
-    GIT_TAG        v6.28.0
+    GIT_TAG        01dc9a0c05dd4851b01b93e961c9aa33b1e96056 # v6.28.0
     # ECM's test tree has paths longer than MAX_PATH; without this the clone
     # fails on Windows machines that have not enabled Git's long-path support.
     GIT_CONFIG     core.longpaths=true
@@ -146,7 +148,7 @@ set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(
     ksyntaxhighlighting
     GIT_REPOSITORY https://github.com/KDE/syntax-highlighting.git
-    GIT_TAG        v6.28.0
+    GIT_TAG        956564c23b233d7fa99218745909f823457e763f # v6.28.0
 )
 FetchContent_MakeAvailable(ksyntaxhighlighting)
 

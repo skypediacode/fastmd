@@ -71,7 +71,7 @@ Listed in implementation order.
 | UX-03 | Print and browser preview share fixed temporary files | Low | Low | Open |
 | UX-04 | Changing only the case of a file name is refused in the Workspace | Low | Low | Done |
 | REL-03 | A merge in progress is not detected in Git worktrees | Low | Low | Done |
-| BLD-01 | Build dependencies are downloaded without verification | Low | Low | Open |
+| BLD-01 | Build dependencies are downloaded without verification | Low | Low | Done |
 
 Security and data loss come first, by priority. QA-01 comes before the medium
 items so that the rest can be checked with one command. SEC-04 and UX-03 build on
@@ -397,7 +397,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 
 ### BLD-01: Build dependencies are downloaded without verification
 
-- **Status:** Open
+- **Status:** Done
 - **Category:** Build (confirmed problem)
 - **Priority:** Low. **Complexity:** Low. **Depends on:** None
 - **Current behavior:** The WebView2 SDK is downloaded without a checksum, and three Git dependencies are named by tag, which can be moved.
@@ -408,6 +408,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 - **Risks:** A clean build needs the same network access as today.
 - **Acceptance:** The configure step succeeds with the pinned values and fails with a wrong hash.
 - **Verification:** Configure and build both architectures.
+- **Result:** The SDK package is checked by SHA-256, and the three Git dependencies are named by commit. The hash belongs to a package that is identical, file by file, to the one already in use, and the commits are the ones the upstream version tags point to. Configuring with a wrong hash fails.
 
 ## Reviewed, no change recommended
 
