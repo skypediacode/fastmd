@@ -1,5 +1,6 @@
 // Real MarkdownEditor and clipboard (offscreen, so the user's own clipboard is
 // untouched). Guards Paste as Plain Text, and that Ctrl+V keeps Smart Paste.
+#include "MainWindowTextIO.h"
 #include "MarkdownEditor.h"
 
 #include <QApplication>
@@ -54,6 +55,36 @@ struct Editor {
 const QString kUrl = QStringLiteral("https://example.com/a?b=1&c=2");
 
 void copyText(const QString& text) { QApplication::clipboard()->setText(text); }
+
+// Everything a document can hold must come back out of the editor unchanged,
+// because this is what Save, Auto Save and recovery write.
+void exactText()
+{
+    const QString exact = QStringLiteral("Prix\u00a0: 5\u202f000\u00a0\u20ac\n"
+                                         "a\u2028b\u200bc\u00add\n\ttab \U0001F600\n");
+    Editor e(exact);
+    CHECK(e.text() == exact);
+    CHECK(encodeWithLineEnding(e.text(), windowsLineEnding(), TextEncoding::Utf8)
+          == QString(exact).replace(QLatin1Char('\n'), QStringLiteral("\r\n")).toUtf8());
+    CHECK(e.text().size() == e.editor.document()->characterCount() - 1);
+
+    // Cut and paste, and a formatting command that rewrites the text.
+    e.editor.selectAll();
+    e.editor.cut();
+    CHECK(e.text().isEmpty());
+    CHECK(QApplication::clipboard()->text() == exact);
+    e.editor.pasteAsPlainText();
+    CHECK(e.text() == exact);
+
+    Editor math(QStringLiteral("x\u00a0y"));
+    math.editor.selectAll();
+    math.editor.fmtMathBlock();
+    CHECK(math.text() == QStringLiteral("$$\nx\u00a0y\n$$"));
+    Editor mark(QStringLiteral("x\u00a0y"));
+    mark.editor.selectAll();
+    mark.editor.fmtHighlight();
+    CHECK(mark.text().contains(QStringLiteral("x\u00a0y")));
+}
 
 void urls()
 {
@@ -249,6 +280,7 @@ int main(int argc, char** argv)
     QApplication app(argc, argv);
     QTemporaryDir dir;
     CHECK(dir.isValid());
+    exactText();
     urls();
     content();
     otherFormats(dir);

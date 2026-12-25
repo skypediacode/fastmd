@@ -1,4 +1,5 @@
 #include "MarkdownEditor.h"
+#include "DocumentText.h"
 #include "ApplicationTheme.h"
 #include "DarkTheme.h"
 #include "FontPreferences.h"
@@ -1332,6 +1333,19 @@ void MarkdownEditor::paintLineNumbers(QPaintEvent* event)
 }
 
 // ---------------------------------------------------------------------------
+QString MarkdownEditor::toPlainText() const
+{
+    return exactDocumentText(document());
+}
+
+// Cut and drag take their text from here.
+QMimeData* MarkdownEditor::createMimeDataFromSelection() const
+{
+    auto* data = new QMimeData;
+    data->setText(TextTransforms::blockSeparatorsToNewline(textCursor().selectedText()));
+    return data;
+}
+
 void MarkdownEditor::copy()
 {
     QString text;

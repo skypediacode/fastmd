@@ -1,4 +1,5 @@
 #include "MathContext.h"
+#include "DocumentText.h"
 
 #include <QTextCursor>
 #include <QTextDocument>
@@ -151,7 +152,7 @@ Result at(const QTextDocument* document, int start, int end)
 {
     if (!document || start < 0 || end < start)
         return {};
-    const QVector<Span> spans = mathSpans(document->toPlainText());
+    const QVector<Span> spans = mathSpans(exactDocumentText(document));
     for (const Span& span : spans) {
         if (start > span.start && end < span.end)
             return {span.kind, span.start, span.end};

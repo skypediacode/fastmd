@@ -590,7 +590,7 @@ void MarkdownEditor::fmtMathBlock()
     c.beginEditBlock();
     if (c.hasSelection()) {
         const int start = c.selectionStart();
-        const QString selected = document()->toPlainText().mid(start, c.selectionEnd() - start);
+        const QString selected = toPlainText().mid(start, c.selectionEnd() - start);
         c.insertText(QStringLiteral("$$\n") + selected + QStringLiteral("\n$$"));
     } else {
         const int position = c.position();

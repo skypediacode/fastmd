@@ -1,4 +1,5 @@
 #include "WorkspaceSearchPanel.h"
+#include "DocumentText.h"
 #include "DarkTheme.h"
 
 #include "AlignedMenu.h"
@@ -919,7 +920,7 @@ void WorkspaceSearchPanel::startSearch()
                 continue;
             if (!pathKey(open.path).startsWith(rootKey + QLatin1Char('/')))
                 continue;
-            snapshots.insert(pathKey(open.path), open.editor->toPlainText());
+            snapshots.insert(pathKey(open.path), exactDocumentText(open.editor->document()));
         }
     }
 
@@ -1123,7 +1124,7 @@ void WorkspaceSearchPanel::refreshFile(const QString& path)
     QString text;
     bool readable = false;
     if (QPlainTextEdit* editor = editorFor(path)) {
-        text = editor->toPlainText();
+        text = exactDocumentText(editor->document());
         readable = true;
     } else {
         WorkspaceSearchFiles::LoadedText file;
@@ -1304,7 +1305,7 @@ WorkspaceSearchPanel::ReplaceOutcome WorkspaceSearchPanel::replaceAllInFile(cons
         // Fresh matches from the live buffer, not the stored rows: whatever the
         // document holds now is what the query means for this file.
         QList<Match> matches;
-        searchText(editor->toPlainText(), m_executedRegex, std::numeric_limits<int>::max(),
+        searchText(exactDocumentText(editor->document()), m_executedRegex, std::numeric_limits<int>::max(),
                    &matches);
         QList<Target> targets;
         targets.reserve(matches.size());

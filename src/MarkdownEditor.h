@@ -35,6 +35,10 @@ public:
     // QTextDocument relayout.
     explicit MarkdownEditor(QWidget* parent = nullptr, int fontPixelSize = 0);
 
+    // Hides the lossy QPlainTextEdit version; see DocumentText.h. Code holding
+    // a QPlainTextEdit* or QTextDocument* must call exactDocumentText().
+    QString toPlainText() const;
+
     // The editor's monospace font, composed in one place so the startup
     // warm-up in main() can realize the exact same request the first editor
     // will make. Building a font engine for a multi-family request is what
@@ -240,6 +244,7 @@ protected:
     void focusInEvent(QFocusEvent* event) override;
     void focusOutEvent(QFocusEvent* event) override;
     bool canInsertFromMimeData(const QMimeData* source) const override;
+    QMimeData* createMimeDataFromSelection() const override;
     void insertFromMimeData(const QMimeData* source) override;
 
 private slots:

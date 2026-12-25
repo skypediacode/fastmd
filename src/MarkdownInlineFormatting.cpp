@@ -1,4 +1,5 @@
 #include "MarkdownInlineFormatting.h"
+#include "DocumentText.h"
 
 #include <QTextCursor>
 #include <QTextDocument>
@@ -114,7 +115,7 @@ void toggleMark(QTextCursor& cursor)
     if (!document)
         return;
 
-    const QString source = document->toPlainText();
+    const QString source = exactDocumentText(document);
     int start = cursor.selectionStart();
     int end = cursor.selectionEnd();
     if (start == end) {

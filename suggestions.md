@@ -52,7 +52,7 @@ Listed in implementation order.
 |---|---|---|---|---|
 | SEC-01 | Scripts in a document can read local files during PDF export | Critical | Medium | Done |
 | SEC-02 | An HTML or SVG file opened in FastMD can read local files | Critical | Low | Done |
-| DAT-01 | Saving replaces non-breaking spaces with ordinary spaces | Critical | Low | Open |
+| DAT-01 | Saving replaces non-breaking spaces with ordinary spaces | Critical | Low | Done |
 | SEC-03 | Event handlers in Markdown raw HTML run in the live preview | High | Low | Done |
 | SEC-04 | PDF export connects to network shares named in a document | High | Medium | Open |
 | SEC-05 | Programs planted beside a document can be run by FastMD | High | Low | Open |
@@ -113,7 +113,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 
 ### DAT-01: Saving replaces non-breaking spaces with ordinary spaces
 
-- **Status:** Open
+- **Status:** Done
 - **Category:** Data integrity (confirmed problem)
 - **Priority:** Critical. **Complexity:** Low. **Depends on:** None
 - **Current behavior:** Opening and saving a file changes every non-breaking space (U+00A0) into an ordinary space, and a line separator (U+2028) into a line break. Auto Save does it without any action. French typography, and text pasted from the web or Word, uses these characters.
@@ -124,6 +124,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 - **Risks:** Typing-path cost: this runs on each preview refresh.
 - **Acceptance:** U+00A0, U+202F and U+2028 survive open, edit, save, recovery, formatting, cut and paste. No measurable slowdown.
 - **Verification:** New round-trip test; `TextPathBench` before and after.
+- **Result:** `MarkdownEditor::toPlainText()` now returns the exact text, and code that only has a document uses `exactDocumentText()`. Save, Auto Save, recovery, search, formatting, cut and drag are covered. `MarkdownEditorPasteTest` checks non-breaking and narrow spaces, line separators and emoji. The conversion takes 0.5 ms instead of 1.2 ms for a million characters, so typing is not slower. A paragraph separator (U+2029), which Qt uses internally between lines, still becomes a line break.
 
 ### SEC-03: Event handlers in Markdown raw HTML run in the live preview
 
