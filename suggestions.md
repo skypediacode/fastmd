@@ -62,7 +62,7 @@ Listed in implementation order.
 | REL-01 | The preview and terminal stay blank after a WebView2 crash | High | Medium | Done |
 | QA-01 | There is no single command to run the tests | Medium | Medium | Done |
 | QA-02 | Fifteen tests each compile the whole application | Medium | Low | Done |
-| DAT-03 | Failed exports and image saves can look successful or destroy the old file | Medium | Low | Open |
+| DAT-03 | Failed exports and image saves can look successful or destroy the old file | Medium | Low | Done |
 | DAT-04 | Text can be lost when an open file is deleted | Medium | Medium | Open |
 | DAT-05 | A second FastMD process offers or deletes the first one's recovery files | Medium | Low | Open |
 | REL-02 | A failed export is not reported when another export is running | Medium | Low | Open |
@@ -264,7 +264,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 
 ### DAT-03: Failed exports and image saves can look successful or destroy the old file
 
-- **Status:** Open
+- **Status:** Done
 - **Category:** Data integrity (confirmed problem)
 - **Priority:** Medium. **Complexity:** Low. **Depends on:** None
 - **Current behavior:** HTML export empties the existing file first and reports success even if writing failed, for example on a full disk. Saving a Mermaid or mind map image reports nothing when it fails.
@@ -275,6 +275,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 - **Risks:** Line endings of exported HTML must stay as they are.
 - **Acceptance:** A failed write leaves the old file untouched and reports failure.
 - **Verification:** Test with a locked destination.
+- **Result:** HTML export and all image saves write to a temporary file first, check the result, and report failures. Line endings are unchanged. If FastMD may not create a file next to the destination, HTML export writes directly, as PDF export already did. `DocumentFileTest` exports over a locked file. Image saves were checked by code review only, because they start from a diagram's menu in the preview.
 
 ### DAT-04: Text can be lost when an open file is deleted
 

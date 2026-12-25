@@ -5,7 +5,7 @@
 #include <QCoreApplication>
 #include <QDebug>
 #include <QFile>
-#include <QTemporaryFile>
+#include <QTemporaryDir>
 #include <QRegularExpression>
 
 namespace {
@@ -969,11 +969,10 @@ int main(int argc, char** argv)
                       && transparentMindMap.contains(QStringLiteral("--markmap-circle-open-bg:transparent")),
                   QStringLiteral("DOCX mind-map rendering did not preserve a transparent canvas"));
 
-    QTemporaryFile tempHtmlFile;
-    ok &= require(tempHtmlFile.open(), QStringLiteral("could not create a temporary HTML file"));
-    if (tempHtmlFile.isOpen()) {
-        const QString tempPath = tempHtmlFile.fileName();
-        tempHtmlFile.close();
+    QTemporaryDir htmlDir;
+    ok &= require(htmlDir.isValid(), QStringLiteral("could not create a temporary folder"));
+    if (htmlDir.isValid()) {
+        const QString tempPath = htmlDir.filePath(QStringLiteral("export.html"));
         ok &= require(ExportManager::exportHtml(yamlMd, tempPath, false),
                       QStringLiteral("HTML export of a front-matter document failed"));
         QFile f(tempPath);

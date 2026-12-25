@@ -3,7 +3,7 @@
 #include "MathRenderer.h"
 
 #include <QFile>
-#include <QTextStream>
+#include <QSaveFile>
 #include <QPageSize>
 #include <QSizeF>
 #include <QRegularExpression>
@@ -786,14 +786,11 @@ bool ExportManager::exportHtml(const QString& markdown, const QString& filePath,
     const QString fullHtml = buildPreviewHtml(body, dark, FastMdDefaults::PreviewFontSize, false, QString(), meta,
                                               bodyFontFamily, spacing);
 
-    QFile file(filePath);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
-        return false;
-
-    QTextStream out(&file);
-    out.setEncoding(QStringConverter::Utf8);
-    out << fullHtml;
-    return true;
+    QSaveFile file(filePath);
+    // Where only this file may be written, as for PDF.
+    file.setDirectWriteFallback(true);
+    return file.open(QIODevice::WriteOnly | QIODevice::Text)
+        && file.write(fullHtml.toUtf8()) >= 0 && file.commit();
 }
 
 // ---------------------------------------------------------------------------

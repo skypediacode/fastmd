@@ -7,8 +7,10 @@
 #include "StartupProfiler.h"
 #include "CommandShortcutRegistry.h"
 #include "ThemePalette.h"
+#include "ThemedMessageBox.h"
 #include "NativeWindowCursorSync.h"
 
+#include <QBuffer>
 #include <QWheelEvent>
 #include <QResizeEvent>
 #include <QShowEvent>
@@ -71,11 +73,16 @@ QImage imageFromPngDataUrl(const QString& dataUrl)
     return image;
 }
 
-QString savePathWithSuffix(QString path, const QString& suffix)
+void saveImageFile(QWidget* parent, QString path, const QString& suffix, const QByteArray& bytes)
 {
     if (QFileInfo(path).suffix().isEmpty())
         path += suffix;
-    return path;
+    QSaveFile file(path);
+    if (bytes.isEmpty() || !file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size()
+        || !file.commit()) {
+        themedWarning(parent, PreviewWidget::tr("Save Failed"),
+                      PreviewWidget::tr("Cannot write file:\n%1").arg(QDir::toNativeSeparators(path)));
+    }
 }
 
 }
@@ -1800,7 +1807,11 @@ void PreviewWidget::saveMermaidImageAs(const QString& pngDataUrl)
         this, tr("Save Image As"), QString(), tr("PNG Image (*.png)"));
     if (path.isEmpty())
         return;
-    image.save(savePathWithSuffix(std::move(path), QStringLiteral(".png")), "PNG");
+    QByteArray png;
+    QBuffer buffer(&png);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "PNG");
+    saveImageFile(this, path, QStringLiteral(".png"), png);
 }
 
 void PreviewWidget::saveMermaidSvgAs(const QString& svg)
@@ -1813,9 +1824,7 @@ void PreviewWidget::saveMermaidSvgAs(const QString& svg)
     if (path.isEmpty())
         return;
 
-    QFile file(savePathWithSuffix(std::move(path), QStringLiteral(".svg")));
-    if (file.open(QIODevice::WriteOnly | QIODevice::Truncate))
-        file.write(svg.toUtf8());
+    saveImageFile(this, path, QStringLiteral(".svg"), svg.toUtf8());
 }
 
 void PreviewWidget::saveMindMapSvgAs(const QString& svg, const QString& initialPath)
@@ -1826,7 +1835,5 @@ void PreviewWidget::saveMindMapSvgAs(const QString& svg, const QString& initialP
         this, tr("Save Mind Map as SVG"), initialPath, tr("SVG Image (*.svg)"));
     if (path.isEmpty())
         return;
-    QSaveFile file(savePathWithSuffix(std::move(path), QStringLiteral(".svg")));
-    if (file.open(QIODevice::WriteOnly) && file.write(svg.toUtf8()) >= 0)
-        file.commit();
+    saveImageFile(this, path, QStringLiteral(".svg"), svg.toUtf8());
 }
