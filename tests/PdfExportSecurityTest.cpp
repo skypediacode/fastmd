@@ -137,12 +137,34 @@ void pagePolicy()
           QStringLiteral("exported HTML carries no policy"));
 }
 
+// Through the check for documents that need no closer look, too.
+void networkServers()
+{
+    const auto servers = [](const char* markdown) {
+        return ExportManager::resourceServers(QString::fromUtf8(markdown), QStringLiteral("C:/docs/a.md"));
+    };
+    for (const char* markdown : {
+             "![x](//evil/s/a.png)", "<img src=\"/\t/evil/s/a.png\">", "<img src=\"/\n/evil/s/a.png\">",
+             "<img src=\"/&Tab;/evil/s/a.png\">", "<img src=\"/&NewLine;/evil/s/a.png\">",
+             "<img src=\"fi\tle://evil/s/a.png\">", "<img src=\"file&colon;//evil/s/a.png\">",
+             "<img src=\"&#1;//evil/s/a.png\">",
+             "<iframe srcdoc=\"&lt;img src=&amp;#47;&amp;#47;evil/s/a.png&gt;\"></iframe>" }) {
+        check(servers(markdown) == QStringList { QStringLiteral("evil") },
+              QStringLiteral("finds the server in ") + QString::fromUtf8(markdown));
+    }
+    for (const char* markdown : { "[a](https://example.com/b) and ![x](a/b.png)", "`//evil/s/a.png`",
+                                  "```\n<img src=\"//evil/s/a.png\">\n```\n", "$$a \\\\ b$$" }) {
+        check(servers(markdown).isEmpty(), QStringLiteral("no server in ") + QString::fromUtf8(markdown));
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv)
 {
     QCoreApplication app(argc, argv);
     pagePolicy();
+    networkServers();
     hostileMarkdown(QStringLiteral("webview"));
     qputenv("FASTMD_PDF_TEST_FORCE_BROWSER", "1");
     hostileMarkdown(QStringLiteral("browser"));

@@ -411,17 +411,21 @@ FileAction fileAction(const QString& path, bool nativelySupported, bool preferDe
 
 namespace {
 
-// Character references and CSS escapes, as far as they can spell a path.
-QString decodedValue(QString value, bool css)
+// Character references, as far as they can spell a path or the markup around one.
+QString decodedReferences(const QString& value)
 {
     if (value.contains(QLatin1Char('&'))) {
         static const QRegularExpression reference(
-            QStringLiteral("&(?:#(\\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|(sol|bsol|colon|period|Tab|NewLine|quot|apos|amp|lpar|comma));?"));
+            QStringLiteral("&(?:#(\\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|(sol|bsol|colon|period|Tab|NewLine|quot|QUOT|apos"
+                           "|amp|AMP|lpar|comma|lt|LT|gt|GT|equals|num|semi));?"));
         static const QHash<QString, QChar> named {
             { QStringLiteral("sol"), u'/' }, { QStringLiteral("bsol"), u'\\' }, { QStringLiteral("colon"), u':' },
             { QStringLiteral("period"), u'.' }, { QStringLiteral("Tab"), u'\t' }, { QStringLiteral("NewLine"), u'\n' },
             { QStringLiteral("quot"), u'"' }, { QStringLiteral("apos"), u'\'' }, { QStringLiteral("amp"), u'&' },
-            { QStringLiteral("lpar"), u'(' }, { QStringLiteral("comma"), u',' } };
+            { QStringLiteral("lpar"), u'(' }, { QStringLiteral("comma"), u',' }, { QStringLiteral("QUOT"), u'"' },
+            { QStringLiteral("AMP"), u'&' }, { QStringLiteral("lt"), u'<' }, { QStringLiteral("LT"), u'<' },
+            { QStringLiteral("gt"), u'>' }, { QStringLiteral("GT"), u'>' }, { QStringLiteral("equals"), u'=' },
+            { QStringLiteral("num"), u'#' }, { QStringLiteral("semi"), u';' } };
         QString out;
         qsizetype last = 0;
         for (auto it = reference.globalMatch(value); it.hasNext();) {
@@ -431,8 +435,15 @@ QString decodedValue(QString value, bool css)
             out += m.hasCaptured(3) ? named.value(m.captured(3)) : QChar(code < 0x10000 ? char16_t(code) : u'?');
             last = m.capturedEnd();
         }
-        value = out + QStringView(value).sliced(last);
+        return out + QStringView(value).sliced(last);
     }
+    return value;
+}
+
+// An attribute value or style sheet as the browser reads it, CSS escapes included.
+QString decodedValue(const QString& source, bool css)
+{
+    QString value = decodedReferences(source);
     if (css && value.contains(QLatin1Char('\\'))) {
         static const QRegularExpression escape(QStringLiteral("\\\\([0-9a-fA-F]{1,6})\\s?"));
         QString out;
@@ -448,6 +459,11 @@ QString decodedValue(QString value, bool css)
     }
     // URL parsers drop these wherever they stand.
     value.remove(QLatin1Char('\t')).remove(QLatin1Char('\n')).remove(QLatin1Char('\r'));
+    // Other control characters are skipped at the start, as spaces are.
+    for (QChar& c : value) {
+        if (c < u' ')
+            c = u' ';
+    }
     return value;
 }
 
@@ -467,16 +483,20 @@ void addServers(const QString& value, const QString& own, QStringList* servers)
     }
 }
 
-} // namespace
-
-QStringList resourceServers(const QString& html, const QString& sourcePath)
+void collectServers(const QString& html, const QString& own, QStringList* servers, int depth)
 {
     static const QStringList loading { QStringLiteral("src"), QStringLiteral("srcset"), QStringLiteral("href"),
                                        QStringLiteral("xlink:href"), QStringLiteral("poster"),
                                        QStringLiteral("data"), QStringLiteral("background"),
-                                       QStringLiteral("style") };
-    const QString own = serverOf(QDir::fromNativeSeparators(sourcePath));
-    QStringList servers;
+                                       QStringLiteral("imagesrcset"),
+                                       // An SVG animation can set an address.
+                                       QStringLiteral("to"), QStringLiteral("from"), QStringLiteral("by"),
+                                       QStringLiteral("values") };
+    static const QStringList styling { QStringLiteral("style"), QStringLiteral("filter"), QStringLiteral("mask"),
+                                       QStringLiteral("clip-path"), QStringLiteral("fill"), QStringLiteral("stroke"),
+                                       QStringLiteral("cursor"), QStringLiteral("marker-start"),
+                                       QStringLiteral("marker-mid"), QStringLiteral("marker-end") };
+    constexpr int kMaxDepth = 4;
     const qsizetype size = html.size();
     const auto isSpace = [](QChar c) { return c == u' ' || c == u'\t' || c == u'\n' || c == u'\r' || c == u'\f'; };
 
@@ -519,12 +539,21 @@ QStringList resourceServers(const QString& html, const QString& sourcePath)
             // A link is followed only by a click, which asks for itself.
             const bool link = attribute == QLatin1String("href")
                 && (tag == QLatin1String("a") || tag == QLatin1String("area"));
-            if (!link && loading.contains(attribute)) {
-                QString value = decodedValue(html.sliced(valueStart, i - valueStart),
-                                             attribute == QLatin1String("style")).trimmed();
-                if (attribute == QLatin1String("srcset"))
+            const bool style = styling.contains(attribute);
+            if (attribute == QLatin1String("srcdoc")) {
+                // A page of its own, written inside the attribute.
+                const QString page = decodedReferences(html.sliced(valueStart, i - valueStart));
+                if (depth < kMaxDepth)
+                    collectServers(page, own, servers, depth + 1);
+                else
+                    addServers(decodedValue(page, true).replace(QLatin1Char('='), QLatin1Char(' ')), own, servers);
+            } else if (!link && (style || loading.contains(attribute))) {
+                QString value = decodedValue(html.sliced(valueStart, i - valueStart), style).trimmed();
+                if (attribute.endsWith(QLatin1String("srcset")))
                     value.replace(QLatin1Char(','), QLatin1Char(' '));
-                addServers(value, own, &servers);
+                else if (attribute == QLatin1String("values"))
+                    value.replace(QLatin1Char(';'), QLatin1Char(' '));
+                addServers(value, own, servers);
             }
             if (i < size && html.at(i) == quote && valueStart <= i && (quote == u'"' || quote == u'\''))
                 ++i;
@@ -532,12 +561,20 @@ QStringList resourceServers(const QString& html, const QString& sourcePath)
         if (tag == QLatin1String("style")) {
             const qsizetype end = html.indexOf(QLatin1String("</style"), i, Qt::CaseInsensitive);
             const qsizetype stop = end < 0 ? size : end;
-            addServers(decodedValue(html.sliced(qMin(i, stop), stop - qMin(i, stop)), true), own, &servers);
+            addServers(decodedValue(html.sliced(qMin(i, stop), stop - qMin(i, stop)), true), own, servers);
             i = stop;
         }
         if (i >= size)
             break;
     }
+}
+
+} // namespace
+
+QStringList resourceServers(const QString& html, const QString& sourcePath)
+{
+    QStringList servers;
+    collectServers(html, serverOf(QDir::fromNativeSeparators(sourcePath)), &servers, 0);
     return servers;
 }
 

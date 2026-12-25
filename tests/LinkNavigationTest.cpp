@@ -322,7 +322,16 @@ void testResourceServers()
              "<p style=\"background:url(\\2f\\2f evil/s/a.png)\">", "<p style=\"background:url(&quot;//evil/a&quot;)\">",
              "<style>@import '//evil/s/a.css';</style>", "<svg><image xlink:href=\"//evil/s/a.png\"/></svg>",
              "<link rel=stylesheet href=//evil/s/a.css>", "<video poster=\"//evil/s/a.png\"></video>",
-             "<img alt=\"x src=//evil/s/a.png>\" src=\"//evil/s/b.png\">", "<x/src=y><img/src=\"//evil/a.png\">" }) {
+             "<img alt=\"x src=//evil/s/a.png>\" src=\"//evil/s/b.png\">", "<x/src=y><img/src=\"//evil/a.png\">",
+             "<img src=\"&#1;//evil/s/a.png\">",
+             "<svg><image><set attributeName=\"href\" to=\"//evil/s/a.png\"/></image></svg>",
+             "<svg><image><animate attributeName=\"href\" values=\"a.png;//evil/s/a.png\"/></image></svg>",
+             "<svg><rect filter=\"url(//evil/s/a.svg#f)\"/></svg>",
+             "<link rel=preload as=image imagesrcset=\"//evil/s/a.png 1x\">",
+             "<iframe srcdoc=\"&lt;img src=//evil/s/a.png&gt;\"></iframe>",
+             "<iframe srcdoc='<img\nsrc=\"//evil/s/a.png\">'></iframe>",
+             "<iframe srcdoc=\"&lt;iframe srcdoc=&quot;&amp;lt;img src=//evil/s/a.png&amp;gt;&quot;&gt;\"></iframe>",
+             "<a/srcdoc=<a/srcdoc=<a/srcdoc=<a/srcdoc=<a/srcdoc=<a/srcdoc=<a/src=//evil/s/a.png>" }) {
         if (servers(html) != evil)
             std::printf("  for %s\n", html);
         CHECK(servers(html) == evil);
@@ -331,7 +340,9 @@ void testResourceServers()
              "<img src=\"https://example.com//a/b.png\">", "<img src=\"a//b/c.png\">", "<img src=\"file:///C:/a/b.png\">",
              "<img src=\"C:\\a\\b.png\">", "<img src=\"file://localhost/C:/a.png\">", "<a href=\"//evil/s/a.md\">x</a>",
              "<img alt=\"//evil/s/a\" src=\"a.png\">", "<p>//evil/s/a.png \"//evil/s\"</p>",
-             "<img src=\"data:image/png;base64,//evil/AAA\">", "<img src=\"/a/b.png\">", "a < b //evil/s/" }) {
+             "<img src=\"data:image/png;base64,//evil/AAA\">", "<img src=\"/a/b.png\">", "a < b //evil/s/",
+             "<iframe srcdoc=\"&lt;p&gt;//evil/s/a.png&lt;/p&gt;\"></iframe>",
+             "<svg><animate values=\"0;1\" from=\"0\" to=\"1\"/></svg>" }) {
         if (!servers(html).isEmpty())
             std::printf("  for %s\n", html);
         CHECK(servers(html).isEmpty());
@@ -352,6 +363,7 @@ void testManyEscapes()
               + QStringLiteral(" x{background:url(\\2f\\2fhost/a.png)}</style>"), own) == QStringList { QStringLiteral("host") });
     CHECK(LinkNavigation::resourceServers(QStringLiteral("<style>x{background:url(\\5c\\5chost/a.png)}</style>"), own)
           == QStringList { QStringLiteral("host") });
+    CHECK(LinkNavigation::resourceServers(QStringLiteral("<a/srcdoc=").repeated(100000), own).isEmpty());
     CHECK(timer.elapsed() < 2000);
 }
 

@@ -659,7 +659,9 @@ void ExportManager::warmExportBrowser()
 QStringList ExportManager::resourceServers(const QString& markdown, const QString& docPath)
 {
     // Most documents hold none of the ways to write one, and skip the parser.
-    static const QRegularExpression hint(QStringLiteral(R"((?<!:)//|\\|file:|&#|&b?sol)"),
+    // Browsers drop tabs and line breaks inside an address.
+    static const QRegularExpression hint(
+        QStringLiteral(R"((?<!:)/[\t\r\n]*/|\\|f\s*i\s*l\s*e\s*:|&(?:amp;?)*(?:#|b?sol|tab|newline|colon))"),
                                          QRegularExpression::CaseInsensitiveOption);
     if (!markdown.contains(hint))
         return {};
