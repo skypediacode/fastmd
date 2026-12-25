@@ -7,13 +7,18 @@
 #include "MarkdownEditor.h"
 #include "RecoveryManager.h"
 #include "TabWidget.h"
+#include "TemporaryPages.h"
+#include "WorkspaceFileOps.h"
+#include "WorkspaceRenameDelegate.h"
 #include "WorkspacePanelController.h"
 
 #include <QAbstractButton>
 #include <QApplication>
+#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
+#include <QFileSystemModel>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QSettings>
@@ -328,6 +333,110 @@ void testExportFailures()
     CHECK(QFile::exists(good));
     CloseHandle(lock);
 }
+
+void testMissingFile()
+{
+    Window w;
+    const QString path = root->filePath(QStringLiteral("not yet.md"));
+    int before = answered;
+    answerNext(QMessageBox::No);
+    w.window.openFilePaths({ path });
+    CHECK(answered == before + 1 && !QFile::exists(path));
+
+    before = answered;
+    answerNext(QMessageBox::Yes);
+    TabPage* page = w.open(path);
+    CHECK(answered == before + 1 && QFile::exists(path));
+    CHECK(page && page->model->editorMode() == EditorMode::Markdown && !page->model->isDirty());
+
+    // Names Windows cannot store are ignored, not asked about.
+    before = answered;
+    w.window.openFilePaths({ root->filePath(QStringLiteral("NUL")), root->filePath(QStringLiteral("a.md:b")),
+                             root->filePath(QStringLiteral("no folder/a.md")) });
+    CHECK(answered == before);
+}
+
+struct UrlCatcher : QObject {
+    Q_OBJECT
+public:
+    QStringList paths;
+public slots:
+    void open(const QUrl& url) { paths.append(url.toLocalFile()); }
+};
+
+void testBrowserPages()
+{
+    UrlCatcher browser;
+    QDesktopServices::setUrlHandler(QStringLiteral("file"), &browser, "open");
+    Window w;
+    w.open(write(QStringLiteral("page.md"), "# One\n\n<img src=x onerror=alert(1)>\n"));
+    CHECK(QMetaObject::invokeMethod(&w.window, "doPreviewBrowser", Qt::DirectConnection));
+    CHECK(QMetaObject::invokeMethod(&w.window, "printDocument", Qt::DirectConnection));
+    QDesktopServices::unsetUrlHandler(QStringLiteral("file"));
+    CHECK(browser.paths.size() == 2 && browser.paths.value(0) != browser.paths.value(1));
+    for (const QString& path : browser.paths) {
+        const QByteArray page = read(path);
+        CHECK(page.contains("One</h1>") && page.contains("script-src 'nonce-") && page.contains("<base href="));
+    }
+    CHECK(!read(browser.paths.value(0)).contains("window.print()"));
+    CHECK(read(browser.paths.value(1)).contains("window.print()"));
+
+    // Only pages older than a day go.
+    QFile old(browser.paths.value(0));
+    CHECK(old.open(QIODevice::ReadWrite)
+          && old.setFileTime(QDateTime::currentDateTime().addDays(-2), QFileDevice::FileModificationTime));
+    old.close();
+    TemporaryPages::removeOld();
+    CHECK(!old.exists() && QFile::exists(browser.paths.value(1)));
+    QFile::remove(browser.paths.value(1));
+}
+
+void testRename()
+{
+    QDir(root->path()).mkpath(QStringLiteral("rename/sub"));
+    const QString folder = root->filePath(QStringLiteral("rename"));
+    const QString lower = write(QStringLiteral("rename/readme.md"), "text");
+    write(QStringLiteral("rename/other.md"), "other");
+    QFileSystemModel model;
+    model.setRootPath(folder);
+    CHECK(QTest::qWaitFor([&] { return model.rowCount(model.index(folder)) == 3; }, 5000));
+
+    CHECK(WorkspaceFileOps::renamePath(lower, QStringLiteral("README.md")) == folder + QStringLiteral("/README.md"));
+    CHECK(WorkspaceFileOps::renamePath(folder + QStringLiteral("/sub"), QStringLiteral("SUB"))
+          == folder + QStringLiteral("/SUB"));
+    CHECK(QDir(folder).entryList(QDir::AllEntries | QDir::NoDotAndDotDot, QDir::Name)
+          == QStringList({ "README.md", "SUB", "other.md" }));
+    CHECK(WorkspaceFileOps::renamePath(folder + QStringLiteral("/README.md"), QStringLiteral("other.md")).isEmpty());
+    CHECK(read(folder + QStringLiteral("/other.md")) == "other");
+    // The panel shows the new name.
+    CHECK(QTest::qWaitFor([&] {
+        return model.index(folder + QStringLiteral("/README.md")).data().toString() == QStringLiteral("README.md");
+    }, 5000));
+
+    // Through the panel's rename box.
+    QString current = folder + QStringLiteral("/README.md");
+    WorkspaceRenameDelegate delegate([&](const QModelIndex&) { return current; });
+    QStringList renamed;
+    QObject::connect(&delegate, &WorkspaceRenameDelegate::renamed, &delegate,
+                     [&](const QString&, const QString& to) { renamed.append(to); });
+    QLineEdit box;
+    int before = answered;
+    box.setText(QStringLiteral("Readme.md"));
+    delegate.setModelData(&box, &model, {});
+    CHECK(answered == before && renamed == QStringList({ folder + QStringLiteral("/Readme.md") }));
+    current = renamed.value(0);
+
+    const HANDLE lock = CreateFileW(reinterpret_cast<LPCWSTR>(current.utf16()), GENERIC_READ, FILE_SHARE_READ,
+                                    nullptr, OPEN_EXISTING, 0, nullptr);
+    CHECK(lock != INVALID_HANDLE_VALUE);
+    for (const char* name : { "new.md", "a:b.md" }) {
+        box.setText(QLatin1String(name));
+        answerNext(QMessageBox::Ok);
+        delegate.setModelData(&box, &model, {});
+    }
+    CloseHandle(lock);
+    CHECK(answered == before + 2 && renamed.size() == 1);
+}
 } // namespace
 
 int main(int argc, char* argv[])
@@ -352,6 +461,11 @@ int main(int argc, char* argv[])
     testWorkspaceDeletion();
     testRecoveryOwner();
     testExportFailures();
+    testMissingFile();
+    testBrowserPages();
+    testRename();
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }
+
+#include "DocumentFileTest.moc"

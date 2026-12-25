@@ -115,6 +115,7 @@ public:
 
 public slots:
     void openFilePaths(const QStringList& paths);
+    bool offerToCreateFile(const QString& path);
     void openStartupPaths(const QStringList& paths);
 
 public:

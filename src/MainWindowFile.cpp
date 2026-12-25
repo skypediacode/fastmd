@@ -29,6 +29,7 @@
 #include <QSplitter>
 #include <QMenuBar>
 #include <QStatusBar>
+#include "WorkspaceFileOps.h"
 #include <QFileDialog>
 #include <QMessageBox>
 #include <QFile>
@@ -133,6 +134,32 @@ void MainWindow::newWindow()
 }
 
 // ---------------------------------------------------------------------------
+bool MainWindow::offerToCreateFile(const QString& path)
+{
+    const QFileInfo info(path);
+    if (info.exists() || !WorkspaceFileOps::isValidFileName(info.fileName()) || !info.absoluteDir().exists())
+        return false;
+    const QString shownPath = QDir::toNativeSeparators(info.absoluteFilePath());
+    if (themedQuestion(this, tr("Open File"), tr("This file does not exist:\n%1").arg(shownPath),
+                       QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes,
+                       tr("Do you want to create it?")) != QMessageBox::Yes)
+        return false;
+    QFile file(path);
+    // NewOnly: another program may have created it while the question was open.
+    if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly) && !QFileInfo(path).isFile()) {
+        themedWarning(this, tr("Open Failed"),
+                      tr("Could not create the file:\n%1\n\n%2").arg(shownPath, file.errorString()));
+        return false;
+    }
+    file.close();
+    if (!openFilePath(path, true))
+        return false;
+    if (m_autoStartPage)
+        closeStartPageAfterFileOpen();
+    return true;
+}
+
+// ---------------------------------------------------------------------------
 void MainWindow::openFilePaths(const QStringList& paths)
 {
     FASTMD_MARK("  task: startup paths begin");
@@ -155,7 +182,8 @@ void MainWindow::openFilePaths(const QStringList& paths)
         if (m_autoStartPage)
             closeStartPageAfterFileOpen();
     }
-    if (m_tabs->count() == 0)
+    const bool openedInitialTab = m_tabs->count() == 0;
+    if (openedInitialTab)
         openInitialTab();
 
     raise();
@@ -163,6 +191,11 @@ void MainWindow::openFilePaths(const QStringList& paths)
 #ifdef Q_OS_WIN
     forceForeground(this);
 #endif
+    bool created = false;
+    for (const QString& path : paths)
+        created |= offerToCreateFile(path);
+    if (created && openedInitialTab)
+        consumeStartupPlaceholderIfPristine();
     FASTMD_MARK("  task: startup paths complete");
 }
 

@@ -29,6 +29,7 @@
 #include "CliExport.h"
 #include "QtGpuProbe.h"
 #include "AppIdentity.h"
+#include "LaunchPaths.h"
 #include "TemporaryPages.h"
 #include <QProxyStyle>
 
@@ -88,34 +89,6 @@ bool waitForExistingInstanceToExit()
     return false;
 }
 #endif
-
-QStringList launchPaths(const QStringList& args)
-{
-    QStringList paths;
-    for (int i = 1; i < args.size(); ++i) {
-        if (args.at(i) == QStringLiteral("--new-window") || args.at(i) == QStringLiteral("--notepad"))
-            continue;
-
-        const QString argument = args.at(i);
-        const QFileInfo fileInfo(argument);
-        if (fileInfo.exists()) {
-            paths.append(fileInfo.absoluteFilePath());
-            continue;
-        }
-
-        if (!argument.contains(QChar('*')) && !argument.contains(QChar('?')))
-            continue;
-
-        const QFileInfo patternInfo(QDir::current(), argument);
-        const QDir directory = patternInfo.dir();
-        const QFileInfoList matches = directory.entryInfoList(
-            { patternInfo.fileName() }, QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot,
-            QDir::Name | QDir::IgnoreCase);
-        for (const QFileInfo& match : matches)
-            paths.append(match.absoluteFilePath());
-    }
-    return paths;
-}
 
 bool forwardToExistingInstance(const QStringList& files)
 {
@@ -323,7 +296,7 @@ int main(int argc, char* argv[])
     const bool newWindow = args.contains(QStringLiteral("--new-window"));
     const bool restart = args.contains(QStringLiteral("--restart"));
     const bool notepadMode = args.contains(QStringLiteral("--notepad"));
-    const QStringList pathsToOpen = launchPaths(args);
+    const QStringList pathsToOpen = launchPaths(args, QDir::currentPath());
     // Launched from Explorer, the current folder is the document's own. Windows
     // looks there first for programs FastMD starts by name, and refuses to
     // rename or delete it while it is current.

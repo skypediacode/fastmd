@@ -750,7 +750,8 @@ FastMD integrates directly into Windows File Explorer and your terminal workflow
   Notepad Mode; without `--new-window`, only the file paths are handed to the
   existing window.
 - **Argument syntax**: Switches may be placed before or after paths. Existing
-  files and directories are opened; nonexistent non-wildcard paths are ignored.
+  files and directories are opened. FastMD offers to create a file that does not
+  exist if its folder does; unknown switches and other missing paths are ignored.
 - **Drag and drop**: Drop any file or folder directly onto FastMD to open documents
   or switch the workspace folder.
 

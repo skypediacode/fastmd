@@ -157,6 +157,7 @@ set(SOURCES
     src/CliExport.cpp
     src/QtGpuProbe.cpp
     src/CliExportArguments.cpp
+    src/LaunchPaths.cpp
     src/TemporaryPages.cpp
     src/StartupSettings.cpp
     src/ApplicationTheme.cpp
@@ -722,6 +723,10 @@ if(FASTMD_BUILD_TESTS)
     add_executable(DocumentSaveCoordinatorTest tests/DocumentSaveCoordinatorTest.cpp)
     target_include_directories(DocumentSaveCoordinatorTest PRIVATE src)
     target_link_libraries(DocumentSaveCoordinatorTest PRIVATE Qt6::Core)
+
+    add_executable(LaunchPathsTest tests/LaunchPathsTest.cpp src/LaunchPaths.cpp)
+    target_include_directories(LaunchPathsTest PRIVATE src)
+    target_link_libraries(LaunchPathsTest PRIVATE Qt6::Core)
 
     add_executable(CliExportArgumentsTest tests/CliExportArgumentsTest.cpp src/CliExportArguments.cpp)
     target_include_directories(CliExportArgumentsTest PRIVATE src)

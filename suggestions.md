@@ -67,7 +67,7 @@ Listed in implementation order.
 | DAT-05 | A second FastMD process offers or deletes the first one's recovery files | Medium | Low | Done |
 | REL-02 | A failed export is not reported when another export is running | Medium | Low | Done |
 | SEC-07 | Exported mind maps load scripts from a third-party server | Medium | Low | Done |
-| UX-02 | `fastmd new-file.md` does nothing useful | Medium | Low | Open |
+| UX-02 | `fastmd new-file.md` does nothing useful | Medium | Low | Done |
 | UX-03 | Print and browser preview share fixed temporary files | Low | Low | Done |
 | UX-04 | Changing only the case of a file name is refused in the Workspace | Low | Low | Done |
 | REL-03 | A merge in progress is not detected in Git worktrees | Low | Low | Done |
@@ -339,7 +339,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 
 ### UX-02: `fastmd new-file.md` does nothing useful
 
-- **Status:** Open
+- **Status:** Done
 - **Category:** User experience (improvement)
 - **Priority:** Medium. **Complexity:** Low. **Depends on:** SEC-05
 - **Current behavior:** Naming a file that does not exist is ignored, and FastMD opens without explanation.
@@ -350,6 +350,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 - **Risks:** Mistyped switches must not become files.
 - **Acceptance:** A missing file in an existing folder asks once. Switches, wildcards and missing folders behave as before.
 - **Verification:** Unit test for the argument handling.
+- **Result:** FastMD asks before creating the file, and only if its folder exists and the name is allowed. Unknown switches, wildcards and missing folders behave as before. Covered by `LaunchPathsTest` and `DocumentFileTest`; the question was checked in both themes.
 
 ### UX-03: Print and browser preview share fixed temporary files
 
