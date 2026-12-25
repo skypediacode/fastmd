@@ -1210,3 +1210,64 @@ if(FASTMD_BUILD_TESTS)
         $<TARGET_PROPERTY:FastMD,LINK_LIBRARIES> Qt6::Test)
 endif()
 
+# Every test target runs from the build directory, where the bundled assets are.
+# Run them with scripts/run-tests.ps1.
+if(FASTMD_BUILD_TESTS)
+    enable_testing()
+    find_package(Python3 COMPONENTS Interpreter)
+    set(_test_names)
+    get_property(_test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(_test IN LISTS _test_targets)
+        get_target_property(_test_type ${_test} TYPE)
+        # These two only write fixtures; their Python scripts check them.
+        if(_test_type STREQUAL "EXECUTABLE" AND _test MATCHES "Test$"
+                AND NOT _test MATCHES "^(PdfHeaderFooterTest|PdfOutlineTest)$")
+            add_test(NAME ${_test} COMMAND ${_test})
+            list(APPEND _test_names ${_test})
+        endif()
+    endforeach()
+
+    if(Python3_FOUND)
+        foreach(_page difftest decortest fonttest linktest spacingtest mathlayouttest softbreaktest
+                shifttest patchtest realsamples
+                terminal-keytest terminal-pastetest terminal-droptest terminal-linktest)
+            add_test(NAME page-${_page} COMMAND Python3::Interpreter
+                "${CMAKE_SOURCE_DIR}/tests/run_page_tests.py" "$<TARGET_FILE_DIR:FastMD>" ${_page})
+            list(APPEND _test_names page-${_page})
+        endforeach()
+        execute_process(COMMAND "${Python3_EXECUTABLE}" -c "import pymupdf"
+            RESULT_VARIABLE _pymupdf_missing OUTPUT_QUIET ERROR_QUIET)
+        if(_pymupdf_missing)
+            message(STATUS "PDF script tests are off: pip install pymupdf")
+        else()
+            add_test(NAME pdf-headerfooter COMMAND Python3::Interpreter
+                "${CMAKE_SOURCE_DIR}/tests/pdf/headerfootercases.py"
+                $<TARGET_FILE:PdfHeaderFooterTest> "${CMAKE_BINARY_DIR}/test-output/headerfooter")
+            add_test(NAME pdf-outline COMMAND Python3::Interpreter
+                "${CMAKE_SOURCE_DIR}/tests/pdf/outlinecases.py"
+                $<TARGET_FILE:PdfOutlineTest> "${CMAKE_BINARY_DIR}/test-output/outline")
+            list(APPEND _test_names pdf-headerfooter pdf-outline)
+        endif()
+    else()
+        message(STATUS "Browser page and PDF script tests are off: Python 3 was not found")
+    endif()
+
+    set_tests_properties(${_test_names} PROPERTIES
+        TIMEOUT 180
+        SKIP_RETURN_CODE 77
+        WORKING_DIRECTORY "$<TARGET_FILE_DIR:FastMD>"
+        ENVIRONMENT "QT_FORCE_STDERR_LOGGING=1"
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+    # Long ones start first.
+    set_tests_properties(PdfLargeExportTest TypstExportTest PreviewLinkActivationTest PROPERTIES COST 30)
+    if(TEST page-shifttest)
+        set_tests_properties(page-shifttest page-patchtest PROPERTIES COST 90)
+    endif()
+    # One window can have the focus, and one browser the export profile.
+    set_tests_properties(MenuShortcutContextTest RowHoverFadeTest WorkspaceOutlinePersistenceTest
+        MarkdownEditorColumnSelectionTest PROPERTIES RESOURCE_LOCK desktop)
+    set_tests_properties(PdfExportSecurityTest PROPERTIES RESOURCE_LOCK export-profile)
+    if(TEST pdf-outline)
+        set_tests_properties(pdf-headerfooter pdf-outline PROPERTIES RESOURCE_LOCK export-profile)
+    endif()
+endif()

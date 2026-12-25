@@ -60,7 +60,7 @@ Listed in implementation order.
 | DAT-02 | Files that are not Unicode are damaged when saved | High | Medium | Open |
 | UX-01 | A restored terminal takes the keyboard at startup | High | Low | Open |
 | REL-01 | The preview and terminal stay blank after a WebView2 crash | High | Medium | Open |
-| QA-01 | There is no single command to run the tests | Medium | Medium | Open |
+| QA-01 | There is no single command to run the tests | Medium | Medium | Done |
 | DAT-03 | Failed exports and image saves can look successful or destroy the old file | Medium | Low | Open |
 | DAT-04 | Text can be lost when an open file is deleted | Medium | Medium | Open |
 | DAT-05 | A second FastMD process offers or deletes the first one's recovery files | Medium | Low | Open |
@@ -227,7 +227,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 
 ### QA-01: There is no single command to run the tests
 
-- **Status:** Open
+- **Status:** Done
 - **Category:** Testing (confirmed problem)
 - **Priority:** Medium. **Complexity:** Medium. **Depends on:** None
 - **Current behavior:** About 78 test programs exist, but they are not registered with CTest. Each must be found and started by hand, and the two that need arguments fail when run alone.
@@ -238,6 +238,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 - **Risks:** None for the shipped application; tests stay off by default.
 - **Acceptance:** One command runs all self-contained tests and reports failures.
 - **Verification:** Run it.
+- **Result:** `scripts/run-tests.ps1` builds and runs 93 tests in parallel in about two minutes: 77 programs, 14 browser page tests and 2 PDF checks. New `*Test` targets are registered automatically. The browser page tests had to be copied and started by hand before. All of them pass.
 
 ### DAT-03: Failed exports and image saves can look successful or destroy the old file
 

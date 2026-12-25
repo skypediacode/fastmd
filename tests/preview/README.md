@@ -12,6 +12,9 @@ These harnesses guard the invariant that makes that safe: **one Markdown block =
 one top-level element child of `#content`, in order** — and that an incrementally
 updated DOM is indistinguishable from a from-scratch render of the same body.
 
+`scripts/run-tests.ps1` runs all of them; `python tests/run_page_tests.py build
+<name>` runs one. The commands below do the same by hand.
+
 Neither harness is copied into `build/preview` by CMake: that directory is the
 packaged asset layout and must not contain test files. Copy them in to run, then
 delete them.

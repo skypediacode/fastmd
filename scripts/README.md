@@ -8,6 +8,7 @@ from the repository root unless noted otherwise.
 | Script | Purpose |
 | --- | --- |
 | `build.ps1` | Configure and build the CMake/Ninja application executable. |
+| `run-tests.ps1` | Build the tests and run all of them in parallel. |
 | `build-and-create-portable-app.ps1` | Build FastMD, assemble a self-contained portable distribution, and create a ZIP archive. |
 | `build-msix.ps1` | Build the app, create and validate an MSIX package, and sign it with a local test certificate. |
 | `build-store-release.ps1` | Build x64 and Arm64 Store packages locally; never publish. |
@@ -27,6 +28,7 @@ Parameters:
 - `-Config Release` — CMake build configuration.
 - `-Architecture x64` or `-Architecture arm64` — target architecture (x64 is the default).
 - `-Clean` — remove the existing `build` directory before configuring.
+- `-Tests` — also build the test programs (`run-tests.ps1` does this).
 
 Prerequisites:
 
@@ -45,6 +47,21 @@ Example:
 .\scripts\build.ps1 -Architecture arm64
 .\scripts\build.ps1 -Clean
 ```
+
+## `run-tests.ps1`
+
+Builds the x64 test programs, then runs every test with CTest: the C++ tests,
+the browser page tests of `tests/preview` and `tests/terminal` in headless Edge
+or Chrome, and the PDF checks of `tests/pdf`. It takes about two minutes and
+opens some windows briefly. The exit code is not zero when a test fails.
+
+- `-Filter <pattern>` — run only tests whose name matches.
+- `-NoBuild` — skip the build.
+- `-Jobs <n>` — tests to run at once (default: a third of the processors).
+
+The page tests need Python 3; the PDF checks also need `pip install pymupdf`.
+Without them CMake leaves those tests out and says so. Pages that use documents
+from `samples/`, which is not in the repository, are reported as skipped.
 
 ## `build-and-create-portable-app.ps1`
 

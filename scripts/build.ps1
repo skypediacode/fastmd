@@ -2,7 +2,8 @@ param(
     [string]$Config = "Release",
     [ValidateSet("x64", "arm64")]
     [string]$Architecture = "x64",
-    [switch]$Clean
+    [switch]$Clean,
+    [switch]$Tests
 )
 
 $ErrorActionPreference = "Stop"
@@ -135,6 +136,9 @@ $cacheFile = Join-Path $buildDir "CMakeCache.txt"
 if (!$needsConfigure -and (Test-Path $cacheFile)) {
     $cachedBuildType = (Select-String -Path $cacheFile -Pattern '^CMAKE_BUILD_TYPE:STRING=(.*)$').Matches.Groups[1].Value
     $needsConfigure = $cachedBuildType -ne $Config
+    if ($Tests -and !(Select-String -Path $cacheFile -Pattern '^FASTMD_BUILD_TESTS:BOOL=ON$' -Quiet)) {
+        $needsConfigure = $true
+    }
 }
 
 if ($needsConfigure) {
@@ -153,6 +157,7 @@ if ($needsConfigure) {
         "-DQT_HOST_PATH=$QtHostDir",
         "-DFASTMD_TARGET_ARCH=$Architecture"
     )
+    if ($Tests) { $cmakeArgs += "-DFASTMD_BUILD_TESTS=ON" }
     if ($Architecture -eq "arm64") {
         $hostIndexer = Join-Path $Root "build\bin\katehighlightingindexer.exe"
         if (!(Test-Path $hostIndexer)) {
