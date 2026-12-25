@@ -63,6 +63,13 @@ each in its own commit:
 | Settings and sessions | No key or format changed |
 | Recovery files | Format extended at the end only; files of older versions are read (`DocumentFileTest`) |
 
+FastMD 3.10.4 was built from commit `8a4cd2e` (tag `v3.10.4`) and published on
+GitHub on December 25, 2026. The x64 and Arm64 packages have the right version,
+contents and signatures, and the files on GitHub match the build. The packaged
+x64 program was started and exported documents; the Arm64 one could not be run.
+The Store packages still have to be submitted, so Store users get the update
+only after Microsoft has certified it.
+
 Known limitations:
 
 - Clean/smudge filters named in a repository still run (see SEC-06).
