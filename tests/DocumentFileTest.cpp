@@ -349,6 +349,19 @@ void testMissingFile()
     CHECK(answered == before + 1 && QFile::exists(path));
     CHECK(page && page->model->editorMode() == EditorMode::Markdown && !page->model->isDirty());
 
+    // The open tab of a deleted file is shown, never replaced by an empty file.
+    if (page) {
+        w.open(write(QStringLiteral("kept.md"), "only copy"));
+        w.window.tabWidget()->currentPage()->editor->document()->setModified(false);
+        const QString kept = root->filePath(QStringLiteral("kept.md"));
+        CHECK(QFile::remove(kept));
+        w.window.openFilePaths({ path });
+        before = answered;
+        w.window.openFilePaths({ kept });
+        CHECK(answered == before && !QFile::exists(kept));
+        CHECK(w.window.tabWidget()->currentPage()->editor->toPlainText() == QStringLiteral("only copy"));
+    }
+
     // Names Windows cannot store are ignored, not asked about.
     before = answered;
     w.window.openFilePaths({ root->filePath(QStringLiteral("NUL")), root->filePath(QStringLiteral("a.md:b")),

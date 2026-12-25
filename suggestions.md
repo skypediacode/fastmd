@@ -350,7 +350,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 - **Risks:** Mistyped switches must not become files.
 - **Acceptance:** A missing file in an existing folder asks once. Switches, wildcards and missing folders behave as before.
 - **Verification:** Unit test for the argument handling.
-- **Result:** FastMD asks before creating the file, and only if its folder exists and the name is allowed. Unknown switches, wildcards and missing folders behave as before. Covered by `LaunchPathsTest` and `DocumentFileTest`; the question was checked in both themes.
+- **Result:** FastMD asks before creating the file, and only if its folder exists and the name is allowed. Unknown switches, wildcards and missing folders behave as before. If the file was deleted while its tab is open, that tab is shown instead: a new empty file would have replaced its text. Covered by `LaunchPathsTest` and `DocumentFileTest`; the question was checked in both themes.
 
 ### UX-03: Print and browser preview share fixed temporary files
 

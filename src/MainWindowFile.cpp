@@ -2,6 +2,7 @@
 #include "StartPage.h"
 #include "RecentFoldersManager.h"
 #include "StartupProfiler.h"
+#include "WorkspaceFileOps.h"
 
 #include "TabWidget.h"
 #include "MarkdownEditor.h"
@@ -29,7 +30,6 @@
 #include <QSplitter>
 #include <QMenuBar>
 #include <QStatusBar>
-#include "WorkspaceFileOps.h"
 #include <QFileDialog>
 #include <QMessageBox>
 #include <QFile>
@@ -139,6 +139,12 @@ bool MainWindow::offerToCreateFile(const QString& path)
     const QFileInfo info(path);
     if (info.exists() || !WorkspaceFileOps::isValidFileName(info.fileName()) || !info.absoluteDir().exists())
         return false;
+    // Deleted while open: the tab may hold the only copy, and would adopt the
+    // content of a new empty file.
+    if (const OpenDocumentRef existing = findOpenDocument(path); existing.page) {
+        activateOpenDocument(existing);
+        return false;
+    }
     const QString shownPath = QDir::toNativeSeparators(info.absoluteFilePath());
     if (themedQuestion(this, tr("Open File"), tr("This file does not exist:\n%1").arg(shownPath),
                        QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes,
