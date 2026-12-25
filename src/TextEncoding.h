@@ -11,18 +11,12 @@ enum class TextEncoding {
     Utf8Bom,
     Utf16Le,
     Utf16Be,
+    // The Windows code page of this computer. Recovery files store these
+    // values as numbers: append only.
+    Ansi,
 };
 
-inline QString textEncodingLabel(TextEncoding encoding)
-{
-    switch (encoding) {
-    case TextEncoding::Utf8Bom: return QStringLiteral("UTF-8 with BOM");
-    case TextEncoding::Utf16Le: return QStringLiteral("UTF-16 LE");
-    case TextEncoding::Utf16Be: return QStringLiteral("UTF-16 BE");
-    case TextEncoding::Utf8:    break;
-    }
-    return QStringLiteral("UTF-8");
-}
+QString textEncodingLabel(TextEncoding encoding);
 
 inline QString windowsLineEnding() { return QStringLiteral("\r\n"); }
 inline QString unixLineEnding()    { return QStringLiteral("\n"); }

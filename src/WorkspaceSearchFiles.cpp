@@ -5,7 +5,6 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QSaveFile>
-#include <QStringConverter>
 
 namespace WorkspaceSearchFiles {
 
@@ -22,22 +21,11 @@ bool load(const QString& path, LoadedText* out, qint64 maxBytes)
     if (file.error() != QFile::NoError)
         return false;
 
-    const TextEncoding encoding = detectEncoding(raw);
-    const bool utf16 = encoding == TextEncoding::Utf16Le || encoding == TextEncoding::Utf16Be;
-    if (!utf16 && raw.contains('\0'))
+    QString text;
+    TextEncoding encoding = TextEncoding::Utf8;
+    if (!decodeExactText(raw, &text, &encoding))
         return false;
 
-    const QStringConverter::Encoding converter =
-        encoding == TextEncoding::Utf16Le ? QStringConverter::Utf16LE
-        : encoding == TextEncoding::Utf16Be ? QStringConverter::Utf16BE
-        : QStringConverter::Utf8;
-    QStringDecoder decoder(converter);
-    QString text = decoder.decode(raw);
-    if (decoder.hasError())
-        return false;
-
-    if (!text.isEmpty() && text.front() == QChar(0xFEFF))
-        text.removeFirst();
     if (out) {
         out->encoding = encoding;
         out->lineEnding = detectLineEnding(text);
@@ -48,6 +36,8 @@ bool load(const QString& path, LoadedText* out, qint64 maxBytes)
 
 bool save(const QString& path, const LoadedText& file)
 {
+    if (!textFitsEncoding(file.text, file.encoding))
+        return false;
     QSaveFile target(path);
     if (!target.open(QIODevice::WriteOnly))
         return false;

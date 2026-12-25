@@ -209,6 +209,45 @@ void testRendering()
     CHECK(math.contains(QStringLiteral("\\(z\\)")), math);
 }
 
+void testExactDecoding()
+{
+    // Every byte value, then every pair with a lead byte: whatever is accepted
+    // must come back unchanged.
+    QByteArray all;
+    for (int i = 1; i < 256; ++i)
+        all.append(char(i));
+    QList<QByteArray> samples{ QByteArray(), "plain", "Ti\xE1\xBA\xBFng", all, "\xEF\xBB\xBF" "a",
+                               "\xEF\xBB\xBF\xE9", QByteArray("\xFF\xFE" "a\0", 4),
+                               QByteArray("\xFF\xFE" "a", 3), QByteArray("\xFF\xFE\0\xD8", 4),
+                               QByteArray("a\0b", 3) };
+    for (int lead = 0x80; lead < 256; ++lead) {
+        for (int trail : { 0x20, 0x41, 0x80, 0xA4, 0xE9, 0xFF })
+            samples << QByteArray(1, char(lead)) + char(trail);
+    }
+    int ansi = 0;
+    for (const QByteArray& raw : std::as_const(samples)) {
+        QString text;
+        TextEncoding encoding = TextEncoding::Utf8;
+        if (!decodeExactText(raw, &text, &encoding))
+            continue;
+        ansi += encoding == TextEncoding::Ansi;
+        CHECK(textFitsEncoding(text, encoding), QString::fromLatin1(raw.toHex()));
+        CHECK(encodeWithLineEnding(text, unixLineEnding(), encoding) == raw, QString::fromLatin1(raw.toHex()));
+    }
+    CHECK(ansi > 0, QString::number(ansi));
+
+    QString text;
+    TextEncoding encoding = TextEncoding::Utf8;
+    CHECK(!decodeExactText(samples.at(5), &text, &encoding), QStringLiteral("bad UTF-8 after a BOM"));
+    CHECK(!decodeExactText(samples.at(7), &text, &encoding), QStringLiteral("half a UTF-16 unit"));
+    CHECK(!decodeExactText(samples.at(9), &text, &encoding), QStringLiteral("NUL"));
+
+    const QString rocket = QString::fromUtf8("a🚀");
+    CHECK(!textFitsEncoding(rocket, TextEncoding::Ansi), rocket);
+    CHECK(textFitsEncoding(rocket, TextEncoding::Utf8), rocket);
+    CHECK(encodeWithLineEnding(rocket, unixLineEnding(), TextEncoding::Ansi) == rocket.toUtf8(), rocket);
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -217,6 +256,7 @@ int main(int argc, char** argv)
     testRandomTexts();
     testEveryCodeUnit();
     testRendering();
+    testExactDecoding();
     if (g_failures) {
         std::printf("%d failure(s)\n", g_failures);
         return 1;

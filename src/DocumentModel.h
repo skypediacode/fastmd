@@ -94,6 +94,13 @@ public:
     bool isBundled() const { return m_bundled; }
     void setBundled(bool bundled) { m_bundled = bundled; }
 
+    // The file holds bytes that no supported encoding reproduces, so what the
+    // editor shows must never be written over it. Save As still makes a copy.
+    bool isUndecodable() const { return m_undecodable; }
+    void setUndecodable(bool undecodable) { m_undecodable = undecodable; }
+
+    bool isTextLocked() const { return m_bundled || m_undecodable; }
+
     // Distinguishes the User Guide from Release Notes from What's New: all
     // three are bundled read-only documents, but each must stay a singleton
     // tab of its own rather than de-duplicating against "any bundled tab".
@@ -151,6 +158,7 @@ private:
     QString m_displayNameOverride;
     std::optional<GitDiffSpec> m_diffSpec;
     bool    m_bundled      = false;
+    bool    m_undecodable  = false;
     QString m_bundledKind;
     bool    m_readingModeOverride = false;
     bool    m_dirty        = false;

@@ -16,13 +16,20 @@
 QString detectLineEnding(const QString& text);
 TextEncoding detectEncoding(const QByteArray& data);
 QString normalizeLoadedText(QString text);
-QString decodeText(const QByteArray& raw, TextEncoding encoding);
-QString decodeAutoText(const QByteArray& raw, TextEncoding* detected = nullptr);
+// Decodes `raw` only if encoding the result again gives the same bytes: Unicode,
+// or else the Windows code page. False for binary data; the outputs are then
+// left alone. The BOM is not part of the text.
+bool decodeExactText(const QByteArray& raw, QString* text, TextEncoding* encoding);
+// As above, but shows binary data as well as it can and clears `exact`.
+QString decodeAutoText(const QByteArray& raw, TextEncoding* detected = nullptr, bool* exact = nullptr);
+// Whether `encoding` has every character of `text`. Ask before saving:
+// encodeWithLineEnding() writes UTF-8 rather than lose the ones it lacks.
+bool textFitsEncoding(const QString& text, TextEncoding encoding);
 QByteArray encodeWithLineEnding(QString text, const QString& lineEnding,
                                 TextEncoding encoding = TextEncoding::Utf8);
 QString normalizeMarkdownSpacing(const QString& text);
 bool readTextFile(const QString& path, QString* content, QString* lineEnding,
-                  TextEncoding* encoding = nullptr);
+                  TextEncoding* encoding = nullptr, bool* exact = nullptr);
 
 enum class EditableTextFileLoadResult {
     Success,

@@ -95,19 +95,14 @@ int main(int argc, char** argv)
     const QString validPath = files.filePath(QStringLiteral("valid.cpp"));
     ok &= require(writeFile(validPath, QByteArrayLiteral("plain UTF-8 text\n")),
                   QStringLiteral("could not write valid text test file"));
-    ok &= require(SyntaxDefinitionResolver::isEditableTextFile(validPath),
+    ok &= require(SyntaxDefinitionResolver::isLikelyEditableTextFile(validPath),
                   QStringLiteral("valid UTF-8 source was rejected as editable text"));
 
-    QByteArray trailingInvalid(64 * 1024, 'a');
-    trailingInvalid.append("\nvalid text\n");
-    trailingInvalid.append("\xC3\x28", 2);
-    const QString trailingInvalidPath = files.filePath(QStringLiteral("trailing-invalid.cpp"));
-    ok &= require(writeFile(trailingInvalidPath, trailingInvalid),
-                  QStringLiteral("could not write trailing invalid UTF-8 test file"));
-    ok &= require(!SyntaxDefinitionResolver::isEditableTextFile(trailingInvalidPath),
-                  QStringLiteral("invalid UTF-8 after the scan chunk was accepted as editable text"));
-    ok &= require(SyntaxDefinitionResolver::isLikelyEditableTextFile(trailingInvalidPath),
-                  QStringLiteral("the bounded UI probe unexpectedly scanned beyond its first chunk"));
+    const QString utf16Path = files.filePath(QStringLiteral("utf16.cpp"));
+    ok &= require(writeFile(utf16Path, QByteArray("\xFF\xFE" "a\0", 4)),
+                  QStringLiteral("could not write UTF-16 test file"));
+    ok &= require(SyntaxDefinitionResolver::isLikelyEditableTextFile(utf16Path),
+                  QStringLiteral("a UTF-16 source was rejected as editable text"));
 
     const QString binaryPath = files.filePath(QStringLiteral("binary.cpp"));
     ok &= require(writeFile(binaryPath, QByteArray("source\0data", 11)),

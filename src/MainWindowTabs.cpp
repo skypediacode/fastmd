@@ -2163,7 +2163,8 @@ void MainWindow::openEncodingMenu()
         m_encodingMenu->setShowAnimationStyle(AlignedMenu::ContextMenu);
         auto* group = new QActionGroup(m_encodingMenu);
         for (TextEncoding encoding : { TextEncoding::Utf8, TextEncoding::Utf8Bom,
-                                       TextEncoding::Utf16Le, TextEncoding::Utf16Be }) {
+                                       TextEncoding::Utf16Le, TextEncoding::Utf16Be,
+                                       TextEncoding::Ansi }) {
             QAction* action = m_encodingMenu->addAction(textEncodingLabel(encoding));
             action->setCheckable(true);
             action->setData(static_cast<int>(encoding));
@@ -2270,6 +2271,7 @@ void MainWindow::syncCurrentTabUi()
     // Bundled content (the User Guide) is a Markdown tab in every respect except
     // that nothing may edit or save it.
     const bool bundled = pg->model->isBundled();
+    const bool formatLocked = readOnly || pg->model->isTextLocked();
     const bool readingMode = (m_readingMode || pg->model->readingModeOverride())
         && markdown && !readOnly;
     // Notepad Mode is Reading Mode's mirror: it suppresses the Preview instead
@@ -2320,8 +2322,8 @@ void MainWindow::syncCurrentTabUi()
     const QString lineEnding = pg->model->lineEnding();
     if (m_lblLineEnding) {
         m_lblLineEnding->setText(lineEndingLabel(lineEnding));
-        m_lblLineEnding->setEnabled(!readOnly && !bundled);
-        m_lblLineEnding->setToolTip(readOnly || bundled
+        m_lblLineEnding->setEnabled(!formatLocked);
+        m_lblLineEnding->setToolTip(formatLocked
             ? QString()
             : tr("Line ending: %1 -- click to change").arg(lineEndingLabel(lineEnding)));
     }
@@ -2336,7 +2338,7 @@ void MainWindow::syncCurrentTabUi()
         // on aboutToShow, but the Command Palette calls isEnabled() on these
         // actions directly without ever opening that menu, so they need their
         // own enabled state kept in sync here too.
-        action->setEnabled(!readOnly && !bundled);
+        action->setEnabled(!formatLocked);
     }
     // Re-evaluates which tabs are eligible (a language switch can move a tab
     // in or out of the prose modes) and refreshes Fix All's enabled state.
@@ -2347,8 +2349,8 @@ void MainWindow::syncCurrentTabUi()
     if (m_lblEncoding) {
         const QString encodingText = textEncodingLabel(pg->model->encoding());
         m_lblEncoding->setText(encodingText);
-        m_lblEncoding->setEnabled(!readOnly && !bundled);
-        m_lblEncoding->setToolTip(readOnly || bundled
+        m_lblEncoding->setEnabled(!formatLocked);
+        m_lblEncoding->setToolTip(formatLocked
             ? QString()
             : tr("Encoding: %1 -- click to change").arg(encodingText));
     }

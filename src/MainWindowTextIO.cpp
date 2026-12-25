@@ -11,6 +11,8 @@
 #include <cstring>
 #include <utility>
 
+#include <windows.h>
+
 namespace {
 
 // UTF-8 bytes of `text` with every '\n' written as `lineEnding`. Expanding the
@@ -37,7 +39,75 @@ QByteArray utf8WithLineEnding(const QString& text, const QByteArray& lineEnding)
     return out;
 }
 
+// With "Use Unicode UTF-8" switched on in Windows there is no other system code
+// page, but older files are still in the one the user's language used.
+UINT ansiCodePage()
+{
+    static const UINT codePage = [] {
+        const UINT system = GetACP();
+        if (system != CP_UTF8)
+            return system;
+        DWORD user = 0;
+        GetLocaleInfoEx(LOCALE_NAME_USER_DEFAULT, LOCALE_IDEFAULTANSICODEPAGE | LOCALE_RETURN_NUMBER,
+                        reinterpret_cast<LPWSTR>(&user), sizeof(user) / sizeof(WCHAR));
+        return user == 0 || user == CP_UTF8 ? UINT(1252) : UINT(user);
+    }();
+    return codePage;
+}
+
+bool decodeAnsi(const QByteArray& raw, QString* text)
+{
+    if (raw.isEmpty()) {
+        text->clear();
+        return true;
+    }
+    const int size = MultiByteToWideChar(ansiCodePage(), MB_ERR_INVALID_CHARS, raw.constData(),
+                                         int(raw.size()), nullptr, 0);
+    if (size <= 0)
+        return false;
+    QString decoded(size, Qt::Uninitialized);
+    MultiByteToWideChar(ansiCodePage(), MB_ERR_INVALID_CHARS, raw.constData(), int(raw.size()),
+                        reinterpret_cast<wchar_t*>(decoded.data()), size);
+    *text = std::move(decoded);
+    return true;
+}
+
+bool encodeAnsi(const QString& text, QByteArray* bytes)
+{
+    if (text.isEmpty()) {
+        bytes->clear();
+        return true;
+    }
+    const auto* source = reinterpret_cast<const wchar_t*>(text.utf16());
+    BOOL replaced = FALSE;
+    const int size = WideCharToMultiByte(ansiCodePage(), WC_NO_BEST_FIT_CHARS, source, int(text.size()),
+                                         nullptr, 0, nullptr, &replaced);
+    if (size <= 0 || replaced)
+        return false;
+    QByteArray encoded(size, Qt::Uninitialized);
+    WideCharToMultiByte(ansiCodePage(), WC_NO_BEST_FIT_CHARS, source, int(text.size()), encoded.data(),
+                        size, nullptr, &replaced);
+    *bytes = std::move(encoded);
+    return !replaced;
+}
+
 } // namespace
+
+// ---------------------------------------------------------------------------
+QString textEncodingLabel(TextEncoding encoding)
+{
+    switch (encoding) {
+    case TextEncoding::Utf8Bom: return QStringLiteral("UTF-8 with BOM");
+    case TextEncoding::Utf16Le: return QStringLiteral("UTF-16 LE");
+    case TextEncoding::Utf16Be: return QStringLiteral("UTF-16 BE");
+    case TextEncoding::Ansi:
+        return ansiCodePage() >= 1250 && ansiCodePage() <= 1258
+            ? QStringLiteral("Windows-%1").arg(ansiCodePage())
+            : QStringLiteral("Code page %1").arg(ansiCodePage());
+    case TextEncoding::Utf8:    break;
+    }
+    return QStringLiteral("UTF-8");
+}
 
 QString detectLineEnding(const QString& text)
 {
@@ -60,7 +130,7 @@ TextEncoding detectEncoding(const QByteArray& data)
         const auto second = static_cast<unsigned char>(data.at(1));
         // FF FE 00 00 is UTF-32LE, not a UTF-16LE document with two NULs.
         // FastMD does not read UTF-32; leaving it as UTF-8 lets the binary
-        // guard in loadEditableTextFile() reject it.
+        // guard in decodeExactText() reject it.
         const bool utf32Le = data.size() >= 4 && data.at(2) == '\0' && data.at(3) == '\0';
         if (first == 0xFF && second == 0xFE && !utf32Le)
             return TextEncoding::Utf16Le;
@@ -94,33 +164,62 @@ QString normalizeLoadedText(QString text)
 }
 
 // ---------------------------------------------------------------------------
-QString decodeText(const QByteArray& raw, TextEncoding encoding)
+bool decodeExactText(const QByteArray& raw, QString* text, TextEncoding* encoding)
+{
+    TextEncoding detected = detectEncoding(raw);
+    const bool utf16 = detected == TextEncoding::Utf16Le || detected == TextEncoding::Utf16Be;
+    // Every second byte of ASCII-range UTF-16 is a NUL, so the binary guard
+    // only applies to the 8-bit encodings.
+    if (!utf16 && raw.contains('\0'))
+        return false;
+
+    QStringDecoder decoder(detected == TextEncoding::Utf16Le ? QStringConverter::Utf16LE
+                           : detected == TextEncoding::Utf16Be ? QStringConverter::Utf16BE
+                           : QStringConverter::Utf8);
+    QString decoded = decoder.decode(raw);
+    const bool valid = !decoder.hasError()
+        && decoder.finalize().error == QStringConverter::FinalizeResultError::NoError;
+    if (!valid) {
+        QByteArray again;
+        if (detected != TextEncoding::Utf8 || !decodeAnsi(raw, &decoded)
+            || !encodeAnsi(decoded, &again) || again != raw)
+            return false;
+        detected = TextEncoding::Ansi;
+    } else if (!decoded.isEmpty() && decoded.front() == QChar(0xFEFF)) {
+        decoded.removeFirst();
+    }
+    *text = std::move(decoded);
+    if (encoding)
+        *encoding = detected;
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+QString decodeAutoText(const QByteArray& raw, TextEncoding* detected, bool* exact)
 {
     QString text;
-    switch (encoding) {
-    case TextEncoding::Utf16Le:
-        text = QStringDecoder(QStringDecoder::Utf16LE).decode(raw);
-        break;
-    case TextEncoding::Utf16Be:
-        text = QStringDecoder(QStringDecoder::Utf16BE).decode(raw);
-        break;
-    case TextEncoding::Utf8:
-    case TextEncoding::Utf8Bom:
-        text = QString::fromUtf8(raw);
-        break;
-    }
+    const bool decoded = decodeExactText(raw, &text, detected);
+    if (exact)
+        *exact = decoded;
+    if (decoded)
+        return text;
+
+    const TextEncoding encoding = detectEncoding(raw);
+    if (detected)
+        *detected = encoding;
+    text = encoding == TextEncoding::Utf16Le ? QStringDecoder(QStringDecoder::Utf16LE).decode(raw)
+        : encoding == TextEncoding::Utf16Be ? QStringDecoder(QStringDecoder::Utf16BE).decode(raw)
+        : QString::fromUtf8(raw);
     if (!text.isEmpty() && text.front() == QChar(0xFEFF))
         text.removeFirst();
     return text;
 }
 
 // ---------------------------------------------------------------------------
-QString decodeAutoText(const QByteArray& raw, TextEncoding* detected)
+bool textFitsEncoding(const QString& text, TextEncoding encoding)
 {
-    const TextEncoding encoding = detectEncoding(raw);
-    if (detected)
-        *detected = encoding;
-    return decodeText(raw, encoding);
+    QByteArray bytes;
+    return encoding != TextEncoding::Ansi || encodeAnsi(text, &bytes);
 }
 
 // ---------------------------------------------------------------------------
@@ -128,7 +227,7 @@ QByteArray encodeWithLineEnding(QString text, const QString& lineEnding, TextEnc
 {
     const bool convert = !lineEnding.isEmpty() && lineEnding != unixLineEnding();
     const bool utf16 = encoding == TextEncoding::Utf16Le || encoding == TextEncoding::Utf16Be;
-    if (convert && utf16)
+    if (convert && (utf16 || encoding == TextEncoding::Ansi))
         text.replace(QStringLiteral("\n"), lineEnding);
     const auto utf8 = [&] {
         return convert ? utf8WithLineEnding(text, lineEnding.toUtf8()) : text.toUtf8();
@@ -144,6 +243,10 @@ QByteArray encodeWithLineEnding(QString text, const QString& lineEnding, TextEnc
     case TextEncoding::Utf16Be: {
         const QByteArray bytes = QStringEncoder(QStringEncoder::Utf16BE).encode(text);
         return QByteArray("\xFE\xFF", 2) + bytes;
+    }
+    case TextEncoding::Ansi: {
+        QByteArray bytes;
+        return encodeAnsi(text, &bytes) ? bytes : text.toUtf8();
     }
     case TextEncoding::Utf8:
         break;
@@ -206,7 +309,7 @@ QString normalizeMarkdownSpacing(const QString& text)
 
 // ---------------------------------------------------------------------------
 bool readTextFile(const QString& path, QString* content, QString* lineEnding,
-                  TextEncoding* encoding)
+                  TextEncoding* encoding, bool* exact)
 {
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly))
@@ -214,7 +317,7 @@ bool readTextFile(const QString& path, QString* content, QString* lineEnding,
 
     const QByteArray raw = f.readAll();
     TextEncoding detected = TextEncoding::Utf8;
-    const QString text = decodeAutoText(raw, &detected);
+    const QString text = decodeAutoText(raw, &detected, exact);
     if (encoding)
         *encoding = detected;
     if (lineEnding)
@@ -248,29 +351,9 @@ EditableTextFileLoadResult loadEditableTextFile(const QString& path, QString* co
     if (f.error() != QFile::NoError)
         return EditableTextFileLoadResult::ReadError;
 
-    const TextEncoding detected = detectEncoding(raw);
-    // Every second byte of ASCII-range UTF-16 is a NUL, so the binary guard
-    // only applies to the 8-bit encodings.
-    const bool utf16 = detected == TextEncoding::Utf16Le || detected == TextEncoding::Utf16Be;
-    if (!utf16 && raw.contains('\0'))
+    QString text;
+    if (!decodeExactText(raw, &text, encoding))
         return EditableTextFileLoadResult::NotEditable;
-
-    const QStringConverter::Encoding converterEncoding =
-        detected == TextEncoding::Utf16Le ? QStringConverter::Utf16LE
-        : detected == TextEncoding::Utf16Be ? QStringConverter::Utf16BE
-        : QStringConverter::Utf8;
-    QStringDecoder decoder(converterEncoding);
-    QString text = decoder.decode(raw);
-    if (decoder.hasError())
-        return EditableTextFileLoadResult::NotEditable;
-    const auto finalizeResult = decoder.finalize();
-    if (finalizeResult.error != QStringConverter::FinalizeResultError::NoError || decoder.hasError())
-        return EditableTextFileLoadResult::NotEditable;
-
-    if (!text.isEmpty() && text.front() == QChar(0xFEFF))
-        text.removeFirst();
-    if (encoding)
-        *encoding = detected;
     if (lineEnding)
         *lineEnding = detectLineEnding(text);
     if (content)

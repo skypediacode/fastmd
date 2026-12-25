@@ -469,6 +469,7 @@ private:
     void rememberFileIdentity(const QString& path);
     void forgetFileIdentity(const QString& path);
     QString renamedFilePath(const QString& oldPath) const;
+    void setUndecodable(TabPage* page, bool undecodable);
     void reloadDocumentSilently(int index, TabPage* page, const QByteArray& diskBytes);
     void clearExternalConflict(DocumentModel* model);
     void showExternalConflictDialog(DocumentModel* model, const QString& path);
@@ -658,8 +659,6 @@ private:
     SessionTabState captureTabState(const TabPage* page) const;
     void recordClosedTab(int index, const TabPage* page);
     void updateReopenClosedTabAction();
-    bool loadFileText(const QString& path, QString* content, QString* lineEnding,
-                      TextEncoding* encoding = nullptr) const;
     int addTabFromFile(const QString& path, bool activate, bool addToRecent, bool showError,
                        const SessionTabState* state = nullptr, const QString* loadedContent = nullptr,
                        const QString* loadedLineEnding = nullptr,

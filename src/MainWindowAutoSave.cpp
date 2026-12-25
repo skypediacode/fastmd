@@ -5,6 +5,7 @@
 #include "DocumentModel.h"
 #include "MainWindowTextIO.h"
 
+#include <QStatusBar>
 #include <QTimer>
 #include <QThread>
 #include <QSaveFile>
@@ -15,7 +16,7 @@ void MainWindow::scheduleAutoSave(DocumentModel* model)
 {
     if (!model || m_autoSaveSuspended.contains(model)
         || (!m_autoSaveEnabled && !m_crashRecoveryEnabled) || !model->isDirty()
-        || model->isBundled())
+        || model->isTextLocked())
         return;
     QTimer* timer = m_autoSaveTimers.value(model);
     if (!timer) {
@@ -57,6 +58,13 @@ void MainWindow::onAutoSaveTimeout(DocumentModel* model)
     // Save once the user picks Reload or Keep My Version.
     if (model->hasExternalConflict())
         return;
+    // A change of encoding is the user's to decide; saveDocument() asks.
+    if (!textFitsEncoding(text, model->encoding())) {
+        statusBar()->showMessage(tr("Not saved automatically: %1 cannot store every character in %2. "
+                                    "Save the document to choose UTF-8.")
+                                     .arg(textEncodingLabel(model->encoding()), model->displayName()), 8000);
+        return;
+    }
     autoSaveDocument(model, text, revision);
 }
 

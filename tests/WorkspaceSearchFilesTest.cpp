@@ -109,14 +109,27 @@ int main(int argc, char** argv)
         expect(readBytes(path) == be + utf16be(after), "utf16 be preserved");
     }
 
+    // A file in the Windows code page keeps it, or is left alone.
+    {
+        const QString path = dir + "/latin1.txt";
+        const QByteArray bytes("caf\xE9 foo\r\n");
+        LoadedText file;
+        writeBytes(path, bytes);
+        if (load(path, &file, WorkspaceTextSearch::kMaxFileBytes)) {
+            expect(save(path, file) && readBytes(path) == bytes, "code page preserved");
+            file.text += QString::fromUtf8("🚀");
+            expect(!save(path, file) && readBytes(path) == bytes, "unsupported character refused");
+        }
+    }
+
     // Files that must never be opened for replacement.
     {
         LoadedText file;
         writeBytes(dir + "/bin.dat", QByteArray("foo\0bar", 7));
         expect(!load(dir + "/bin.dat", &file, WorkspaceTextSearch::kMaxFileBytes),
                "binary file rejected");
-        writeBytes(dir + "/latin1.txt", QByteArray("caf\xE9 foo"));
-        expect(!load(dir + "/latin1.txt", &file, WorkspaceTextSearch::kMaxFileBytes),
+        writeBytes(dir + "/broken.txt", QByteArray("\xEF\xBB\xBF" "caf\xE9 foo"));
+        expect(!load(dir + "/broken.txt", &file, WorkspaceTextSearch::kMaxFileBytes),
                "undecodable file rejected");
         writeBytes(dir + "/big.txt", QByteArray(2048, 'a'));
         expect(!load(dir + "/big.txt", &file, 1024), "oversized file rejected");

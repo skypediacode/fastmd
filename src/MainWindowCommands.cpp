@@ -748,10 +748,11 @@ void MainWindow::registerCommands()
     // mutation path directly instead of duplicating it.
     auto isEditableDoc = [this]() {
         const DocumentModel* model = m_tabs ? m_tabs->currentModel() : nullptr;
-        return model && !model->isViewer() && !model->isBundled();
+        return model && !model->isViewer() && !model->isTextLocked();
     };
     for (TextEncoding encoding : { TextEncoding::Utf8, TextEncoding::Utf8Bom,
-                                   TextEncoding::Utf16Le, TextEncoding::Utf16Be }) {
+                                   TextEncoding::Utf16Le, TextEncoding::Utf16Be,
+                                   TextEncoding::Ansi }) {
         addCustom(tr("Encoding"), tr("Convert Encoding to %1").arg(textEncodingLabel(encoding)),
                   [this, encoding]() { applyDocumentEncoding(encoding); }, isEditableDoc);
     }

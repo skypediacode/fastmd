@@ -18,9 +18,8 @@ namespace SyntaxDefinitionResolver {
 
 KSyntaxHighlighting::Definition resolve(const QString& filePath, EditorMode mode);
 
-bool isEditableTextFile(const QString& filePath);
-// Bounded probe for UI affordances such as context menus. Full validation is
-// still performed by isEditableTextFile() when the file is actually opened.
+// Bounded probe for UI affordances such as context menus. loadEditableTextFile()
+// has the final say when the file is actually opened.
 bool isLikelyEditableTextFile(const QString& filePath);
 
 // Canonical name FastMD stores for its own Markdown definition -- the only

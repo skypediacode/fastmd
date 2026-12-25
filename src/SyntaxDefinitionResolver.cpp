@@ -5,7 +5,6 @@
 #include <QHash>
 #include <QMimeDatabase>
 #include <QSet>
-#include <QStringDecoder>
 #include <algorithm>
 
 namespace SyntaxDefinitionResolver {
@@ -238,48 +237,6 @@ QString saveFilterPatterns(const QString& definitionName)
     return patterns.join(QLatin1Char(' '));
 }
 
-bool isEditableTextFile(const QString& filePath)
-{
-    const QFileInfo info(filePath);
-    if (!info.isFile())
-        return false;
-
-    const auto definition = resolve(filePath, EditorMode::PlainText);
-    static QMimeDatabase mimeDatabase;
-    const auto mimeType = mimeDatabase.mimeTypeForFile(info, QMimeDatabase::MatchExtension);
-    const bool isTextMimeType = mimeType.name().startsWith(QStringLiteral("text/"))
-        || mimeType.inherits(QStringLiteral("text/plain"));
-    if (!definition.isValid() && !isTextMimeType)
-        return false;
-
-    QFile file(filePath);
-    if (!file.open(QIODevice::ReadOnly))
-        return false;
-
-    QStringDecoder decoder(QStringDecoder::Utf8);
-    constexpr qint64 chunkSize = 64 * 1024;
-    for (;;) {
-        const QByteArray chunk = file.read(chunkSize);
-        if (chunk.isEmpty())
-            break;
-
-        if (chunk.contains('\0'))
-            return false;
-
-        const QString decoded = decoder.decode(chunk);
-        Q_UNUSED(decoded);
-        if (decoder.hasError())
-            return false;
-    }
-
-    if (file.error() != QFile::NoError)
-        return false;
-
-    const auto finalResult = decoder.finalize();
-    return finalResult.error == QStringConverter::FinalizeResultError::NoError
-        && !decoder.hasError();
-}
-
 bool isLikelyEditableTextFile(const QString& filePath)
 {
     const QFileInfo info(filePath);
@@ -299,11 +256,10 @@ bool isLikelyEditableTextFile(const QString& filePath)
         return false;
     constexpr qint64 kProbeSize = 64 * 1024;
     const QByteArray sample = file.read(kProbeSize);
-    if (sample.contains('\0') || file.error() != QFile::NoError)
+    if (file.error() != QFile::NoError)
         return false;
-    QStringDecoder decoder(QStringDecoder::Utf8);
-    decoder.decode(sample);
-    return !decoder.hasError();
+    // UTF-16 is full of NULs, but starts with a byte order mark.
+    return sample.startsWith("\xFF\xFE") || sample.startsWith("\xFE\xFF") || !sample.contains('\0');
 }
 
 } // namespace SyntaxDefinitionResolver

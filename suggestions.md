@@ -57,7 +57,7 @@ Listed in implementation order.
 | SEC-04 | PDF export connects to network shares named in a document | High | Medium | Done |
 | SEC-05 | Programs planted beside a document can be run by FastMD | High | Low | Done |
 | SEC-06 | Viewing a repository can run commands from its configuration | High | Low | Done |
-| DAT-02 | Files that are not Unicode are damaged when saved | High | Medium | Open |
+| DAT-02 | Files that are not Unicode are damaged when saved | High | Medium | Done |
 | UX-01 | A restored terminal takes the keyboard at startup | High | Low | Open |
 | REL-01 | The preview and terminal stay blank after a WebView2 crash | High | Medium | Open |
 | QA-01 | There is no single command to run the tests | Medium | Medium | Done |
@@ -189,7 +189,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 
 ### DAT-02: Files that are not Unicode are damaged when saved
 
-- **Status:** Open
+- **Status:** Done
 - **Category:** Data integrity (confirmed problem)
 - **Priority:** High. **Complexity:** Medium. **Depends on:** DAT-01
 - **Current behavior:** A text file in a Windows code page, opened from Explorer or the command line, shows replacement characters. Saving it destroys every accented letter. Opened with Ctrl+O, the same file is handed to another program instead. UTF-16 Markdown opened from Explorer loses its Markdown mode.
@@ -200,6 +200,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 - **Risks:** The encoding value is stored in recovery files, so it must be added at the end.
 - **Acceptance:** A Windows-1252 file round-trips byte for byte. A binary file cannot be saved over. UTF-16 Markdown opens as Markdown from every entry point.
 - **Verification:** Text I/O tests, and window-level tests of the open paths.
+- **Result:** One function, `decodeExactText()`, now decides for every open path, workspace search and the command line. It accepts Unicode, or the Windows code page when that gives back the same bytes, and the encoding menu shows which one is used. If new text does not fit, Save asks before switching to UTF-8, and Auto Save waits and says why. Anything else opens read-only: Save cannot overwrite it, Save As makes a copy. Large files opened from Explorer are read once, not twice. Also fixed: "Open as Source Code" on a document with unsaved edits discarded them. `TextPathTest` checks every byte value, and the new `DocumentFileTest` opens and saves real files in a real window.
 
 ### UX-01: A restored terminal takes the keyboard at startup
 

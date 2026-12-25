@@ -488,13 +488,13 @@ bool MainWindow::openFilePath(const QString& path, bool openUnsupportedAsSource,
     const bool pdf = suffix.compare(QStringLiteral("pdf"), Qt::CaseInsensitive) == 0;
     const bool html = suffix.compare(QStringLiteral("html"), Qt::CaseInsensitive) == 0
         || suffix.compare(QStringLiteral("htm"), Qt::CaseInsensitive) == 0;
-    // Checked before isEditableTextFile() below to avoid that function's
-    // full-file read for every image; content-sniffed via canRead().
+    // Checked before the text is loaded below to avoid a full-file read for
+    // every image; content-sniffed via canRead().
     const bool image = ImageFormats::isImageFile(path);
     const bool svg = suffix.compare(QStringLiteral("svg"), Qt::CaseInsensitive) == 0;
-    // Editable-text validation happens once, inside addTabFromFile() below
-    // (it falls back to opening externally on its own) - checking here too
-    // would read the whole file twice for every successful open.
+    // Text is read and validated once: here when a failure must open it as
+    // source, otherwise in addTabFromFile(), which falls back to opening it
+    // externally.
     if ((pdf && m_openPdfExternally) || (html && m_openHtmlExternally) || (image && m_openImagesExternally)) {
         if (QDesktopServices::openUrl(QUrl::fromLocalFile(fileInfo.absoluteFilePath())))
             m_recentFilesMgr->add(path);
@@ -518,13 +518,17 @@ bool MainWindow::openFilePath(const QString& path, bool openUnsupportedAsSource,
     // forwarding -- see openFilePaths()) never want the OS default app instead:
     // an unsupported/undecodable file opens as a raw source tab, Notepad++-style,
     // rather than silently handing it to another program.
-    if (openUnsupportedAsSource && !pdf && !html && !image && !svg
-        && !SyntaxDefinitionResolver::isEditableTextFile(path)) {
-        return openFileAsText(path);
-    }
-
-    if (addTabFromFile(path, true, true, true, nullptr) < 0)
+    if (openUnsupportedAsSource && !pdf && !html && !image && !svg) {
+        QString content;
+        QString lineEnding;
+        TextEncoding encoding = TextEncoding::Utf8;
+        if (loadEditableTextFile(path, &content, &lineEnding, &encoding) != EditableTextFileLoadResult::Success)
+            return openFileAsText(path);
+        if (addTabFromFile(path, true, true, true, nullptr, &content, &lineEnding, &encoding) < 0)
+            return false;
+    } else if (addTabFromFile(path, true, true, true, nullptr) < 0) {
         return false;
+    }
     if (pdf && pdfPage > 0)
         m_tabs->currentPage()->preview->showReadOnlyFile(path, pdfPage);
 
@@ -883,7 +887,8 @@ bool MainWindow::openFileAsText(const QString& path)
     QString content;
     QString lineEnding;
     TextEncoding encoding = TextEncoding::Utf8;
-    if (!loadFileText(path, &content, &lineEnding, &encoding)) {
+    bool exact = true;
+    if (!readTextFile(path, &content, &lineEnding, &encoding, &exact)) {
         themedWarning(this, tr("Open Failed"), tr("Cannot read file:\n%1").arg(path));
         return false;
     }
@@ -913,9 +918,14 @@ bool MainWindow::openFileAsText(const QString& path)
             page->imageViewer->setVisible(false);
     }
 
-    page->model->setLineEnding(lineEnding);
-    page->model->setEncoding(encoding);
-    page->editor->setPlainText(content);
+    // Asking for the source of a document with unsaved edits must not drop them.
+    const bool keepEdits = page->model->isDirty();
+    if (!keepEdits) {
+        page->model->setLineEnding(lineEnding);
+        page->model->setEncoding(encoding);
+        page->editor->setPlainText(content);
+        owner->setUndecodable(page, !exact);
+    }
     // Force non-Markdown here even for a Markdown-extension file: this is the
     // explicit "Open as Source Code/Code-Text" escape hatch. Both Markdown
     // definitions match "*.md", so a plain filename lookup would hand back a
@@ -929,9 +939,11 @@ bool MainWindow::openFileAsText(const QString& path)
     const QString detectedName = detected.isValid() ? detected.name() : QString();
     page->model->setAutomaticallyDetectedName(detectedName);
     setDocumentLanguage(page, detectedName, LanguageSelectionSource::Automatic);
-    page->editor->document()->setModified(false);
-    page->model->setDirty(false);
-    owner->rememberFileContents(path, encodeWithLineEnding(content, lineEnding, encoding));
+    if (!keepEdits) {
+        page->editor->document()->setModified(false);
+        page->model->setDirty(false);
+        owner->rememberFileContents(path, encodeWithLineEnding(content, lineEnding, encoding));
+    }
     page->preview->setVisible(false);
     page->editor->setVisible(true);
     owner->m_tabs->refreshTitle(index);
@@ -940,6 +952,19 @@ bool MainWindow::openFileAsText(const QString& path)
     owner->watchFile(path);
     m_recentFilesMgr->add(path);
     return true;
+}
+
+// ---------------------------------------------------------------------------
+void MainWindow::setUndecodable(TabPage* page, bool undecodable)
+{
+    if (page->model->isUndecodable() == undecodable)
+        return;
+    page->model->setUndecodable(undecodable);
+    page->editor->setReadOnly(undecodable);
+    if (undecodable) {
+        statusBar()->showMessage(tr("%1 is not a text file FastMD can save, so it is shown read-only.")
+                                     .arg(page->model->displayName()), 8000);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1038,13 +1063,6 @@ int MainWindow::addTabFromFile(const QString& path, bool activate, bool addToRec
 }
 
 // ---------------------------------------------------------------------------
-bool MainWindow::loadFileText(const QString& path, QString* content, QString* lineEnding,
-                              TextEncoding* encoding) const
-{
-    return readTextFile(path, content, lineEnding, encoding);
-}
-
-// ---------------------------------------------------------------------------
 bool MainWindow::saveDocument(int tabIndex, bool forceDialog)
 {
     TabPage* pg = m_tabs->pageAt(tabIndex);
@@ -1058,6 +1076,12 @@ bool MainWindow::saveDocument(int tabIndex, bool forceDialog)
 
     const QString oldPath = pg->model->filePath();
     QString path = oldPath;
+    const bool undecodable = pg->model->isUndecodable();
+    if (undecodable && !forceDialog) {
+        if (!pg->model->isDirty())
+            return true;
+        forceDialog = true;
+    }
 
     if (forceDialog || path.isEmpty()) {
         const QString& currentLanguage = pg->model->selectedDefinitionName();
@@ -1116,6 +1140,26 @@ bool MainWindow::saveDocument(int tabIndex, bool forceDialog)
         return false;
     }
 
+    if (undecodable && documentPathKey(path) == documentPathKey(oldPath)) {
+        themedWarning(this, tr("Save Failed"),
+            tr("'%1' is not a text file FastMD can save without damaging it.\n\n"
+               "Choose another name to save a copy of the text shown.")
+                .arg(QFileInfo(path).fileName()));
+        return false;
+    }
+
+    if (pg->model->encoding() == TextEncoding::Ansi
+        && !textFitsEncoding(pg->editor->toPlainText(), TextEncoding::Ansi)) {
+        if (themedQuestion(this, tr("Save as UTF-8?"),
+                tr("'%1' has characters that its encoding, %2, cannot store.\n\nSave it as UTF-8 instead?")
+                    .arg(QFileInfo(path).fileName(), textEncodingLabel(pg->model->encoding())),
+                QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes) != QMessageBox::Yes)
+            return false;
+        pg->model->setEncoding(TextEncoding::Utf8);
+        if (tabIndex == m_tabs->currentIndex())
+            syncCurrentTabUi();
+    }
+
     // Watched files get their own write ignored by processExternalFileChange()
     // so saving doesn't trigger a spurious "changed externally" conflict.
     // Only arm this for paths the watcher already tracks: a brand-new path
@@ -1170,6 +1214,7 @@ bool MainWindow::saveDocument(int tabIndex, bool forceDialog)
     }
     pg->model->setFilePath(path);
     pg->editor->setDocumentPath(path);
+    setUndecodable(pg, false);
     refreshDocumentLanguageForPath(pg);
     m_lastSaveFolder = QFileInfo(path).absolutePath();
     pg->model->setDirty(false);
@@ -1534,12 +1579,14 @@ void MainWindow::reloadDocumentSilently(int index, TabPage* page, const QByteArr
     // A silent reload adopts the file's byte format too -- the buffer it
     // replaces is clean, so there is nothing of the user's to preserve.
     TextEncoding diskEncoding = TextEncoding::Utf8;
-    const QString diskText = decodeAutoText(diskBytes, &diskEncoding);
+    bool exact = true;
+    const QString diskText = decodeAutoText(diskBytes, &diskEncoding, &exact);
     page->model->setEncoding(diskEncoding);
     page->model->setLineEnding(detectLineEnding(diskText));
     rememberFileContents(page->model->filePath(), diskBytes);
     const QString text = normalizeLoadedText(diskText);
     ed->setPlainText(text);
+    setUndecodable(page, !exact);
 
     QTextCursor updated = ed->textCursor();
     updated.setPosition(qMin(anchor, text.size()));

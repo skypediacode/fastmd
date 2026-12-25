@@ -1173,6 +1173,19 @@ if(FASTMD_BUILD_TESTS)
     target_link_libraries(MarkdownEditorHeadingTest PRIVATE
         $<TARGET_PROPERTY:FastMD,LINK_LIBRARIES> Qt6::Test)
 
+    qt_add_executable(DocumentFileTest
+        tests/DocumentFileTest.cpp
+        $<TARGET_OBJECTS:FastMDTestObjects>)
+    target_include_directories(DocumentFileTest PRIVATE
+        $<TARGET_PROPERTY:FastMD,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(DocumentFileTest PRIVATE
+        $<TARGET_PROPERTY:FastMD,COMPILE_DEFINITIONS>
+        FASTMD_QT_PLATFORMS_DIR="$<TARGET_FILE_DIR:Qt6::Core>/../plugins/platforms")
+    target_compile_options(DocumentFileTest PRIVATE
+        $<TARGET_PROPERTY:FastMD,COMPILE_OPTIONS>)
+    target_link_libraries(DocumentFileTest PRIVATE
+        $<TARGET_PROPERTY:FastMD,LINK_LIBRARIES> Qt6::Test)
+
     qt_add_executable(MarkdownEditorPasteTest
         tests/MarkdownEditorPasteTest.cpp
         $<TARGET_OBJECTS:FastMDTestObjects>)

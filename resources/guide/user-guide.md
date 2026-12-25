@@ -432,9 +432,12 @@ change it, or to switch between Markdown and Code/Text (`Ctrl+M`). A manual
 choice sticks across renaming and restarts.
 
 Next to it, two more status-bar buttons show the document's **line ending**
-(CRLF / LF / CR) and **encoding** (UTF-8, UTF-8 with BOM, UTF-16 LE/BE).
+(CRLF / LF / CR) and **encoding** (UTF-8, UTF-8 with BOM, UTF-16 LE/BE, or the
+Windows code page of your computer, such as Windows-1252, for older files).
 Changing either applies on the next save; it never rewrites the file behind
-your back.
+your back. If a document uses characters its code page does not have, saving
+asks whether to switch to UTF-8. A file that is not text at all opens
+read-only, and **Save As** makes a copy of what is shown.
 
 ---
 

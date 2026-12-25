@@ -754,7 +754,7 @@ namespace {
 // checked.
 bool spellCheckEligible(const DocumentModel& model)
 {
-    if (model.isViewer() || model.isBundled())
+    if (model.isViewer() || model.isTextLocked())
         return false;
     const EditorMode mode = model.editorMode();
     if (mode != EditorMode::Markdown && mode != EditorMode::PlainText)
