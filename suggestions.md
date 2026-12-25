@@ -69,7 +69,7 @@ Listed in implementation order.
 | SEC-07 | Exported mind maps load scripts from a third-party server | Medium | Low | Done |
 | UX-02 | `fastmd new-file.md` does nothing useful | Medium | Low | Open |
 | UX-03 | Print and browser preview share fixed temporary files | Low | Low | Open |
-| UX-04 | Changing only the case of a file name is refused in the Workspace | Low | Low | Open |
+| UX-04 | Changing only the case of a file name is refused in the Workspace | Low | Low | Done |
 | REL-03 | A merge in progress is not detected in Git worktrees | Low | Low | Done |
 | BLD-01 | Build dependencies are downloaded without verification | Low | Low | Open |
 
@@ -367,7 +367,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 
 ### UX-04: Changing only the case of a file name is refused in the Workspace
 
-- **Status:** Open
+- **Status:** Done
 - **Category:** User experience (confirmed problem)
 - **Priority:** Low. **Complexity:** Low. **Depends on:** None
 - **Current behavior:** Renaming `readme.md` to `README.md` in the Workspace panel offers `README (2).md` instead. Other rename failures are silent.
@@ -378,6 +378,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 - **Risks:** None significant.
 - **Acceptance:** A case-only rename succeeds for files and folders. A locked file produces a message.
 - **Verification:** File operation test.
+- **Result:** Changing only the case works for files and folders, and the panel shows the new name. A failed rename and a name Windows does not allow now show a message; both were silent. `DocumentFileTest` covers this with real files, including a locked one.
 
 ### REL-03: A merge in progress is not detected in Git worktrees
 

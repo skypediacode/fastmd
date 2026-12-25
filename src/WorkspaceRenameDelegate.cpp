@@ -169,12 +169,17 @@ void WorkspaceRenameDelegate::setModelData(QWidget* editor, QAbstractItemModel* 
         return;
 
     const QFileInfo oldInfo(oldPath);
-    if (newName.isEmpty() || newName == oldInfo.fileName() || !WorkspaceFileOps::isValidFileName(newName))
+    if (newName.isEmpty() || newName == oldInfo.fileName())
         return;
+    if (!WorkspaceFileOps::isValidFileName(newName)) {
+        themedWarning(editor->window(), tr("Rename Failed"),
+                      tr("\"%1\" cannot be used as a file name.").arg(newName));
+        return;
+    }
 
     QString finalName = newName;
     const QString desiredPath = QDir(oldInfo.absolutePath()).filePath(newName);
-    if (QFileInfo::exists(desiredPath)) {
+    if (newName.compare(oldInfo.fileName(), Qt::CaseInsensitive) != 0 && QFileInfo::exists(desiredPath)) {
         const QString suggestedPath = WorkspaceFileOps::uniqueDestinationPath(desiredPath);
         const QString suggestedName = QFileInfo(suggestedPath).fileName();
         const auto answer = themedQuestion(
@@ -188,8 +193,13 @@ void WorkspaceRenameDelegate::setModelData(QWidget* editor, QAbstractItemModel* 
     }
 
     const QString newPath = WorkspaceFileOps::renamePath(oldPath, finalName);
-    if (!newPath.isEmpty())
-        emit renamed(oldPath, newPath);
+    if (newPath.isEmpty()) {
+        themedWarning(editor->window(), tr("Rename Failed"),
+                      tr("Could not rename:\n%1\n\nIt may be open in another program, or you may not have permission.")
+                          .arg(QDir::toNativeSeparators(oldPath)));
+        return;
+    }
+    emit renamed(oldPath, newPath);
 }
 
 void WorkspaceRenameDelegate::updateEditorGeometry(QWidget* editor, const QStyleOptionViewItem& option,

@@ -593,7 +593,8 @@ QString renamePath(const QString& sourcePath, const QString& newName)
 {
     const QFileInfo info(sourcePath);
     const QString dest = QDir(info.absolutePath()).filePath(newName);
-    if (QFileInfo::exists(dest))
+    // When only the case differs, the existing file is the one being renamed.
+    if (newName.compare(info.fileName(), Qt::CaseInsensitive) != 0 && QFileInfo::exists(dest))
         return QString();
     if (info.isDir()) {
         if (!QDir().rename(sourcePath, dest))
