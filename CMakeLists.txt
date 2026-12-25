@@ -651,6 +651,17 @@ if(FASTMD_BUILD_TESTS)
         "${WEBVIEW2_LOADER_LIB}" version)
     target_compile_definitions(PdfOutlineTest PRIVATE FASTMD_PDF_TEST_HOOKS)
 
+    # Exports hostile documents: their scripts must not run, their images must load.
+    add_executable(PdfExportSecurityTest tests/PdfExportSecurityTest.cpp
+        src/ExportManager.cpp src/ExportManagerPdf.cpp src/PdfExportHost.cpp src/HeaderFooter.cpp src/AppIdentity.cpp
+        src/ExportManagerMarkdown.cpp src/MarkdownExtensions.cpp src/MarkdownToc.cpp
+        src/MarkdownPreviewRenderer.cpp src/MathRenderer.cpp src/ApplicationTheme.cpp)
+    target_include_directories(PdfExportSecurityTest PRIVATE src ${md4c_SOURCE_DIR}/src ${WEBVIEW2_INCLUDE_DIR})
+    target_link_libraries(PdfExportSecurityTest PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network
+        Qt6::PrintSupport md4c md4c-html dwmapi ole32 oleaut32 runtimeobject
+        "${WEBVIEW2_LOADER_LIB}" version)
+    target_compile_definitions(PdfExportSecurityTest PRIVATE FASTMD_PDF_TEST_HOOKS)
+
     # Guards large documents in the WebView2 PDF export: stall detection,
     # completeness and bookmarks past the heading-clip limit.
     add_executable(PdfLargeExportTest tests/PdfLargeExportTest.cpp

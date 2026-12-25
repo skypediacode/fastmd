@@ -37,8 +37,9 @@ QList<PdfExportHost::Diagram> draw(const QStringList& sources, int widthPx, cons
                                    "<pre><code class=\"language-mermaid\">").arg(widthPx)
                   + source.toHtmlEscaped() + QStringLiteral("</code></pre></div>\n");
         }
-        const QByteArray html = ExportManager::buildPreviewHtml(body, false, FastMdDefaults::PreviewFontSize, true)
-                                    .toUtf8();
+        const QByteArray html = ExportManager::buildPreviewHtml(
+            body, false, FastMdDefaults::PreviewFontSize, true, QString(), {}, QString(), {},
+            ExportManager::createScriptNonce()).toUtf8();
         QFile page(dir.filePath(QStringLiteral("diagrams.html")));
         if (!QDir().mkpath(dir.path()) || !page.open(QIODevice::WriteOnly) || page.write(html) != html.size()) {
             *error = QObject::tr("Could not write a temporary file.");

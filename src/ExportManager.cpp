@@ -9,6 +9,7 @@
 #include <QRegularExpression>
 #include <QFileInfo>
 #include <QCoreApplication>
+#include <QRandomGenerator>
 #include <QUrl>
 #include <QDir>
 #include <QJsonArray>
@@ -24,9 +25,33 @@ QString ExportManager::katexAssetsDir()
     return {};
 }
 
+QString ExportManager::createScriptNonce()
+{
+    quint32 words[4];
+    QRandomGenerator::system()->fillRange(words);
+    return QString::fromLatin1(QByteArray(reinterpret_cast<const char*>(words), sizeof words).toHex());
+}
+
+static QString nonceAttribute(const QString& nonce)
+{
+    return nonce.isEmpty() ? QString() : QStringLiteral(" nonce='%1'").arg(nonce);
+}
+
+// Goes first in <head>: a policy does not cover anything parsed before it.
+static QString contentPolicyTag(const QString& nonce)
+{
+    if (nonce.isEmpty())
+        return {};
+    return QStringLiteral(
+        "<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; "
+        "script-src 'nonce-%1'; style-src * file: data: 'unsafe-inline'; "
+        "font-src * file: data:; img-src * file: data: blob:; "
+        "media-src * file: data: blob:; frame-src http: https:\">").arg(nonce);
+}
+
 // Build the <head> KaTeX injection that references the bundled local assets and
 // triggers auto-render on load. Returns empty when assets are unavailable.
-static QString buildKatexHead(bool renderOnLoad = true)
+static QString buildKatexHead(bool renderOnLoad = true, const QString& nonce = QString())
 {
     const QString dir = ExportManager::katexAssetsDir();
     if (dir.isEmpty())
@@ -63,9 +88,9 @@ static QString buildKatexHead(bool renderOnLoad = true)
     // never leaks the application's installation path into user documents.
     return QStringLiteral(
         "<style id='katex-css'>%1</style>"
-        "<script data-fastmd-asset='../katex/katex.min.js'>%2</script>"
-        "<script data-fastmd-asset='../katex/contrib/mhchem.min.js'>%3</script>"
-        "<script data-fastmd-asset='../katex/contrib/auto-render.min.js'>%4</script>"
+        "<script%6 data-fastmd-asset='../katex/katex.min.js'>%2</script>"
+        "<script%6 data-fastmd-asset='../katex/contrib/mhchem.min.js'>%3</script>"
+        "<script%6 data-fastmd-asset='../katex/contrib/auto-render.min.js'>%4</script>"
         "%5"
     ).arg(css, QString::fromUtf8(jsFile.readAll()), QString::fromUtf8(mhchemFile.readAll()),
           QString::fromUtf8(autoFile.readAll()), renderOnLoad ? QStringLiteral("<script>document.addEventListener('DOMContentLoaded',function(){"
@@ -81,7 +106,7 @@ static QString buildKatexHead(bool renderOnLoad = true)
         "var s=document.createElement('span');s.style.display='block';"
         "try{katex.render(v.slice(o.length,-c.length),s,{displayMode:true,throwOnError:false});p.replaceChildren(s);}catch(x){}});"
         "});"
-        "});</script>") : QString());
+        "});</script>") : QString(), nonceAttribute(nonce));
 }
 
 bool ExportManager::hasLabelledCodeBlock(const QString& bodyHtml)
@@ -96,7 +121,7 @@ bool ExportManager::hasLabelledCodeBlock(const QString& bodyHtml)
 // Unlabelled fences stay plain: highlight.js would auto-detect a language for
 // them, so the highlighter is only embedded when a labelled block needs it.
 // Mermaid fences are rendered as diagrams and never need it either.
-static QString buildHighlightHead(bool dark, bool renderOnLoad = true)
+static QString buildHighlightHead(bool dark, bool renderOnLoad = true, const QString& nonce = QString())
 {
     const QString dir = QCoreApplication::applicationDirPath() + QStringLiteral("/preview/highlight");
     QFile cssFile(QDir(dir).filePath(dark
@@ -108,12 +133,12 @@ static QString buildHighlightHead(bool dark, bool renderOnLoad = true)
 
     return QStringLiteral(
         "<style id='%1'>%2pre code.hljs{background:transparent;padding:0;}</style>"
-        "<script data-fastmd-asset='highlight/highlight.min.js'>%3</script>%4")
+        "<script%5 data-fastmd-asset='highlight/highlight.min.js'>%3</script>%4")
         .arg(dark ? QStringLiteral("hljs-dark") : QStringLiteral("hljs-light"),
              QString::fromUtf8(cssFile.readAll()), QString::fromUtf8(jsFile.readAll()),
              renderOnLoad ? QStringLiteral("<script>document.addEventListener('DOMContentLoaded',function(){"
                  "document.querySelectorAll('pre code[class*=\"language-\"]').forEach(function(e){try{hljs.highlightElement(e);}catch(x){}});"
-                 "});</script>") : QString());
+                 "});</script>") : QString(), nonceAttribute(nonce));
 }
 
 static QString previewAsset(const QString& relativePath)
@@ -518,12 +543,16 @@ QString ExportManager::buildFullHtml(const QString& bodyHtml, bool dark, int fon
 // ---------------------------------------------------------------------------
 QString ExportManager::buildPreviewHtml(const QString& bodyHtml, bool dark, int fontSize,
                                         bool isPrint, const QString& title, const DocumentMetadata& meta,
-                                        const QString& bodyFontFamily, const DocumentSpacing::Settings& spacing)
+                                        const QString& bodyFontFamily, const DocumentSpacing::Settings& spacing,
+                                        const QString& scriptNonce)
 {
     const QString css = previewAsset(QStringLiteral("preview.css"));
     const QString shell = previewAsset(QStringLiteral("preview.js"));
-    if (css.isEmpty() || shell.isEmpty())
-        return buildFullHtml(bodyHtml, dark, fontSize, isPrint, false, title, true, meta);
+    if (css.isEmpty() || shell.isEmpty()) {
+        QString fallback = buildFullHtml(bodyHtml, dark, fontSize, isPrint, false, title, true, meta);
+        const QString head = QStringLiteral("<head>");
+        return fallback.insert(fallback.indexOf(head) + head.size(), contentPolicyTag(scriptNonce));
+    }
 
     const bool renderedDark = dark && !isPrint;
     const bool hasCode = hasLabelledCodeBlock(bodyHtml);
@@ -569,25 +598,31 @@ QString ExportManager::buildPreviewHtml(const QString& bodyHtml, bool dark, int 
         "tr{break-inside:avoid;page-break-inside:avoid;}"
         "thead{display:table-header-group;}"
         "#outline-btn{display:none!important;}}</style>") : QString();
-    const QString katex = hasMath ? buildKatexHead(false) : QString();
-    const QString highlight = hasCode ? buildHighlightHead(renderedDark, false) : QString();
+    const QString katex = hasMath ? buildKatexHead(false, scriptNonce) : QString();
+    const QString highlight = hasCode ? buildHighlightHead(renderedDark, false, scriptNonce) : QString();
     const QString mermaid = hasMermaid ? QStringLiteral(
-        "<script data-fastmd-asset='mermaid/mermaid.min.js'>%1</script>")
-        .arg(previewAsset(QStringLiteral("mermaid/mermaid.min.js"))) : QString();
+        "<script%2 data-fastmd-asset='mermaid/mermaid.min.js'>%1</script>")
+        .arg(previewAsset(QStringLiteral("mermaid/mermaid.min.js")), nonceAttribute(scriptNonce)) : QString();
     const QString documentTitle = !meta.title.trimmed().isEmpty()
         ? meta.title.trimmed().toHtmlEscaped()
         : (!title.trimmed().isEmpty() ? title.trimmed().toHtmlEscaped() : QStringLiteral("FastMD"));
     const QString metaHead = buildMetaHeadTags(meta);
+    // No policy covers <meta http-equiv="refresh">, which would replace the
+    // page being rendered. The element displays nothing, so it is defused.
+    QString body = bodyHtml;
+    if (!scriptNonce.isEmpty())
+        body.replace(QLatin1String("<meta"), QLatin1String("<x-meta"), Qt::CaseInsensitive);
 
     return QStringLiteral(
         "<!DOCTYPE html><html lang='en' data-theme='%1' data-fastmd-standalone='1'><head>"
-        "<meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "%13<meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>%2</title>%11<style>%3%4%12</style>%5%6%7%8</head>"
-        "<body><div id='content'>%9</div><script>%10</script></body></html>")
+        "<body><div id='content'>%9</div><script%14>%10</script></body></html>")
         .arg(renderedDark ? QStringLiteral("dark") : QStringLiteral("light"), documentTitle, css, themeVars,
-             printCss, katex, highlight, mermaid, bodyHtml, shell, metaHead,
+             printCss, katex, highlight, mermaid, body, shell, metaHead,
              FontPreferences::bodyFontCss(bodyFontFamily, FontPreferences::missingVietnameseRange(bodyFontFamily))
-                 + DocumentSpacing::rootCss(spacing));
+                 + DocumentSpacing::rootCss(spacing),
+             contentPolicyTag(scriptNonce), nonceAttribute(scriptNonce));
 }
 
 QString ExportManager::buildMindMapHtml(const QString& markdown, bool dark, const QString& title)
@@ -648,20 +683,23 @@ QString ExportManager::documentBaseTag(const QString& documentDir)
 // ---------------------------------------------------------------------------
 // Standalone mind map built for rasterization rather than for a reader. Three
 // differences from buildMindMapHtml, all to make a headless render
-// deterministic: the runtime is referenced by absolute file:// URL (neither the
-// WebView2 virtual host nor the CDN is reachable from a temp file opened
-// headlessly), `duration` is 0 so no enter animation can be caught mid-flight,
+// deterministic: the runtime is inlined under a script nonce, so node content
+// cannot run code and the page needs no access to other files, `duration` is 0 so no enter animation can be caught mid-flight,
 // and no toolbar is attached because it would be baked into the image.
 QString ExportManager::buildMindMapRenderHtml(const QString& markdown, bool dark,
                                               const QString& documentDir,
                                               bool transparentBackground)
 {
-    const QString assets = QUrl::fromLocalFile(
-        QCoreApplication::applicationDirPath() + QStringLiteral("/preview/markmap/")).toString();
+    const QString nonce = createScriptNonce();
+    QString runtime;
+    for (const char* name : { "d3.min.js", "markmap-view.min.js", "markmap-lib.min.js" }) {
+        runtime += QStringLiteral("<script nonce='%1'>").arg(nonce)
+            + previewAsset(QStringLiteral("markmap/") + QLatin1String(name)) + QStringLiteral("</script>");
+    }
 
     // The page lives in a temp directory, so a document-relative image would
     // otherwise resolve against that instead of the document's own folder. Only
-    // relative URLs are affected; the runtime and KaTeX are absolute file:// URLs.
+    // relative URLs are affected; the runtime and KaTeX are inlined.
     const QString base = documentBaseTag(documentDir);
     // DOCX embeds a PNG over the document page, so its map canvas must not
     // carry the application's preview color with it. Keep this opt-in: PDF
@@ -674,14 +712,10 @@ QString ExportManager::buildMindMapRenderHtml(const QString& markdown, bool dark
     // markmap-lib typesets `$...$` while transforming, but only if KaTeX is
     // already on the page, so it must load ahead of the runtime -- same order as
     // the in-app shell. Absent assets degrade to raw LaTeX, never a failed export.
-    const QString katexDir = katexAssetsDir();
-    const QString katex = katexDir.isEmpty() ? QString()
-        : QStringLiteral("<link rel=\"stylesheet\" href=\"%1katex.min.css\">"
-                         "<script src=\"%1katex.min.js\"></script>")
-              .arg(QUrl::fromLocalFile(katexDir + QLatin1Char('/')).toString());
+    const QString katex = buildKatexHead(false, nonce);
 
     return QStringLiteral(
-        "<!doctype html><html><head><meta charset=\"utf-8\">%7<title>FastMD Mind Map</title>"
+        "<!doctype html><html><head>%8<meta charset=\"utf-8\">%7<title>FastMD Mind Map</title>"
         // Sized in percentages, not vw/vh: under headless print-to-pdf the
         // viewport units keep resolving against the screen viewport while the
         // page box is the paper, which left the map filling only the top of the
@@ -692,12 +726,9 @@ QString ExportManager::buildMindMapRenderHtml(const QString& markdown, bool dark
         "body,#mindmap{background:%1;color:%2;}"
         "#mindmap{display:block;width:100%;height:100%;--markmap-text-color:currentColor;"
         "--markmap-circle-open-bg:%1;--markmap-code-bg:%3;--markmap-code-color:%2;}</style>"
-        "%6"
-        "<script src=\"%4d3.min.js\"></script>"
-        "<script src=\"%4markmap-view.min.js\"></script>"
-        "<script src=\"%4markmap-lib.min.js\"></script>"
+        "%6%4"
         "</head><body><svg id=\"mindmap\" aria-label=\"Mind map\"></svg>"
-        "<script>(function(){var markdown=%5;"
+        "<script%9>(function(){var markdown=%5;"
         "var transformer=new window.markmap.Transformer();"
         "var result=transformer.transform(markdown);"
         "function collectImages(node,urls){"
@@ -739,7 +770,8 @@ QString ExportManager::buildMindMapRenderHtml(const QString& markdown, bool dark
         "window.addEventListener('beforeprint',refit);"
         "window.addEventListener('resize',refit);"
         "});})();</script></body></html>")
-        .arg(background, foreground, codeBg, assets, javascriptStringLiteral(markdown), katex, base);
+        .arg(background, foreground, codeBg, runtime, javascriptStringLiteral(markdown), katex, base,
+             contentPolicyTag(nonce), nonceAttribute(nonce));
 }
 
 // ---------------------------------------------------------------------------

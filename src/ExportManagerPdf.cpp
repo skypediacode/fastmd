@@ -467,7 +467,7 @@ static bool exportPdfViaBrowser(const QString& bodyHtml, const QString& filePath
     // Build a self-referencing temporary HTML file.
     QString fullHtml = ExportManager::buildPreviewHtml(
         bodyHtml, dark, options.fontSize, true, exportDocumentTitle(docPath, filePath), meta,
-        options.fontFamily, options.spacing);
+        options.fontFamily, options.spacing, ExportManager::createScriptNonce());
     // Must use lastIndexOf, not indexOf: buildPreviewHtml embeds offline asset
     // bundles (e.g. mermaid.min.js) inline in <head>, and those minified
     // bundles can themselves contain a literal "</head>" substring well
@@ -492,11 +492,6 @@ static bool exportPdfViaBrowser(const QString& bodyHtml, const QString& filePath
     QStringList args;
     args << QStringLiteral("--headless=new")
          << QStringLiteral("--disable-gpu")
-         // The generated HTML is a local file whose <base> is the Markdown
-         // document's folder. Explicitly permit its file: images (and SVGs
-         // that refer to other local assets) instead of relying on
-         // browser-version-specific same-file-origin behavior.
-         << QStringLiteral("--allow-file-access-from-files")
          << QStringLiteral("--no-pdf-header-footer")
          << QStringLiteral("--generate-pdf-document-outline")
          << QStringLiteral("--user-data-dir=") + QDir::toNativeSeparators(persistentBrowserProfileDir())
@@ -558,7 +553,7 @@ static bool exportPdfViaWebView2(const QString& bodyHtml, const QString& filePat
 
     QString fullHtml = ExportManager::buildPreviewHtml(
         bodyHtml, dark, options.fontSize, true, exportDocumentTitle(docPath, filePath), meta,
-        options.fontFamily, options.spacing);
+        options.fontFamily, options.spacing, ExportManager::createScriptNonce());
     const int headings = countHeadingElements(bodyHtml);
     // See the identical comment in exportPdfViaBrowser(): must be lastIndexOf.
     fullHtml.insert(fullHtml.lastIndexOf(QStringLiteral("</head>")),
@@ -748,7 +743,6 @@ bool ExportManager::exportPdfHtml(const QString& html, const QString& filePath, 
     QStringList args {
         QStringLiteral("--headless=new"),
         QStringLiteral("--disable-gpu"),
-        QStringLiteral("--allow-file-access-from-files"),
         QStringLiteral("--no-pdf-header-footer"),
         QStringLiteral("--user-data-dir=") + QDir::toNativeSeparators(persistentBrowserProfileDir()),
         QStringLiteral("--print-to-pdf=") + QDir::toNativeSeparators(stagedPdf),
@@ -813,7 +807,6 @@ bool ExportManager::renderHtmlToPng(const QString& html, const QString& pngPath,
     QStringList arguments {
         QStringLiteral("--headless=new"),
         QStringLiteral("--disable-gpu"),
-        QStringLiteral("--allow-file-access-from-files"),
         QStringLiteral("--hide-scrollbars"),
         QStringLiteral("--user-data-dir=") + QDir::toNativeSeparators(persistentBrowserProfileDir()),
         QStringLiteral("--screenshot=") + QDir::toNativeSeparators(pngPath),

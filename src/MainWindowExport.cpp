@@ -904,6 +904,7 @@ void MainWindow::printDocument()
     // so it prints exactly as typed. Both share the same WebView2/browser
     // print pipeline below.
     QString fullHtml;
+    const QString scriptNonce = ExportManager::createScriptNonce();
     if (plainTextMode) {
         const QString body = buildPlainTextPrintBody(m_activeEditor->toPlainText(), m_activeEditor->font());
         fullHtml = ExportManager::buildFullHtml(body, false, 16, true, false, docTitle, true);
@@ -912,7 +913,7 @@ void MainWindow::printDocument()
         const QString body = ExportManager::markdownToHtml(markdown, MathRenderMode::KatexOutput);
         const bool dark = palette().color(QPalette::Window).lightness() < 128;
         fullHtml = ExportManager::buildPreviewHtml(body, dark, 16, true, docTitle, ExportManager::parseYamlFrontMatter(markdown),
-                                                   m_pdfExportOptions.fontFamily, m_documentSpacing);
+                                                   m_pdfExportOptions.fontFamily, m_documentSpacing, scriptNonce);
     }
 
     // buildFullHtml() falls back to a literal "FastMD" <title> when none is given,
@@ -959,10 +960,10 @@ void MainWindow::printDocument()
     // KaTeX, and syntax rendering before opening the browser print dialog.
     int bodyEndIdx = fullHtml.lastIndexOf(QStringLiteral("</body>"));
     QString printScript = QStringLiteral(
-        "<script>(function(){function p(){window.print();}"
+        "<script nonce='%1'>(function(){function p(){window.print();}"
         "if(window.fastmdPreviewRendered)p();"
         "else window.addEventListener('fastmd-preview-rendered',p,{once:true});"
-        "})();</script>\n");
+        "})();</script>\n").arg(scriptNonce);
     if (bodyEndIdx != -1) {
         fullHtml.insert(bodyEndIdx, printScript);
     } else {

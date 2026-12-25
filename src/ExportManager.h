@@ -101,15 +101,23 @@ public:
                                     const QString& title = QString(),
                                     const DocumentMetadata& meta = DocumentMetadata(),
                                     const QString& bodyFontFamily = QString(),
-                                    const DocumentSpacing::Settings& spacing = DocumentSpacing::Settings());
+                                    const DocumentSpacing::Settings& spacing = DocumentSpacing::Settings(),
+                                    const QString& scriptNonce = QString());
+
+    // Raw HTML in a document may carry its own scripts and event handlers. A
+    // page FastMD renders itself (PDF, printing, diagrams) is built with a
+    // fresh nonce: only scripts carrying it run, and the page can neither
+    // connect anywhere nor frame local files. HTML the user exports is their
+    // own page and is built without one.
+    static QString createScriptNonce();
 
     // Lightweight interactive Markmap document. FastMD's HTML viewer loads the
     // runtime from its locally bundled preview assets; a normal browser falls
     // back to the same CDN-backed runtime pattern as Markmap's REPL export.
     static QString buildMindMapHtml(const QString& markdown, bool dark = false,
                                     const QString& title = QString());
-    // Mind map built for rasterization: bundled runtime by file:// URL, no
-    // toolbar, and no enter animation, so a headless screenshot is deterministic.
+    // Mind map built for rasterization: bundled runtime inlined under a script
+    // nonce, no toolbar, and no enter animation, so a headless screenshot is deterministic.
     // `documentDir` anchors document-relative image paths; pass the source
     // document's folder when it has one.
     static QString buildMindMapRenderHtml(const QString& markdown, bool dark = false,

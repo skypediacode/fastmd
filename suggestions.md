@@ -50,7 +50,7 @@ Listed in implementation order.
 
 | ID | Recommendation | Priority | Complexity | Status |
 |---|---|---|---|---|
-| SEC-01 | Scripts in a document can read local files during PDF export | Critical | Medium | Open |
+| SEC-01 | Scripts in a document can read local files during PDF export | Critical | Medium | Done |
 | SEC-02 | An HTML or SVG file opened in FastMD can read local files | Critical | Low | Open |
 | DAT-01 | Saving replaces non-breaking spaces with ordinary spaces | Critical | Low | Open |
 | SEC-03 | Event handlers in Markdown raw HTML run in the live preview | High | Low | Open |
@@ -83,7 +83,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 
 ### SEC-01: Scripts in a document can read local files during PDF export
 
-- **Status:** Open
+- **Status:** Done
 - **Category:** Security (confirmed problem)
 - **Priority:** Critical. **Complexity:** Medium. **Depends on:** None
 - **Current behavior:** A Markdown file can contain raw HTML with event handlers. When it is exported to PDF, those handlers run in a page that may read any file the user can read, and may contact any server.
@@ -94,6 +94,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 - **Risks:** Images, fonts, math, Mermaid or the readiness signal could stop working in PDF output.
 - **Acceptance:** The proof document exports without reading or sending anything. Code, math, Mermaid, local images, headers and outlines still render.
 - **Verification:** New automated test in the PDF export tests, the existing PDF test scripts, and the original proof.
+- **Result:** Pages rendered for PDF, print, mind map images and diagrams carry a policy with a one-time code for FastMD's own scripts. File access is no longer enabled, and a page can no longer redirect itself through `meta refresh`. `PdfExportSecurityTest` covers both export routes, and the original proof now reads and sends nothing. PDFs of seven sample documents are pixel-identical to 3.10.3, apart from the random commit names Mermaid draws in Git graphs. One change to know: `<object>` and local `<iframe>` content no longer appears in PDFs; it never appeared in the preview.
 
 ### SEC-02: An HTML or SVG file opened in FastMD can read local files
 

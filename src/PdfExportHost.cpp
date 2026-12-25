@@ -726,16 +726,14 @@ private:
         const std::wstring userData = QDir::toNativeSeparators(persistentWebView2ExportProfileDir()).toStdWString();
         auto options = Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
         // Same switches as fastHeadlessFlags() in ExportManagerPdf.cpp, passed
-        // straight through to the underlying Chromium process:
-        // --allow-file-access-from-files lets the exported temp HTML load
-        // sibling document images by relative file:// path; the rest skip a
+        // straight through to the underlying Chromium process: they skip a
         // brand-new profile's normal first-run network activity (component
         // update ping, variations seed fetch, Safe Browsing list download),
         // which otherwise turned this environment's *first* creation into a
         // multi-second-to-indefinite network-bound stall on this dedicated
         // profile the very first time it is ever used.
         options->put_AdditionalBrowserArguments(
-            L"--allow-file-access-from-files --no-first-run --no-default-browser-check "
+            L"--no-first-run --no-default-browser-check "
             L"--disable-background-networking --disable-component-update --disable-sync "
             L"--disable-default-apps --disable-extensions "
             L"--disable-backgrounding-occluded-windows --metrics-recording-only --mute-audio");
