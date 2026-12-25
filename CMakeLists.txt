@@ -722,7 +722,7 @@ if(FASTMD_BUILD_TESTS)
 
     add_executable(DocumentSaveCoordinatorTest tests/DocumentSaveCoordinatorTest.cpp)
     target_include_directories(DocumentSaveCoordinatorTest PRIVATE src)
-    target_link_libraries(DocumentSaveCoordinatorTest PRIVATE Qt6::Core)
+    target_link_libraries(DocumentSaveCoordinatorTest PRIVATE Qt6::Core advapi32)
 
     add_executable(LaunchPathsTest tests/LaunchPathsTest.cpp src/LaunchPaths.cpp)
     target_include_directories(LaunchPathsTest PRIVATE src)

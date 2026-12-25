@@ -21,7 +21,7 @@ struct LoadedText {
 // `maxBytes`.
 bool load(const QString& path, LoadedText* out, qint64 maxBytes);
 
-// Atomic (QSaveFile) write in the file's own encoding and line ending.
+// Atomic (ReplacementFile) write in the file's own encoding and line ending.
 bool save(const QString& path, const LoadedText& file);
 
 }  // namespace WorkspaceSearchFiles

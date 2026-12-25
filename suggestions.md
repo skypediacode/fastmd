@@ -58,6 +58,7 @@ Listed in implementation order.
 | SEC-05 | Programs planted beside a document can be run by FastMD | High | Low | Done |
 | SEC-06 | Viewing a repository can run commands from its configuration | High | Low | Done |
 | DAT-02 | Files that are not Unicode are damaged when saved | High | Medium | Done |
+| DAT-06 | Saving a document removes its permissions | High | Medium | Done |
 | UX-01 | A restored terminal takes the keyboard at startup | High | Low | Done |
 | REL-01 | The preview and terminal stay blank after a WebView2 crash | High | Medium | Done |
 | QA-01 | There is no single command to run the tests | Medium | Medium | Done |
@@ -202,6 +203,21 @@ was read. "Improvement" means the current behavior is intended but can be better
 - **Acceptance:** A Windows-1252 file round-trips byte for byte. A binary file cannot be saved over. UTF-16 Markdown opens as Markdown from every entry point.
 - **Verification:** Text I/O tests, and window-level tests of the open paths.
 - **Result:** One function, `decodeExactText()`, now decides for every open path, workspace search and the command line. It accepts Unicode, or the Windows code page when that gives back the same bytes, and the encoding menu shows which one is used. If new text does not fit, Save asks before switching to UTF-8, and Auto Save waits and says why. Anything else opens read-only: Save cannot overwrite it, Save As makes a copy. Large files opened from Explorer are read once, not twice. Also fixed: "Open as Source Code" on a document with unsaved edits discarded them. `TextPathTest` checks every byte value, and the new `DocumentFileTest` opens and saves real files in a real window.
+
+### DAT-06: Saving a document removes its permissions
+
+- **Status:** Done
+- **Category:** Data integrity and privacy (confirmed problem), found during implementation
+- **Priority:** High. **Complexity:** Medium. **Depends on:** None
+- **Current behavior:** Saving gives the file the permissions of its folder. A document that only its owner could read becomes readable by everyone the folder allows. The hidden attribute and alternate data streams are lost too.
+- **Evidence:** Reproduced: a file with one permission entry had seven inherited ones after one save. `src/DocumentSaveCoordinator.h`, `src/WorkspaceSearchFiles.cpp` (Replace in Files).
+- **Cause:** `QSaveFile` writes a new file and renames it over the old one.
+- **Proposal:** Exchange the content with the Windows function made for this, `ReplaceFile`, and use the present method where a drive does not support it.
+- **Benefit:** Private documents stay private.
+- **Risks:** Saving is the most important function; a fault would affect every user.
+- **Acceptance:** Permissions, attributes, streams and links survive a save. A failed save leaves the old file.
+- **Verification:** Automated tests with real files.
+- **Result:** Added `ReplacementFile` for all document saves. `DocumentSaveCoordinatorTest` covers permissions, the hidden attribute, streams, links, locked and read-only files, and that no temporary file remains. Exports still create new files, as before. Not tested on network drives.
 
 ### UX-01: A restored terminal takes the keyboard at startup
 
@@ -449,7 +465,5 @@ These were not reproduced and are not scheduled.
 - **Bundled web libraries.** Versions were noted (Mermaid 11.16.0 with DOMPurify
   3.4.0, highlight.js 11.9.0, D3 7.8.5), but not checked against vulnerability
   databases. SEC-01 to SEC-03 limit what a flaw in them could do.
-- **File attributes after saving.** Safe saving replaces the file. Whether
-  alternate data streams and special permissions survive was not tested.
 - **Real hardware.** Arm64 can be built but not run here. Mixed-DPI changes,
   screen readers, Store installation and upgrades were not tested.

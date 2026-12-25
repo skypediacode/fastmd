@@ -1,10 +1,10 @@
 #include "WorkspaceSearchFiles.h"
 
 #include "MainWindowTextIO.h"
+#include "ReplacementFile.h"
 
 #include <QFile>
 #include <QFileInfo>
-#include <QSaveFile>
 
 namespace WorkspaceSearchFiles {
 
@@ -38,15 +38,8 @@ bool save(const QString& path, const LoadedText& file)
 {
     if (!textFitsEncoding(file.text, file.encoding))
         return false;
-    QSaveFile target(path);
-    if (!target.open(QIODevice::WriteOnly))
-        return false;
-    const QByteArray bytes = encodeWithLineEnding(file.text, file.lineEnding, file.encoding);
-    if (target.write(bytes) != bytes.size()) {
-        target.cancelWriting();
-        return false;
-    }
-    return target.commit();
+    ReplacementFile target(path);
+    return target.write(encodeWithLineEnding(file.text, file.lineEnding, file.encoding)) && target.commit();
 }
 
 }  // namespace WorkspaceSearchFiles

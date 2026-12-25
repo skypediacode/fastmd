@@ -1,9 +1,10 @@
 #pragma once
 
+#include "ReplacementFile.h"
+
 #include <QByteArray>
 #include <QMutex>
 #include <QMutexLocker>
-#include <QSaveFile>
 #include <QString>
 
 #include <atomic>
@@ -41,28 +42,22 @@ inline WriteResult writeLatest(const QString& path, const QByteArray& bytes,
     if (state->epoch.load(std::memory_order_acquire) != ticket)
         return WriteResult::Superseded;
 
-    QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size()) {
-        file.cancelWriting();
+    ReplacementFile file(path);
+    if (!file.write(bytes))
         return WriteResult::Failed;
-    }
     return file.commit() ? WriteResult::Success : WriteResult::Failed;
 }
 
 inline WriteResult writeLatestInBackground(const QString& path, const QByteArray& bytes,
                                            const StatePtr& state, quint64 ticket)
 {
-    QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size()) {
-        file.cancelWriting();
+    ReplacementFile file(path);
+    if (!file.write(bytes))
         return WriteResult::Failed;
-    }
 
     QMutexLocker lock(&state->commitMutex);
-    if (state->epoch.load(std::memory_order_acquire) != ticket) {
-        file.cancelWriting();
+    if (state->epoch.load(std::memory_order_acquire) != ticket)
         return WriteResult::Superseded;
-    }
     return file.commit() ? WriteResult::Success : WriteResult::Failed;
 }
 
