@@ -25,6 +25,36 @@ meet the system and where text is written back to disk. The most important:
 FastMD 3.10.3 should not stay the current release for long. The three Critical
 items deserve an update as soon as they are fixed and checked.
 
+## Outcome
+
+25 of the 26 recommendations are implemented, each in its own commit. BLD-02, a
+file to delete, waits for the owner. Five were added while the others were being
+implemented or reviewed: SEC-08, DAT-06, UX-05, QA-02 and BLD-02. The final
+review also led to corrections of UX-02 and SEC-04.
+
+| Measurement | 3.10.3 | After |
+|---|---|---|
+| Warm start until a key is handled | 152.4 ms | 146.2 ms (difference -7.5 ms, 95% interval -20.2 to -1.0) |
+| Warm start until the editor is painted | 124.4 ms | 119.2 ms (no measurable difference) |
+| Preview conversion, 14 MB document | 1,347 ms | 1,364 ms |
+| Open / save conversion, 14 MB document | 14.2 ms / 13.8 ms | 14.4 ms / 13.7 ms |
+| `FastMD.exe` size, x64 | 8,695,296 bytes | 8,747,008 bytes |
+| Automated tests | 78 programs, started one by one | 96 tests with one command, all passing in 70 s |
+
+Both versions were measured one after the other on the machine below. No
+speed improvement was intended. The x64 version builds from a fresh clone
+without compiler warnings in FastMD's own code, and the Arm64 version builds.
+
+Still to be checked by a person:
+
+- The question before a document uses images from a network server (SEC-04), the
+  offer to save as UTF-8 (DAT-02), and the messages after a preview or terminal
+  crash (REL-01), in daily use.
+- Saving on a network drive and in a OneDrive folder (DAT-06).
+- The Store package: installing, updating from 3.10.3, printing and Browser
+  Preview from inside it.
+- FastMD on an Arm64 computer, and the panels with a screen reader.
+
 ## Baseline measurements
 
 Machine: Intel Core i7-12700KF, Windows 11 build 26300, two monitors. Release
