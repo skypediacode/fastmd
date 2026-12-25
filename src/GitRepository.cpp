@@ -1,6 +1,7 @@
 #include "GitRepository.h"
 
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QSet>
 
@@ -115,6 +116,18 @@ QString findRoot(const QString& startDir)
     if (QFileInfo::exists(dir.filePath(QStringLiteral(".git"))))
         return QDir::fromNativeSeparators(dir.absolutePath());
     return QString();
+}
+
+QString gitDirectory(const QString& root)
+{
+    const QString marker = root + QStringLiteral("/.git");
+    QFile file(marker);
+    if (!QFileInfo(marker).isFile() || !file.open(QIODevice::ReadOnly))
+        return marker;
+    const QByteArray line = file.readLine(32768).trimmed();
+    if (!line.startsWith("gitdir:"))
+        return marker;
+    return QDir::cleanPath(QDir(root).absoluteFilePath(QString::fromUtf8(line.mid(7).trimmed())));
 }
 
 QVector<GitFileEntry> parseStatus(const QByteArray& data)

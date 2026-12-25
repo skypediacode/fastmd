@@ -8,6 +8,8 @@
 #include <QDebug>
 #include <QSettings>
 #include <QTemporaryDir>
+#include <QDir>
+#include <QFile>
 
 #include <cstdio>
 
@@ -674,6 +676,27 @@ void testAssignLanesOverflowIsClamped()
 
 }
 
+void testGitDirectory()
+{
+    QTemporaryDir dir;
+    const QString root = dir.path();
+    QDir(root).mkpath(QStringLiteral("main/.git"));
+    QDir(root).mkpath(QStringLiteral("linked"));
+    CHECK(GitRepository::gitDirectory(root + QStringLiteral("/main")) == root + QStringLiteral("/main/.git"));
+
+    const auto link = [&](const QByteArray& text) {
+        QFile file(root + QStringLiteral("/linked/.git"));
+        CHECK(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write(text);
+        file.close();
+        return GitRepository::gitDirectory(root + QStringLiteral("/linked"));
+    };
+    const QString target = root + QStringLiteral("/main/.git/worktrees/linked");
+    CHECK(link("gitdir: " + target.toUtf8() + "\n") == target);
+    CHECK(link("gitdir: ../main/.git/worktrees/linked\n") == target);
+    CHECK(link("something else\n") == root + QStringLiteral("/linked/.git"));
+}
+
 int main(int argc, char** argv)
 {
     QCoreApplication app(argc, argv);
@@ -710,6 +733,8 @@ int main(int argc, char** argv)
     testDiffSpecTabTitles();
 
     testParseNameStatus();
+
+    testGitDirectory();
 
     testAssignLanesLinear();
     testAssignLanesMerge();

@@ -1225,7 +1225,8 @@ void SourceControlPanel::startRefresh()
         if (branches.ok())
             snapshot.branches = GitRepository::parseBranchRefs(branches.out);
 
-        snapshot.merging = QFileInfo::exists(root + QStringLiteral("/.git/MERGE_HEAD"));
+        snapshot.merging = QFileInfo::exists(
+            GitRepository::gitDirectory(root) + QStringLiteral("/MERGE_HEAD"));
         snapshot.valid = true;
         return snapshot;
     }));

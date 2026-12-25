@@ -70,7 +70,7 @@ Listed in implementation order.
 | UX-02 | `fastmd new-file.md` does nothing useful | Medium | Low | Open |
 | UX-03 | Print and browser preview share fixed temporary files | Low | Low | Open |
 | UX-04 | Changing only the case of a file name is refused in the Workspace | Low | Low | Open |
-| REL-03 | A merge in progress is not detected in Git worktrees | Low | Low | Open |
+| REL-03 | A merge in progress is not detected in Git worktrees | Low | Low | Done |
 | BLD-01 | Build dependencies are downloaded without verification | Low | Low | Open |
 
 Security and data loss come first, by priority. QA-01 comes before the medium
@@ -381,7 +381,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 
 ### REL-03: A merge in progress is not detected in Git worktrees
 
-- **Status:** Open
+- **Status:** Done
 - **Category:** Reliability (confirmed problem)
 - **Priority:** Low. **Complexity:** Low. **Depends on:** None
 - **Current behavior:** In a linked worktree or submodule, `.git` is a file, so the merge banner never appears.
@@ -392,6 +392,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 - **Risks:** None significant.
 - **Acceptance:** Both layouts are detected.
 - **Verification:** Unit test in `GitParsingTest`.
+- **Result:** The panel now follows the folder named in `.git`, with a full or relative path. `GitParsingTest` covers a normal repository, both kinds of link and an unreadable file.
 
 ### BLD-01: Build dependencies are downloaded without verification
 

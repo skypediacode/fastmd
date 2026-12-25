@@ -132,6 +132,10 @@ namespace GitRepository {
 // folder must not attach the workspace to that unrelated repository.
 QString findRoot(const QString& startDir);
 
+// Where Git keeps the state of this working tree. In a linked worktree or a
+// submodule, .git is a file that names the folder.
+QString gitDirectory(const QString& root);
+
 // `status --porcelain=v1 -z --untracked-files=all`. A file that is modified
 // both in the index and in the worktree yields two entries, one staged and
 // one not, exactly as VS Code shows it.
