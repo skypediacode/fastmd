@@ -225,6 +225,7 @@ private slots:
     void openEditorPreferences();
     void onApplicationReset(bool restartNow);
     void doPreviewBrowser();
+    void openInBrowser(const QString& html);
 
     // Edit
     void openFind();

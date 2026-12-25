@@ -29,6 +29,7 @@
 #include "CliExport.h"
 #include "QtGpuProbe.h"
 #include "AppIdentity.h"
+#include "TemporaryPages.h"
 #include <QProxyStyle>
 
 #ifdef Q_OS_WIN
@@ -475,6 +476,7 @@ int main(int argc, char* argv[])
     PreviewWidget::shutdownSharedEnvironment();
     PdfExportHost::shutdown();
     IconHelper::clearCaches();
+    TemporaryPages::removeOld();
 
     // A downloaded update the user postponed installs now, while nothing of
     // FastMD is open. The next launch must not be forwarded to this

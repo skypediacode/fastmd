@@ -157,6 +157,7 @@ set(SOURCES
     src/CliExport.cpp
     src/QtGpuProbe.cpp
     src/CliExportArguments.cpp
+    src/TemporaryPages.cpp
     src/StartupSettings.cpp
     src/ApplicationTheme.cpp
     src/MainWindow.cpp

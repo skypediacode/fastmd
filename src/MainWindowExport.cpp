@@ -13,6 +13,7 @@
 #include "ImageViewer.h"
 #include "ExportThreadPool.h"
 #include "RatePrompt.h"
+#include "TemporaryPages.h"
 #include "TypstCompiler.h"
 #include "TypstExport.h"
 #include "TypstSetup.h"
@@ -23,7 +24,6 @@
 #include <QSaveFile>
 #include <QTemporaryFile>
 #include <QTemporaryDir>
-#include <QTextStream>
 #include <QDesktopServices>
 #include <QUrl>
 #include <QDir>
@@ -995,18 +995,7 @@ void MainWindow::printDocument()
         fullHtml.append(printScript);
     }
 
-    // 3. Write to temporary file
-    QString tempPath = QDir::tempPath() + QStringLiteral("/fastmd_print_preview.html");
-    QFile file(tempPath);
-    if (file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        QTextStream out(&file);
-        out.setEncoding(QStringConverter::Utf8);
-        out << fullHtml;
-        file.close();
-
-        // 4. Open in the user's default browser
-        QDesktopServices::openUrl(QUrl::fromLocalFile(tempPath));
-    }
+    openInBrowser(fullHtml);
 }
 
 // ---------------------------------------------------------------------------
@@ -1018,23 +1007,28 @@ void MainWindow::doPreviewBrowser()
     const QString markdown = m_activeEditor->toPlainText();
     if (!confirmResourceServers(markdown))
         return;
-    QString tempPath = QDir::tempPath() + QStringLiteral("/fastmd_preview.html");
     const bool dark = palette().color(QPalette::Window).lightness() < 128;
-    if (ExportManager::exportHtml(markdown, tempPath, dark, m_previewFontFamily, m_documentSpacing)) {
-        TabPage* pg = m_tabs->currentPage();
-        const QString baseTag = documentBaseTag(pg ? pg->model->filePath() : QString());
-        if (!baseTag.isEmpty()) {
-            QFile file(tempPath);
-            if (file.open(QIODevice::ReadWrite | QIODevice::Text)) {
-                QString fullHtml = QString::fromUtf8(file.readAll());
-                fullHtml.insert(fullHtml.lastIndexOf(QStringLiteral("</head>")), baseTag);
-                file.resize(0);
-                file.seek(0);
-                QTextStream out(&file);
-                out.setEncoding(QStringConverter::Utf8);
-                out << fullHtml;
-            }
-        }
-        QDesktopServices::openUrl(QUrl::fromLocalFile(tempPath));
+    // As for printing, only FastMD's own scripts may run in the page.
+    QString html = ExportManager::buildPreviewHtml(
+        ExportManager::markdownToHtml(markdown, MathRenderMode::KatexOutput), dark,
+        FastMdDefaults::PreviewFontSize, false, QString(), ExportManager::parseYamlFrontMatter(markdown),
+        m_previewFontFamily, m_documentSpacing, ExportManager::createScriptNonce());
+    TabPage* pg = m_tabs->currentPage();
+    const QString baseTag = documentBaseTag(pg ? pg->model->filePath() : QString());
+    if (!baseTag.isEmpty())
+        html.insert(html.lastIndexOf(QStringLiteral("</head>")), baseTag);
+    openInBrowser(html);
+}
+
+// ---------------------------------------------------------------------------
+void MainWindow::openInBrowser(const QString& html)
+{
+    const QString path = TemporaryPages::write(html);
+    if (path.isEmpty()) {
+        themedWarning(this, tr("Open Failed"),
+                      tr("Could not write the page to the temporary folder:\n%1")
+                          .arg(QDir::toNativeSeparators(QDir::tempPath())));
+    } else if (!QDesktopServices::openUrl(QUrl::fromLocalFile(path))) {
+        themedWarning(this, tr("Open Failed"), tr("Could not open the page in your browser."));
     }
 }

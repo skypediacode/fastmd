@@ -68,7 +68,7 @@ Listed in implementation order.
 | REL-02 | A failed export is not reported when another export is running | Medium | Low | Done |
 | SEC-07 | Exported mind maps load scripts from a third-party server | Medium | Low | Done |
 | UX-02 | `fastmd new-file.md` does nothing useful | Medium | Low | Open |
-| UX-03 | Print and browser preview share fixed temporary files | Low | Low | Open |
+| UX-03 | Print and browser preview share fixed temporary files | Low | Low | Done |
 | UX-04 | Changing only the case of a file name is refused in the Workspace | Low | Low | Done |
 | REL-03 | A merge in progress is not detected in Git worktrees | Low | Low | Done |
 | BLD-01 | Build dependencies are downloaded without verification | Low | Low | Done |
@@ -353,7 +353,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 
 ### UX-03: Print and browser preview share fixed temporary files
 
-- **Status:** Open
+- **Status:** Done
 - **Category:** Privacy (confirmed problem)
 - **Priority:** Low. **Complexity:** Low. **Depends on:** SEC-01
 - **Current behavior:** Both write the document to a fixed name in the temporary folder. Two windows overwrite each other, the text stays there indefinitely, and nothing is shown if writing fails.
@@ -364,6 +364,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 - **Risks:** Deleting a file the browser has not loaded yet.
 - **Acceptance:** Two previews produce two files. Files older than a day are removed. A failure shows a message.
 - **Verification:** Unit test for naming and cleanup.
+- **Result:** Each preview or print uses its own file. Files older than a day are removed on the next use and when FastMD exits, including the two old fixed names. A failed write or a missing browser shows a message. The files stay directly in the temporary folder, because Windows may hide a new folder made by the Store version from the browser. Browser Preview now also blocks scripts contained in the document, as the preview and printing already do. `DocumentFileTest` covers this; a sample with math, code and diagrams looks the same as before in Edge.
 
 ### UX-04: Changing only the case of a file name is refused in the Workspace
 
