@@ -14,6 +14,7 @@
 #include <QScreen>
 #include <QSignalSpy>
 #include <QStandardPaths>
+#include <QImage>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QUrl>
@@ -95,6 +96,8 @@ private slots:
     void previewScriptsOpenNothing();
     void previewLinksFollowTheUser();
     void viewersStillZoomByWheel();
+    void htmlScriptsReadNoLocalFiles();
+    void previewShowsImagesAfterViewer();
     void pdfPagesLoadOnce();
     void pdfLinksFollowTheUser();
 
@@ -364,6 +367,42 @@ void PreviewLinkActivationTest::viewersStillZoomByWheel()
                                                { "deltaX", 0 }, { "deltaY", -120 }, { "modifiers", 2 } });
         QTRY_VERIFY(eval(QStringLiteral("window.devicePixelRatio")).toDouble() > before);
         m_preview->resetHtmlZoom();
+    }
+}
+
+// The preview reaches local images through virtual hosts. A page opened as a
+// document must not be able to read files through them.
+void PreviewLinkActivationTest::htmlScriptsReadNoLocalFiles()
+{
+    const QString secret = write(QStringLiteral("secret.txt"), "local-secret");
+    const QString drive = QStringLiteral("https://fastmd.drive-%1/").arg(secret.at(0).toLower())
+        + QString::fromLatin1(QUrl::toPercentEncoding(secret.mid(3), "/"));
+    const QString page = write(QStringLiteral("reader.html"), QStringLiteral(
+        "<!doctype html><p>reader</p><script>window.read = [];"
+        "Promise.all(['%1', 'https://fastmd.doc/secret.txt', 'https://fastmd.assets/preview/preview.css',"
+        " 'secret.txt'].map(function (u) {"
+        "return fetch(u).then(function (r) { return r.text(); })"
+        ".then(function (t) { window.read.push(u); }, function () {}); }))"
+        ".then(function () { window.finished = true; });</script>").arg(drive).toUtf8());
+    open(page);
+    QTRY_VERIFY_WITH_TIMEOUT(eval(QStringLiteral("window.finished === true")).toBool(), kLoadMs);
+    QCOMPARE(eval(QStringLiteral("window.read.join(' ')")).toString(), QString());
+}
+
+void PreviewLinkActivationTest::previewShowsImagesAfterViewer()
+{
+    QImage image(6, 4, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    const QString path = m_dir.filePath(QStringLiteral("picture.png"));
+    QVERIFY(image.save(path));
+    m_preview->setBasePath(m_dir.filePath(QStringLiteral("doc.md")));
+    open(write(QStringLiteral("plain.html"), "<!doctype html><p>page</p>"));
+    m_preview->showReadOnlyFile(QString());
+    openMarkdown(QStringLiteral("<p><img id=\"rel\" src=\"picture.png\"><img id=\"abs\" src=\"%1\"></p>").arg(path));
+    for (const char* id : { "rel", "abs" }) {
+        QTRY_COMPARE_WITH_TIMEOUT(
+            eval(QStringLiteral("(document.getElementById('%1') || {}).naturalWidth").arg(QLatin1String(id))).toInt(),
+            6, kLoadMs);
     }
 }
 

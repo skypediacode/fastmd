@@ -118,6 +118,8 @@ public:
     bool shellReady = false;
     long long seq = 0;
     quint64 hostGeneration = 0;
+    bool localHostsMapped = false;
+    QList<std::wstring> driveHosts;
     bool documentFindEventsHooked = false;
     QElapsedTimer documentLoadElapsed;
 
@@ -272,10 +274,10 @@ public:
                 QDir::toNativeSeparators(QCoreApplication::applicationDirPath()).toStdWString();
             wv3->SetVirtualHostNameToFolderMapping(
                 L"fastmd.assets", exeDir.c_str(),
-                COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW);
+                COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS);
         }
-        applyLocalDriveMappings();
-        applyDocMapping();
+        localHostsMapped = false;
+        driveHosts.clear();
 
         installHandlers();
         resize();
@@ -340,8 +342,32 @@ public:
         }
     }
 
+    // The Markdown preview reaches local images through these hosts. A document
+    // opened in a viewer runs its own scripts, so it gets none of them.
+    void updateLocalHosts()
+    {
+        const bool wanted = q->m_readOnlyFilePath.isEmpty();
+        if (wanted == localHostsMapped)
+            return;
+        localHostsMapped = wanted;
+        if (wanted) {
+            applyLocalDriveMappings();
+            applyDocMapping();
+            return;
+        }
+        ComPtr<ICoreWebView2_3> wv3;
+        if (FAILED(webview.As(&wv3)) || !wv3)
+            return;
+        wv3->ClearVirtualHostNameToFolderMapping(L"fastmd.doc");
+        for (const std::wstring& host : std::as_const(driveHosts))
+            wv3->ClearVirtualHostNameToFolderMapping(host.c_str());
+        driveHosts.clear();
+    }
+
     void applyDocMapping()
     {
+        if (!localHostsMapped)
+            return;
         ComPtr<ICoreWebView2_3> wv3;
         if (FAILED(webview.As(&wv3)) || !wv3)
             return;
@@ -357,7 +383,7 @@ public:
             const std::wstring w = QDir::toNativeSeparators(folder).toStdWString();
             wv3->SetVirtualHostNameToFolderMapping(
                 L"fastmd.doc", w.c_str(),
-                COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW);
+                COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS);
         }
     }
 
@@ -388,7 +414,8 @@ public:
             const std::wstring folder = QDir::toNativeSeparators(root).toStdWString();
             wv3->SetVirtualHostNameToFolderMapping(
                 host.c_str(), folder.c_str(),
-                COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW);
+                COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS);
+            driveHosts.append(host);
         }
     }
 
@@ -746,6 +773,7 @@ public:
         q->m_postedBlocks.reset();
         // A reload drops any find session with the document it was searching.
         q->m_findSessionActive = false;
+        updateLocalHosts();
         if (q->m_readOnlyFilePath.isEmpty())
             navigateShell();
         else

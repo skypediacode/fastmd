@@ -51,7 +51,7 @@ Listed in implementation order.
 | ID | Recommendation | Priority | Complexity | Status |
 |---|---|---|---|---|
 | SEC-01 | Scripts in a document can read local files during PDF export | Critical | Medium | Done |
-| SEC-02 | An HTML or SVG file opened in FastMD can read local files | Critical | Low | Open |
+| SEC-02 | An HTML or SVG file opened in FastMD can read local files | Critical | Low | Done |
 | DAT-01 | Saving replaces non-breaking spaces with ordinary spaces | Critical | Low | Open |
 | SEC-03 | Event handlers in Markdown raw HTML run in the live preview | High | Low | Open |
 | SEC-04 | PDF export connects to network shares named in a document | High | Medium | Open |
@@ -98,7 +98,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 
 ### SEC-02: An HTML or SVG file opened in FastMD can read local files
 
-- **Status:** Open
+- **Status:** Done
 - **Category:** Security (confirmed problem)
 - **Priority:** Critical. **Complexity:** Low. **Depends on:** None
 - **Current behavior:** FastMD opens `.html` and `.svg` files in a viewer tab, where their scripts run as in a browser. Unlike in a browser, those scripts can fetch any file on any drive.
@@ -109,6 +109,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 - **Risks:** Preview images with absolute paths, or returning from a viewer to a Markdown preview, could break.
 - **Acceptance:** A script in a viewer page cannot read any FastMD virtual host. Images still load in the Markdown preview.
 - **Verification:** New cases in `PreviewLinkActivationTest`, which drives a real WebView2.
+- **Result:** The document and drive hosts exist only while a Markdown preview is shown, and no origin may read any of FastMD's hosts. `PreviewLinkActivationTest` proves in a real WebView2 that a page's script reads nothing, and that relative and absolute images still load after returning from a viewer. One known effect: a mind map exported by an older version and opened *inside* FastMD shows formulas in a substitute font; in a browser it is unchanged. New exports are not affected (SEC-07).
 
 ### DAT-01: Saving replaces non-breaking spaces with ordinary spaces
 
