@@ -14,17 +14,29 @@ constexpr int kLocalTimeoutMs   = 15000;
 constexpr int kNetworkTimeoutMs = 120000;
 constexpr int kPollMs           = 100;
 
+// Commands FastMD runs to show something, most of them without being asked.
+bool onlyReads(const QStringList& args)
+{
+    static const QStringList commands { QStringLiteral("status"), QStringLiteral("diff"),
+                                        QStringLiteral("show"), QStringLiteral("log") };
+    return !args.isEmpty() && commands.contains(args.first());
+}
+
 // The single most important line in this file. Without it a `git push` that
 // wants a username blocks on a console FastMD never gave it, and the window
 // appears frozen until the timeout expires. Git Credential Manager is a GUI
 // helper and is unaffected -- it still shows its own window.
-QProcessEnvironment gitEnvironment()
+QProcessEnvironment gitEnvironment(const QStringList& args = {})
 {
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
     // Keeps read-only commands from taking index.lock, so the Git window
     // never fights a `git` the user is running in a terminal.
     env.insert(QStringLiteral("GIT_OPTIONAL_LOCKS"), QStringLiteral("0"));
+    // Looking at a repository must not contact its remote: in a partial clone
+    // Git would otherwise fetch missing objects, the way its configuration says.
+    if (onlyReads(args))
+        env.insert(QStringLiteral("GIT_NO_LAZY_FETCH"), QStringLiteral("1"));
     env.insert(QStringLiteral("GIT_PAGER"), QStringLiteral("cat"));
     env.insert(QStringLiteral("PAGER"), QStringLiteral("cat"));
     return env;
@@ -96,7 +108,7 @@ Result run(const QString& repoRoot, const QStringList& args,
 {
     QProcess process;
     process.setProcessChannelMode(QProcess::SeparateChannels);
-    process.setProcessEnvironment(gitEnvironment());
+    process.setProcessEnvironment(gitEnvironment(args));
     if (!repoRoot.isEmpty())
         process.setWorkingDirectory(repoRoot);
     process.start(gitProgram(), commonArgs() + args);

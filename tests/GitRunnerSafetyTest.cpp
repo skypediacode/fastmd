@@ -60,6 +60,37 @@ int main(int argc, char** argv)
     check(diff.contains("+two"), "diff shows the change");
     check(!QFile::exists(marker), "a command from the repository ran");
 
+    // A partial clone with an object missing: Git would fetch it, with a command
+    // of the repository's choice. "status" reads it to recognize the rename.
+    QTemporaryDir partial;
+    const QString fetched = partial.filePath(QStringLiteral("fetched.txt"));
+    const auto inPartial = [&partial](const QStringList& args) { return GitRunner::run(partial.path(), args); };
+    check(inPartial({ "init", "-q" }).ok(), "init partial");
+    QByteArray lines;
+    for (int i = 0; i < 200; ++i)
+        lines += QByteArray::number(i) + '\n';
+    check(write(partial.filePath(QStringLiteral("a.txt")), lines), "partial fixture");
+    check(inPartial({ "add", "a.txt" }).ok(), "partial add");
+    check(inPartial({ "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "one" }).ok(),
+          "partial commit");
+    const QString object = QString::fromLatin1(inPartial({ "rev-parse", "HEAD:a.txt" }).out.trimmed());
+    check(inPartial({ "mv", "a.txt", "b.txt" }).ok(), "partial rename");
+    check(write(partial.filePath(QStringLiteral("b.txt")), lines + "more\n"), "partial edit");
+    check(inPartial({ "add", "b.txt" }).ok(), "partial stage");
+    const QStringList settings[] = {
+        { "core.repositoryformatversion", "1" }, { "extensions.partialClone", "origin" },
+        { "remote.origin.url", "ssh://x.invalid/y" }, { "remote.origin.promisor", "true" },
+        { "core.sshCommand", QStringLiteral("echo ran >> '%1' #").arg(fetched) } };
+    for (const QStringList& setting : settings)
+        check(inPartial(QStringList { "config" } + setting).ok(), "partial config");
+    const QString objectPath = partial.filePath(QStringLiteral(".git/objects/") + object.left(2) + u'/' + object.mid(2));
+    QFile::setPermissions(objectPath, QFile::ReadOwner | QFile::WriteOwner);
+    check(object.size() >= 40 && QFile::remove(objectPath), "remove the object");
+    inPartial({ "status", "--porcelain=v1", "-z", "--untracked-files=all" });
+    inPartial({ "diff", "--no-ext-diff", "--no-textconv", "--cached" });
+    inPartial({ "show", "--format=", "HEAD" });
+    check(!QFile::exists(fetched), "showing a partial clone ran a command from its configuration");
+
     // A planted git.exe: this program itself, so running it would not be Git.
     QTemporaryDir planted;
     check(QFile::copy(QCoreApplication::applicationFilePath(), planted.filePath(QStringLiteral("git.exe"))), "plant");

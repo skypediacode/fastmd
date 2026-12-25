@@ -3680,9 +3680,9 @@ void MainWindow::loadGitDiffInto(TabPage* page)
     const quint64 requestId = target->property("fastmdGitDiffRequest").toULongLong() + 1;
     target->setProperty("fastmdGitDiffRequest", QVariant::fromValue(requestId));
 
-    auto* watcher = new QFutureWatcher<QByteArray>(this);
-    connect(watcher, &QFutureWatcher<QByteArray>::finished, this, [this, watcher, target, requestId] {
-        const QByteArray unified = watcher->result();
+    auto* watcher = new QFutureWatcher<GitRunner::Result>(this);
+    connect(watcher, &QFutureWatcher<GitRunner::Result>::finished, this, [this, watcher, target, requestId] {
+        const GitRunner::Result diff = watcher->result();
         watcher->deleteLater();
         if (!target)
             return;
@@ -3702,9 +3702,10 @@ void MainWindow::loadGitDiffInto(TabPage* page)
         // view may paint.
         if (target->property("fastmdGitDiffRequest").toULongLong() != requestId)
             return;
-        const QVector<GitDiffRow> rows = GitRepository::toSideBySide(unified);
+        const QVector<GitDiffRow> rows = GitRepository::toSideBySide(diff.out);
         if (rows.isEmpty())
-            target->showPlaceholder(tr("No changes to show for this file."));
+            target->showPlaceholder(diff.ok() ? tr("No changes to show for this file.")
+                                              : tr("Git could not read the changes to this file."));
         else
             target->setRows(rows);
     });
@@ -3715,7 +3716,7 @@ void MainWindow::loadGitDiffInto(TabPage* page)
                      QStringLiteral("--no-ext-diff"), QStringLiteral("--no-textconv"),
                      QStringLiteral("-U3"), QStringLiteral("--format="),
                      captured.commitHash, QStringLiteral("--"), captured.path };
-            return GitRunner::run(captured.repoRoot, args).out;
+            return GitRunner::run(captured.repoRoot, args);
         }
 
         args = { QStringLiteral("diff"), QStringLiteral("--no-color"),
@@ -3737,9 +3738,9 @@ void MainWindow::loadGitDiffInto(TabPage* page)
                   QStringLiteral("-U3"), QStringLiteral("--no-index"),
                   QStringLiteral("--"), QStringLiteral("/dev/null"), captured.path });
             if (!intent.out.trimmed().isEmpty())
-                return intent.out;
+                return intent;
         }
-        return result.out;
+        return result;
     }));
 }
 
