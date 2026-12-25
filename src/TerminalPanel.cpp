@@ -619,11 +619,6 @@ void TerminalPanel::drainSpawnQueue()
         newTerminalWithProfile(pending.profile, pending.directoryOverride);
     }
 
-    // Focus as soon as there is a live shell to focus, not once the whole
-    // restore has finished -- an explicit open must not wait on a batch.
-    if (hasSessions() && std::exchange(m_focusWhenReady, false))
-        m_view->focusTerminal();
-
     if (m_initialSessionPending || !m_pendingProfiles.isEmpty())
         scheduleSpawnDrain();
 }
@@ -676,7 +671,9 @@ void TerminalPanel::newTerminalWithProfile(const TerminalProfile& profile,
     showStatus(QString(), false);
     m_view->createTerminal(session->id());
     m_view->showTerminal(session->id());
-    m_view->focusTerminal();
+    // Not on a restore: the user is about to type in the editor.
+    if (std::exchange(m_focusWhenReady, false))
+        m_view->focusTerminal();
 }
 
 void TerminalPanel::closeSession(int id)

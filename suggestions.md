@@ -58,7 +58,7 @@ Listed in implementation order.
 | SEC-05 | Programs planted beside a document can be run by FastMD | High | Low | Done |
 | SEC-06 | Viewing a repository can run commands from its configuration | High | Low | Done |
 | DAT-02 | Files that are not Unicode are damaged when saved | High | Medium | Done |
-| UX-01 | A restored terminal takes the keyboard at startup | High | Low | Open |
+| UX-01 | A restored terminal takes the keyboard at startup | High | Low | Done |
 | REL-01 | The preview and terminal stay blank after a WebView2 crash | High | Medium | Open |
 | QA-01 | There is no single command to run the tests | Medium | Medium | Done |
 | QA-02 | Fifteen tests each compile the whole application | Medium | Low | Done |
@@ -204,7 +204,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 
 ### UX-01: A restored terminal takes the keyboard at startup
 
-- **Status:** Open
+- **Status:** Done
 - **Category:** User experience (confirmed problem)
 - **Priority:** High. **Complexity:** Low. **Depends on:** None
 - **Current behavior:** With the terminal left open, FastMD starts with the keyboard in the terminal. The first words the user types go to a shell, not to the document.
@@ -215,6 +215,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 - **Risks:** A terminal opened by the user must still take focus on every path.
 - **Acceptance:** After startup the editor has focus. Opening the terminal, a new tab or a profile focuses the terminal.
 - **Verification:** Focus probe on real launches, and the terminal tests.
+- **Result:** A new terminal takes the keyboard only if the user asked for it. Measured with real launches: the restored terminal took the focus with the old program and left it in the FastMD window in all launches of the new one, and a terminal opened from the toolbar still gets it.
 
 ### REL-01: The preview and terminal stay blank after a WebView2 crash
 
