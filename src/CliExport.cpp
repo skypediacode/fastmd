@@ -124,6 +124,14 @@ int convert(const Arguments& arguments)
             return settings.value(key, defaultValue);
         });
 
+    // Nobody to ask here, and an unattended export must not sign in anywhere.
+    const QStringList servers = ExportManager::resourceServers(markdown, input.absoluteFilePath());
+    if (!servers.isEmpty()) {
+        return fail(ExitExportFailed, tr("The document uses images from the network server %1, which could receive "
+                                         "your Windows sign-in details. Copy the images next to the document, or "
+                                         "export it from the FastMD window.").arg(servers.join(QStringLiteral(", "))));
+    }
+
     QString error;
     const bool exported = ExportManager::exportPdf(markdown, arguments.outputPath, input.absoluteFilePath(),
                                                    options, false, nullptr, &error);

@@ -5,6 +5,7 @@
 // launches anything: MainWindow::followLink() acts on what these return.
 
 #include <QString>
+#include <QStringList>
 #include <QUrl>
 
 namespace LinkNavigation {
@@ -44,6 +45,11 @@ enum class Found { Missing, File, Directory, NeedsConfirmation };
 // `confirmedServer` it returns NeedsConfirmation, with foreignServer set, instead.
 Found probe(Target& target, const QString& sourcePath, const QString& confirmedServer = {});
 bool isRemote(const QString& path);
+
+// Servers other than the document's own that rendering `html` as a local page,
+// or converting its source, would contact for an image, style or other
+// resource. Reads the text only; "//host/x" is a network share in such a page.
+QStringList resourceServers(const QString& html, const QString& sourcePath);
 
 // The 1-based page a "page=N" PDF fragment asks for: 0 when it names none, -1
 // when the value is not a page number.

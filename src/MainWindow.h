@@ -201,6 +201,8 @@ private slots:
     // folder + base name when saved, otherwise the tab title in the default/last
     // export folder. `extension` includes the leading dot (e.g. ".pdf").
     QString exportInitialPath(const QString& extension) const;
+    // False when the document's images would contact a server the user declines.
+    bool confirmResourceServers(const QString& markdown);
     void exportMindMapHtml(const QString& markdown);
     void exportMindMapPdf(const QString& markdownSource);
     void exportMindMapDocx(const QString& markdownSource);

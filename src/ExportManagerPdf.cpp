@@ -1,4 +1,5 @@
 #include "ExportManager.h"
+#include "LinkNavigation.h"
 #include "ThemedMessageBox.h"
 #include "AppShutdown.h"
 #include "AppIdentity.h"
@@ -653,6 +654,16 @@ void ExportManager::warmExportBrowser()
     }
 
     QFile::remove(pdfPath);
+}
+
+QStringList ExportManager::resourceServers(const QString& markdown, const QString& docPath)
+{
+    // Most documents hold none of the ways to write one, and skip the parser.
+    static const QRegularExpression hint(QStringLiteral(R"((?<!:)//|\\|file:|&#|&b?sol)"),
+                                         QRegularExpression::CaseInsensitiveOption);
+    if (!markdown.contains(hint))
+        return {};
+    return LinkNavigation::resourceServers(markdownToHtml(markdown, MathRenderMode::KatexOutput), docPath);
 }
 
 bool ExportManager::exportPdf(const QString& markdown, const QString& filePath, const QString& docPath,

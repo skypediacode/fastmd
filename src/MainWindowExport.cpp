@@ -383,6 +383,22 @@ void trimImageBorder(const QString& pngPath, int margin = 24)
 }
 }
 
+// Exporting reads the images a document names. On a network share that means
+// signing in to a server the document's author chose, so ask as links do.
+bool MainWindow::confirmResourceServers(const QString& markdown)
+{
+    const TabPage* page = m_tabs->currentPage();
+    const QStringList servers = ExportManager::resourceServers(
+        markdown, page && page->model ? page->model->filePath() : QString());
+    if (servers.isEmpty())
+        return true;
+    return themedQuestion(this, tr("Images on a Network Server"),
+                          tr("This document uses images from the network server \"%1\". Connecting can send "
+                             "your Windows sign-in details to it.\n\nContinue?")
+                              .arg(servers.join(QStringLiteral("\", \""))),
+                          QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes;
+}
+
 void MainWindow::exportMindMapHtml(const QString& markdown)
 {
     const QString path = QFileDialog::getSaveFileName(
@@ -401,6 +417,7 @@ void MainWindow::exportMindMapHtml(const QString& markdown)
 
 void MainWindow::exportMindMapPdf(const QString& markdownSource)
 {
+    if (!confirmResourceServers(markdownSource)) return;
     const QString path = QFileDialog::getSaveFileName(
         this, tr("Export Mind Map PDF"), exportInitialPath(QStringLiteral(".pdf")), tr("PDF (*.pdf);;All Files (*)"));
     if (path.isEmpty()) return;
@@ -422,6 +439,7 @@ void MainWindow::exportMindMapPdf(const QString& markdownSource)
 
 void MainWindow::exportMindMapDocx(const QString& markdownSource)
 {
+    if (!confirmResourceServers(markdownSource)) return;
     const QString path = QFileDialog::getSaveFileName(
         this, tr("Export Mind Map DOCX"), exportInitialPath(QStringLiteral(".docx")),
         tr("Word Document (*.docx);;All Files (*)"));
@@ -488,7 +506,7 @@ void MainWindow::doExportPdf()
     }
     if (!m_activeEditor) return;
     const QString markdown = m_activeEditor->toPlainText();
-    if (markdown.isEmpty()) return;
+    if (markdown.isEmpty() || !confirmResourceServers(markdown)) return;
     QString path = QFileDialog::getSaveFileName(
         this, tr("Export PDF"), exportInitialPath(QStringLiteral(".pdf")),
         tr("PDF (*.pdf);;All Files (*)"));
@@ -580,6 +598,8 @@ void MainWindow::doExportProfessionalPdf()
         return;
 
     const QString markdown = m_activeEditor->toPlainText();
+    if (!confirmResourceServers(markdown))
+        return;
     if (TypstExport::importsPackages(templateText) || TypstExport::importsPackages(markdown)) {
         if (themedQuestion(this, tr("Download Typst Packages?"),
                            tr("The template or the document imports Typst packages."),
@@ -659,7 +679,7 @@ void MainWindow::doExportDocx()
     }
     if (!m_activeEditor) return;
     const QString markdown = m_activeEditor->toPlainText();
-    if (markdown.isEmpty()) return;
+    if (markdown.isEmpty() || !confirmResourceServers(markdown)) return;
     QString path = QFileDialog::getSaveFileName(
         this, tr("Export DOCX"), exportInitialPath(QStringLiteral(".docx")),
         tr("Word Document (*.docx);;All Files (*)"));
@@ -682,7 +702,7 @@ void MainWindow::doExportViaConverter(const QString& extension, const QString& f
 {
     if (!m_activeEditor) return;
     const QString markdown = m_activeEditor->toPlainText();
-    if (markdown.isEmpty()) return;
+    if (markdown.isEmpty() || !confirmResourceServers(markdown)) return;
     QString path = QFileDialog::getSaveFileName(
         this, dialogTitle, exportInitialPath(extension), filter);
     if (path.isEmpty()) return;
@@ -772,7 +792,8 @@ void MainWindow::doExportTypst()
 void MainWindow::doExportOtherFormats()
 {
     if (!m_activeEditor) return;
-    if (m_activeEditor->toPlainText().isEmpty()) return;
+    const QString markdown = m_activeEditor->toPlainText();
+    if (markdown.isEmpty() || !confirmResourceServers(markdown)) return;
 
     const QList<ExportFormats::Format>& formats = ExportFormats::all();
     const QString allFiles = tr("All Files (*.*)");
@@ -910,6 +931,8 @@ void MainWindow::printDocument()
         fullHtml = ExportManager::buildFullHtml(body, false, 16, true, false, docTitle, true);
     } else {
         const QString markdown = m_activeEditor->toPlainText();
+        if (!confirmResourceServers(markdown))
+            return;
         const QString body = ExportManager::markdownToHtml(markdown, MathRenderMode::KatexOutput);
         const bool dark = palette().color(QPalette::Window).lightness() < 128;
         fullHtml = ExportManager::buildPreviewHtml(body, dark, 16, true, docTitle, ExportManager::parseYamlFrontMatter(markdown),
@@ -991,6 +1014,8 @@ void MainWindow::doPreviewBrowser()
     // Regenerate from raw markdown via the KaTeX path so the browser renders real
     // LaTeX math, not the in-app Unicode fallback.
     const QString markdown = m_activeEditor->toPlainText();
+    if (!confirmResourceServers(markdown))
+        return;
     QString tempPath = QDir::tempPath() + QStringLiteral("/fastmd_preview.html");
     const bool dark = palette().color(QPalette::Window).lightness() < 128;
     if (ExportManager::exportHtml(markdown, tempPath, dark, m_previewFontFamily, m_documentSpacing)) {

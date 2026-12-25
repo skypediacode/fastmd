@@ -303,6 +303,42 @@ void testFileActions()
     }
 }
 
+void testResourceServers()
+{
+    const QString own = QStringLiteral("D:/notes/a.md");
+    const auto servers = [&own](const char* html, const QString& source = QString()) {
+        return LinkNavigation::resourceServers(QString::fromUtf8(html), source.isEmpty() ? own : source)
+            .join(QLatin1Char('|'));
+    };
+    const QString evil = QStringLiteral("evil");
+    for (const char* html : {
+             "<img src=\"//evil/s/a.png\">", "<IMG SRC='\\\\evil\\s\\a.png'>", "<img src=//evil/s/a.png>",
+             "<img alt=\"a > b\" src=\"file://evil/s/a.png\">", "<img src=\"file:////evil/s/a.png\">",
+             "<img src=\" &#47;&#x2f;evil/s/a.png\">", "<img src=\"&sol;&sol;evil&sol;a.png\">",
+             "<img src=\"/\t/evil/a.png\">", "<img src=\"//?/UNC/evil/s/a.png\">",
+             "<img srcset=\"a.png 1x, //evil/s/b.png 2x\">",
+             "<img srcset=\"a.png 1x,//evil/s/b.png 2x\">", "<p style=\"background:url(//evil/s/a.png)\">",
+             "<p style=\"background:url(\\2f\\2f evil/s/a.png)\">", "<p style=\"background:url(&quot;//evil/a&quot;)\">",
+             "<style>@import '//evil/s/a.css';</style>", "<svg><image xlink:href=\"//evil/s/a.png\"/></svg>",
+             "<link rel=stylesheet href=//evil/s/a.css>", "<video poster=\"//evil/s/a.png\"></video>",
+             "<img alt=\"x src=//evil/s/a.png>\" src=\"//evil/s/b.png\">", "<x/src=y><img/src=\"//evil/a.png\">" }) {
+        if (servers(html) != evil)
+            std::printf("  for %s\n", html);
+        CHECK(servers(html) == evil);
+    }
+    for (const char* html : {
+             "<img src=\"https://example.com//a/b.png\">", "<img src=\"a//b/c.png\">", "<img src=\"file:///C:/a/b.png\">",
+             "<img src=\"C:\\a\\b.png\">", "<img src=\"file://localhost/C:/a.png\">", "<a href=\"//evil/s/a.md\">x</a>",
+             "<img alt=\"//evil/s/a\" src=\"a.png\">", "<p>//evil/s/a.png \"//evil/s\"</p>",
+             "<img src=\"data:image/png;base64,//evil/AAA\">", "<img src=\"/a/b.png\">", "a < b //evil/s/" }) {
+        if (!servers(html).isEmpty())
+            std::printf("  for %s\n", html);
+        CHECK(servers(html).isEmpty());
+    }
+    // A document on a share may use that share.
+    CHECK(servers("<img src=\"//NAS/s/a.png\"><img src=\"//evil/a.png\">", QStringLiteral("//nas/docs/a.md")) == evil);
+}
+
 void testFragments()
 {
     const QString text = QStringLiteral(
@@ -335,6 +371,7 @@ int main()
     testNetworkConfirmation();
     testPdfPages();
     testFileActions();
+    testResourceServers();
     testFragments();
     std::printf("LinkNavigationTest: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

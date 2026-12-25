@@ -775,6 +775,9 @@ fastmd "C:\My Notes\read me.md" --output "C:\Exports\read me.pdf" --force
   PDF export in the app. Only read access to the input and its folder is
   needed: the temporary rendering files go to the system temp folder, and only
   the output folder must be writable.
+- A document whose images are on a network server other than its own is not
+  converted, because connecting can send your Windows sign-in details there.
+  Export it from the FastMD window, which asks first.
 - Exit codes: `0` success, `1` the export failed, `2` invalid command line,
   `3` a file problem (input missing or not text, output already exists, output
   folder missing). Error messages are printed to the terminal.

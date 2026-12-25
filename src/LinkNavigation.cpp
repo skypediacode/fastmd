@@ -4,6 +4,7 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QHash>
 #include <QRegularExpression>
 #include <QStringList>
 
@@ -406,6 +407,134 @@ FileAction fileAction(const QString& path, bool nativelySupported, bool preferDe
     if (nativelySupported && !preferDefaultApplication)
         return FileAction::OpenInFastMD;
     return isProgram(path) ? FileAction::RevealInExplorer : FileAction::OpenWithDefaultApplication;
+}
+
+namespace {
+
+// Character references and CSS escapes, as far as they can spell a path.
+QString decodedValue(QString value, bool css)
+{
+    if (value.contains(QLatin1Char('&'))) {
+        static const QRegularExpression reference(
+            QStringLiteral("&(?:#(\\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|(sol|bsol|colon|period|Tab|NewLine|quot|apos|amp|lpar|comma));?"));
+        static const QHash<QString, QChar> named {
+            { QStringLiteral("sol"), u'/' }, { QStringLiteral("bsol"), u'\\' }, { QStringLiteral("colon"), u':' },
+            { QStringLiteral("period"), u'.' }, { QStringLiteral("Tab"), u'\t' }, { QStringLiteral("NewLine"), u'\n' },
+            { QStringLiteral("quot"), u'"' }, { QStringLiteral("apos"), u'\'' }, { QStringLiteral("amp"), u'&' },
+            { QStringLiteral("lpar"), u'(' }, { QStringLiteral("comma"), u',' } };
+        QString out;
+        qsizetype last = 0;
+        for (auto it = reference.globalMatch(value); it.hasNext();) {
+            const QRegularExpressionMatch m = it.next();
+            const uint code = m.hasCaptured(1) ? m.captured(1).toUInt() : m.captured(2).toUInt(nullptr, 16);
+            out += QStringView(value).sliced(last, m.capturedStart() - last);
+            out += m.hasCaptured(3) ? named.value(m.captured(3)) : QChar(code < 0x10000 ? char16_t(code) : u'?');
+            last = m.capturedEnd();
+        }
+        value = out + QStringView(value).sliced(last);
+    }
+    if (css && value.contains(QLatin1Char('\\'))) {
+        static const QRegularExpression escape(QStringLiteral("\\\\([0-9a-fA-F]{1,6})\\s?"));
+        for (QRegularExpressionMatch m; (m = escape.match(value)).hasMatch();) {
+            const uint code = m.captured(1).toUInt(nullptr, 16);
+            // Never a backslash, which could start the next escape.
+            const QChar c = code == u'\\' || code >= 0x10000 ? QChar(u'/') : QChar(char16_t(code));
+            value.replace(m.capturedStart(), m.capturedLength(), c);
+        }
+    }
+    // URL parsers drop these wherever they stand.
+    value.remove(QLatin1Char('\t')).remove(QLatin1Char('\n')).remove(QLatin1Char('\r'));
+    return value;
+}
+
+void addServers(const QString& value, const QString& own, QStringList* servers)
+{
+    if (!value.contains(QLatin1String("//")) && !value.contains(QLatin1Char('\\')))
+        return;
+    static const QRegularExpression share(
+        QStringLiteral(R"re((?:^|[\s("'])(?:file:)?[\\/]{2,}(?:[?.][\\/]UNC[\\/])?([^\\/\s?#"'):]+)(?=[\\/]))re"),
+        QRegularExpression::CaseInsensitiveOption);
+    for (auto it = share.globalMatch(value); it.hasNext();) {
+        const QString server = it.next().captured(1);
+        if (server != QLatin1String(".") && server.compare(QLatin1String("localhost"), Qt::CaseInsensitive) != 0
+            && server.compare(own, Qt::CaseInsensitive) != 0
+            && !servers->contains(server, Qt::CaseInsensitive))
+            servers->append(server);
+    }
+}
+
+} // namespace
+
+QStringList resourceServers(const QString& html, const QString& sourcePath)
+{
+    static const QStringList loading { QStringLiteral("src"), QStringLiteral("srcset"), QStringLiteral("href"),
+                                       QStringLiteral("xlink:href"), QStringLiteral("poster"),
+                                       QStringLiteral("data"), QStringLiteral("background"),
+                                       QStringLiteral("style") };
+    const QString own = serverOf(QDir::fromNativeSeparators(sourcePath));
+    QStringList servers;
+    const qsizetype size = html.size();
+    const auto isSpace = [](QChar c) { return c == u' ' || c == u'\t' || c == u'\n' || c == u'\r' || c == u'\f'; };
+
+    // The tag syntax browsers follow, malformed markup included.
+    for (qsizetype i = html.indexOf(QLatin1Char('<')); i >= 0; i = html.indexOf(QLatin1Char('<'), i)) {
+        if (++i >= size || !html.at(i).isLetter())
+            continue;
+        const qsizetype nameStart = i;
+        while (i < size && !isSpace(html.at(i)) && html.at(i) != u'/' && html.at(i) != u'>')
+            ++i;
+        const QString tag = html.sliced(nameStart, i - nameStart).toLower();
+        while (i < size && html.at(i) != u'>') {
+            if (isSpace(html.at(i)) || html.at(i) == u'/') {
+                ++i;
+                continue;
+            }
+            const qsizetype attributeStart = i++;
+            while (i < size && !isSpace(html.at(i)) && html.at(i) != u'=' && html.at(i) != u'>' && html.at(i) != u'/')
+                ++i;
+            const QString attribute = html.sliced(attributeStart, i - attributeStart).toLower();
+            while (i < size && isSpace(html.at(i)))
+                ++i;
+            if (i >= size || html.at(i) != u'=')
+                continue;
+            for (++i; i < size && isSpace(html.at(i));)
+                ++i;
+            if (i >= size)
+                break;
+            const QChar quote = html.at(i);
+            qsizetype valueStart = i;
+            if (quote == u'"' || quote == u'\'') {
+                valueStart = i + 1;
+                i = html.indexOf(quote, valueStart);
+                if (i < 0)
+                    i = size;
+            } else {
+                while (i < size && !isSpace(html.at(i)) && html.at(i) != u'>')
+                    ++i;
+            }
+            // A link is followed only by a click, which asks for itself.
+            const bool link = attribute == QLatin1String("href")
+                && (tag == QLatin1String("a") || tag == QLatin1String("area"));
+            if (!link && loading.contains(attribute)) {
+                QString value = decodedValue(html.sliced(valueStart, i - valueStart),
+                                             attribute == QLatin1String("style")).trimmed();
+                if (attribute == QLatin1String("srcset"))
+                    value.replace(QLatin1Char(','), QLatin1Char(' '));
+                addServers(value, own, &servers);
+            }
+            if (i < size && html.at(i) == quote && valueStart <= i && (quote == u'"' || quote == u'\''))
+                ++i;
+        }
+        if (tag == QLatin1String("style")) {
+            const qsizetype end = html.indexOf(QLatin1String("</style"), i, Qt::CaseInsensitive);
+            const qsizetype stop = end < 0 ? size : end;
+            addServers(decodedValue(html.sliced(qMin(i, stop), stop - qMin(i, stop)), true), own, &servers);
+            i = stop;
+        }
+        if (i >= size)
+            break;
+    }
+    return servers;
 }
 
 } // namespace LinkNavigation

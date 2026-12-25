@@ -111,6 +111,9 @@ public:
     // own page and is built without one.
     static QString createScriptNonce();
 
+    // LinkNavigation::resourceServers() for a Markdown document.
+    static QStringList resourceServers(const QString& markdown, const QString& docPath);
+
     // Lightweight interactive Markmap document. FastMD's HTML viewer loads the
     // runtime from its locally bundled preview assets; a normal browser falls
     // back to the same CDN-backed runtime pattern as Markmap's REPL export.

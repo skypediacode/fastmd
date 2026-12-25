@@ -586,12 +586,12 @@ if(FASTMD_BUILD_TESTS)
     # Kept separate from MarkdownCompatibilityTest: ExportManagerPdf.cpp drags in
     # Widgets/PrintSupport, and this test drives a real headless browser.
     add_executable(PdfMetadataTest tests/PdfMetadataTest.cpp
-        src/ExportManager.cpp src/ExportManagerPdf.cpp src/PdfExportHost.cpp src/HeaderFooter.cpp src/AppIdentity.cpp
+        src/ExportManager.cpp src/ExportManagerPdf.cpp src/PdfExportHost.cpp src/LinkNavigation.cpp src/TerminalLinks.cpp src/HeaderFooter.cpp src/AppIdentity.cpp
         src/ExportManagerMarkdown.cpp src/MarkdownExtensions.cpp src/MarkdownToc.cpp
         src/MarkdownPreviewRenderer.cpp src/MathRenderer.cpp src/ApplicationTheme.cpp)
     target_include_directories(PdfMetadataTest PRIVATE src ${md4c_SOURCE_DIR}/src ${WEBVIEW2_INCLUDE_DIR})
     target_link_libraries(PdfMetadataTest PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets
-        Qt6::PrintSupport md4c md4c-html dwmapi ole32 oleaut32 runtimeobject
+        Qt6::PrintSupport md4c md4c-html dwmapi ole32 oleaut32 runtimeobject shlwapi
         "${WEBVIEW2_LOADER_LIB}" version)
     target_compile_definitions(PdfMetadataTest PRIVATE
         FASTMD_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures"
@@ -635,46 +635,46 @@ if(FASTMD_BUILD_TESTS)
     # Writes real WebView2 PDFs (and print HTML for a header/footer-enabled
     # browser) for tests/pdf/headerfootercases.py to inspect.
     add_executable(PdfHeaderFooterTest tests/PdfHeaderFooterTest.cpp
-        src/ExportManager.cpp src/ExportManagerPdf.cpp src/PdfExportHost.cpp src/HeaderFooter.cpp src/AppIdentity.cpp
+        src/ExportManager.cpp src/ExportManagerPdf.cpp src/PdfExportHost.cpp src/LinkNavigation.cpp src/TerminalLinks.cpp src/HeaderFooter.cpp src/AppIdentity.cpp
         src/ExportManagerMarkdown.cpp src/MarkdownExtensions.cpp src/MarkdownToc.cpp
         src/MarkdownPreviewRenderer.cpp src/MathRenderer.cpp src/ApplicationTheme.cpp)
     target_include_directories(PdfHeaderFooterTest PRIVATE src ${md4c_SOURCE_DIR}/src ${WEBVIEW2_INCLUDE_DIR})
     target_link_libraries(PdfHeaderFooterTest PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets
-        Qt6::PrintSupport md4c md4c-html dwmapi ole32 oleaut32 runtimeobject
+        Qt6::PrintSupport md4c md4c-html dwmapi ole32 oleaut32 runtimeobject shlwapi
         "${WEBVIEW2_LOADER_LIB}" version)
 
     # Writes real PDFs from each export path for tests/pdf/outlinecases.py,
     # which checks their bookmarks against the rendered headings.
     add_executable(PdfOutlineTest tests/PdfOutlineTest.cpp
-        src/ExportManager.cpp src/ExportManagerPdf.cpp src/PdfExportHost.cpp src/HeaderFooter.cpp src/AppIdentity.cpp
+        src/ExportManager.cpp src/ExportManagerPdf.cpp src/PdfExportHost.cpp src/LinkNavigation.cpp src/TerminalLinks.cpp src/HeaderFooter.cpp src/AppIdentity.cpp
         src/ExportManagerMarkdown.cpp src/MarkdownExtensions.cpp src/MarkdownToc.cpp
         src/MarkdownPreviewRenderer.cpp src/MathRenderer.cpp src/ApplicationTheme.cpp)
     target_include_directories(PdfOutlineTest PRIVATE src ${md4c_SOURCE_DIR}/src ${WEBVIEW2_INCLUDE_DIR})
     target_link_libraries(PdfOutlineTest PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets
-        Qt6::PrintSupport md4c md4c-html dwmapi ole32 oleaut32 runtimeobject
+        Qt6::PrintSupport md4c md4c-html dwmapi ole32 oleaut32 runtimeobject shlwapi
         "${WEBVIEW2_LOADER_LIB}" version)
     target_compile_definitions(PdfOutlineTest PRIVATE FASTMD_PDF_TEST_HOOKS)
 
     # Exports hostile documents: their scripts must not run, their images must load.
     add_executable(PdfExportSecurityTest tests/PdfExportSecurityTest.cpp
-        src/ExportManager.cpp src/ExportManagerPdf.cpp src/PdfExportHost.cpp src/HeaderFooter.cpp src/AppIdentity.cpp
+        src/ExportManager.cpp src/ExportManagerPdf.cpp src/PdfExportHost.cpp src/LinkNavigation.cpp src/TerminalLinks.cpp src/HeaderFooter.cpp src/AppIdentity.cpp
         src/ExportManagerMarkdown.cpp src/MarkdownExtensions.cpp src/MarkdownToc.cpp
         src/MarkdownPreviewRenderer.cpp src/MathRenderer.cpp src/ApplicationTheme.cpp)
     target_include_directories(PdfExportSecurityTest PRIVATE src ${md4c_SOURCE_DIR}/src ${WEBVIEW2_INCLUDE_DIR})
     target_link_libraries(PdfExportSecurityTest PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network
-        Qt6::PrintSupport md4c md4c-html dwmapi ole32 oleaut32 runtimeobject
+        Qt6::PrintSupport md4c md4c-html dwmapi ole32 oleaut32 runtimeobject shlwapi
         "${WEBVIEW2_LOADER_LIB}" version)
     target_compile_definitions(PdfExportSecurityTest PRIVATE FASTMD_PDF_TEST_HOOKS)
 
     # Guards large documents in the WebView2 PDF export: stall detection,
     # completeness and bookmarks past the heading-clip limit.
     add_executable(PdfLargeExportTest tests/PdfLargeExportTest.cpp
-        src/ExportManager.cpp src/ExportManagerPdf.cpp src/PdfExportHost.cpp src/HeaderFooter.cpp src/AppIdentity.cpp
+        src/ExportManager.cpp src/ExportManagerPdf.cpp src/PdfExportHost.cpp src/LinkNavigation.cpp src/TerminalLinks.cpp src/HeaderFooter.cpp src/AppIdentity.cpp
         src/ExportManagerMarkdown.cpp src/MarkdownExtensions.cpp src/MarkdownToc.cpp
         src/MarkdownPreviewRenderer.cpp src/MathRenderer.cpp src/ApplicationTheme.cpp)
     target_include_directories(PdfLargeExportTest PRIVATE src ${md4c_SOURCE_DIR}/src ${WEBVIEW2_INCLUDE_DIR})
     target_link_libraries(PdfLargeExportTest PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets
-        Qt6::PrintSupport md4c md4c-html dwmapi ole32 oleaut32 runtimeobject
+        Qt6::PrintSupport md4c md4c-html dwmapi ole32 oleaut32 runtimeobject shlwapi
         "${WEBVIEW2_LOADER_LIB}" version)
     target_compile_definitions(PdfLargeExportTest PRIVATE FASTMD_PDF_TEST_HOOKS)
 

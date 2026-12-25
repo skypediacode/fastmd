@@ -54,7 +54,7 @@ Listed in implementation order.
 | SEC-02 | An HTML or SVG file opened in FastMD can read local files | Critical | Low | Done |
 | DAT-01 | Saving replaces non-breaking spaces with ordinary spaces | Critical | Low | Done |
 | SEC-03 | Event handlers in Markdown raw HTML run in the live preview | High | Low | Done |
-| SEC-04 | PDF export connects to network shares named in a document | High | Medium | Open |
+| SEC-04 | PDF export connects to network shares named in a document | High | Medium | Done |
 | SEC-05 | Programs planted beside a document can be run by FastMD | High | Low | Done |
 | SEC-06 | Viewing a repository can run commands from its configuration | High | Low | Done |
 | DAT-02 | Files that are not Unicode are damaged when saved | High | Medium | Open |
@@ -143,7 +143,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 
 ### SEC-04: PDF export connects to network shares named in a document
 
-- **Status:** Open
+- **Status:** Done
 - **Category:** Security and privacy (confirmed problem)
 - **Priority:** High. **Complexity:** Medium. **Depends on:** SEC-01
 - **Current behavior:** An image such as `![x](//server/share/a.png)` makes PDF export open that network share. Windows then offers the user's sign-in details to the server.
@@ -154,6 +154,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 - **Risks:** Documents stored on a network share must keep their images.
 - **Acceptance:** The proof image is not loaded. A document on a share still shows images from that share.
 - **Verification:** Automated test with a loopback share, skipped where that is unavailable.
+- **Result:** All export formats were affected, not only PDF, and so were printing and Browser Preview. Before any of them starts, FastMD now looks for images, styles and other resources on network servers and asks, with the same wording as for links. The command line has nobody to ask, so it stops with a message naming the server. Images on the document's own server are used without a question. Rewriting `//host/image` as a web address was dropped: it would break documents that really use a share. `LinkNavigationTest` covers 30 ways to write such an address, including encoded ones.
 
 ### SEC-05: Programs planted beside a document can be run by FastMD
 
