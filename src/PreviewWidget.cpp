@@ -6,6 +6,7 @@
 #include "WebView2Environment.h"
 #include "StartupProfiler.h"
 #include "CommandShortcutRegistry.h"
+#include "ThemePalette.h"
 #include "NativeWindowCursorSync.h"
 
 #include <QWheelEvent>
@@ -114,6 +115,7 @@ public:
     PreviewWidget* q;
     ComPtr<ICoreWebView2Controller> controller;
     ComPtr<ICoreWebView2>           webview;
+    ComPtr<ICoreWebView2Environment> environment;
     HWND hwnd = nullptr;
     bool shellReady = false;
     long long seq = 0;
@@ -228,6 +230,7 @@ public:
     void createController(ICoreWebView2Environment* env, quint64 generation)
     {
         QPointer<PreviewWidget> guard(q);
+        environment = env;
         env->CreateCoreWebView2Controller(hwnd,
             Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
                 [this, guard, generation](HRESULT hr, ICoreWebView2Controller* ctrl) -> HRESULT {
@@ -564,6 +567,27 @@ public:
                     return S_OK;
                 }).Get(), &t);
 
+        // Nothing repaints a view whose process has ended.
+        webview->add_ProcessFailed(
+            Callback<ICoreWebView2ProcessFailedEventHandler>(
+                [this, guard](ICoreWebView2*, ICoreWebView2ProcessFailedEventArgs* args) -> HRESULT {
+                    COREWEBVIEW2_PROCESS_FAILED_KIND kind{};
+                    if (!guard || FAILED(args->get_ProcessFailedKind(&kind)))
+                        return S_OK;
+                    const bool browser = kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED;
+                    if (!browser && kind != COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED)
+                        return S_OK;
+                    if (browser)
+                        WebView2Environment::discard(environment.Get());
+                    // The view must not be closed inside its own event.
+                    const quint64 generation = hostGeneration;
+                    QTimer::singleShot(0, q, [this, generation] {
+                        if (generation == hostGeneration)
+                            q->recoverFromCrash();
+                    });
+                    return S_OK;
+                }).Get(), &t);
+
         // target=_blank / window.open -> followed as a link, never a popup. Any
         // other shell URL here is a relative link the browser already resolved
         // wrongly.
@@ -826,6 +850,7 @@ public:
             controller->Close();
         controller.Reset();
         webview.Reset();
+        environment.Reset();
         hwnd = nullptr;
         shellReady = false;
         q->m_postedBlocks.reset();
@@ -898,6 +923,8 @@ void PreviewWidget::showEvent(QShowEvent* event)
     // switch at a size that didn't change while it was hidden, no resizeEvent
     // fires, so the controller keeps stale (often narrower) bounds and renders
     // the page at the wrong width. Re-sync now, and again once layout settles.
+    if (std::exchange(m_restartOnShow, false))
+        ensureInitialized();
     if (d) d->resize();
     QTimer::singleShot(0, this, [this] { if (d) d->resize(); });
 }
@@ -1165,6 +1192,11 @@ void PreviewWidget::fitMindMap()
 void PreviewWidget::refreshPreview()
 {
     m_bodyNeedsRefresh = true;
+    if (m_fallbackLabel && m_crashes > 0) {
+        m_crashes = 0;
+        delete layout();
+        delete std::exchange(m_fallbackLabel, nullptr);
+    }
     if (d && d->webview)
         d->navigateCurrentContent();
     else
@@ -1637,7 +1669,7 @@ void PreviewWidget::handleWebMessage(const QString& json, bool fromShell)
     }
 }
 
-void PreviewWidget::showFallback(const QString& message)
+void PreviewWidget::showFallback(const QString& message, bool offerRetry)
 {
     // WebView2 unavailable: keep the editor usable and explain inside the pane.
     if (m_fallbackLabel)
@@ -1648,6 +1680,16 @@ void PreviewWidget::showFallback(const QString& message)
     m_fallbackLabel->setMargin(28);
     m_fallbackLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_fallbackLabel->setText(message);
+    if (offerRetry) {
+        m_fallbackLabel->setTextFormat(Qt::RichText);
+        m_fallbackLabel->setTextInteractionFlags(Qt::TextBrowserInteraction);
+        m_fallbackLabel->setText(QStringLiteral("%1<br><br><a href=\"retry\" style=\"color:%2\">%3</a>")
+            .arg(message.toHtmlEscaped().replace(QLatin1Char('\n'), QStringLiteral("<br>")),
+                 ThemePalette::color(ThemePalette::Accent, m_dark).name(), tr("Try again")));
+        // Queued: refreshPreview() deletes the label that is sending this.
+        connect(m_fallbackLabel, &QLabel::linkActivated, this, &PreviewWidget::refreshPreview,
+                Qt::QueuedConnection);
+    }
     const QString fg = m_dark ? QStringLiteral("#c9d1d9") : QStringLiteral("#24292f");
     m_fallbackLabel->setStyleSheet(QStringLiteral("QLabel{color:%1;font-size:15px;}").arg(fg));
     auto* lay = new QVBoxLayout(this);
@@ -1657,6 +1699,29 @@ void PreviewWidget::showFallback(const QString& message)
     // Rendering is "done" (nothing to render) — unblock the benchmark harness.
     m_refreshing = false;
     emit previewRendered();
+}
+
+// A document that brings its view down would do so again at once, so only a few
+// failures in a row are repaired without asking.
+void PreviewWidget::recoverFromCrash()
+{
+    constexpr int kMaxCrashes = 3;
+    constexpr qint64 kCrashWindowMs = 60000;
+    if (!m_lastCrash.isValid() || m_lastCrash.elapsed() > kCrashWindowMs)
+        m_crashes = 0;
+    m_lastCrash.start();
+    ++m_crashes;
+
+    d->closeForReparent();
+    m_bodyNeedsRefresh = true;
+    if (m_crashes >= kMaxCrashes) {
+        showFallback(tr("The preview stopped working several times in a row.\n\n"
+                        "Editing still works normally."), true);
+    } else if (isVisible()) {
+        ensureInitialized();
+    } else {
+        m_restartOnShow = true;
+    }
 }
 
 void PreviewWidget::wheelEvent(QWheelEvent* event)

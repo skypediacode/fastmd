@@ -24,6 +24,11 @@ ICoreWebView2Environment* existing();
 // does not pay the cold start.
 void warm();
 
+// Drops `dead`, whose browser process has ended, so that the next request
+// starts a new one. Every host reports the same end, so later calls with an
+// environment that was already replaced do nothing.
+void discard(ICoreWebView2Environment* dead);
+
 // Called once after the event loop ends. Drops the environment and makes every
 // later request fail fast instead of resurrecting Chromium during shutdown.
 void shutdown();

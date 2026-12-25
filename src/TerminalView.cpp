@@ -49,6 +49,7 @@ public:
     TerminalView* q;
     ComPtr<ICoreWebView2Controller> controller;
     ComPtr<ICoreWebView2>           webview;
+    ComPtr<ICoreWebView2Environment> environment;
     HWND hwnd = nullptr;
     // Guards every async callback: a callback that started before a teardown
     // must not touch the view that replaced it.
@@ -107,6 +108,7 @@ public:
     void createController(ICoreWebView2Environment* env, quint64 generation)
     {
         QPointer<TerminalView> guard(q);
+        environment = env;
         env->CreateCoreWebView2Controller(hwnd,
             Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
                 [this, guard, generation](HRESULT hr, ICoreWebView2Controller* ctrl) -> HRESULT {
@@ -202,6 +204,34 @@ public:
     {
         QPointer<TerminalView> guard(q);
         EventRegistrationToken token{};
+
+        // The screen contents went with the page. The shells are FastMD's own
+        // and keep running, so say so instead of leaving a dead pane.
+        webview->add_ProcessFailed(
+            Callback<ICoreWebView2ProcessFailedEventHandler>(
+                [this, guard](ICoreWebView2*, ICoreWebView2ProcessFailedEventArgs* args) -> HRESULT {
+                    COREWEBVIEW2_PROCESS_FAILED_KIND kind{};
+                    if (!guard || FAILED(args->get_ProcessFailedKind(&kind)))
+                        return S_OK;
+                    const bool browser = kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED;
+                    if (!browser && kind != COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED)
+                        return S_OK;
+                    if (browser)
+                        WebView2Environment::discard(environment.Get());
+                    q->m_shellReady = false;
+                    // The view must not be closed inside its own event.
+                    QTimer::singleShot(0, q, [this] {
+                        if (controller)
+                            controller->Close();
+                        controller.Reset();
+                        webview.Reset();
+                        q->showFallback(TerminalView::tr(
+                            "The terminal display stopped working.\n\n"
+                            "Programs started in the terminal keep running until FastMD closes. "
+                            "Editing still works normally. Restart FastMD to use the terminal again."));
+                    });
+                    return S_OK;
+                }).Get(), &token);
 
         webview->add_WebMessageReceived(
             Callback<ICoreWebView2WebMessageReceivedEventHandler>(

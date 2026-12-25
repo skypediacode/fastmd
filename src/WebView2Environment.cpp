@@ -110,6 +110,13 @@ void warm()
     requestEnvironment([](ICoreWebView2Environment*) {});
 }
 
+void discard(ICoreWebView2Environment* dead)
+{
+    EnvState& state = envState();
+    if (dead && state.env.Get() == dead)
+        state.env.Reset();
+}
+
 void shutdown()
 {
     EnvState& state = envState();

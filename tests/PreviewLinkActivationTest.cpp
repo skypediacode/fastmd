@@ -5,12 +5,14 @@
 // PDF pages, which once made the viewer reopen the file forever.
 
 #include "PreviewWidget.h"
+#include "TerminalView.h"
 
 #include <QApplication>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLabel>
 #include <QScreen>
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -100,6 +102,7 @@ private slots:
     void previewShowsImagesAfterViewer();
     void pdfPagesLoadOnce();
     void pdfLinksFollowTheUser();
+    void previewReturnsAfterCrash();
 
 private:
     QString write(const QString& name, const QByteArray& data) const;
@@ -455,6 +458,52 @@ void PreviewLinkActivationTest::pdfLinksFollowTheUser()
     }
     clickAt(QPoint(450, 400));
     QCOMPARE(followed(), QStringLiteral("https://example.com/pdf"));
+}
+
+// Ends the page's process, then the browser's, which the terminal shares.
+void PreviewLinkActivationTest::previewReturnsAfterCrash()
+{
+    const auto shown = [this] {
+        return webView() && eval(QStringLiteral("!!document.getElementById('mark')")).toBool();
+    };
+    const auto crashPage = [this] {
+        QSignalSpy rendered(m_preview, &PreviewWidget::previewRendered);
+        webView()->CallDevToolsProtocolMethod(L"Page.crash", L"{}", nullptr);
+        QTRY_VERIFY_WITH_TIMEOUT(!rendered.isEmpty(), kLoadMs);
+    };
+    openMarkdown(QStringLiteral("<p id=\"mark\">text</p>"));
+    QVERIFY(shown());
+    crashPage();
+    QVERIFY(shown());
+
+    TerminalView terminal;
+    terminal.setAttribute(Qt::WA_ShowWithoutActivating);
+    terminal.move(m_preview->pos());
+    terminal.show();
+    QTRY_VERIFY_WITH_TIMEOUT(terminal.isReady(), kLoadMs);
+    UINT32 pid = 0;
+    QVERIFY(SUCCEEDED(webView()->get_BrowserProcessId(&pid)) && pid != 0);
+    {
+        QSignalSpy rendered(m_preview, &PreviewWidget::previewRendered);
+        const HANDLE process = OpenProcess(PROCESS_TERMINATE, FALSE, pid);
+        QVERIFY(process && TerminateProcess(process, 1));
+        CloseHandle(process);
+        QTRY_VERIFY_WITH_TIMEOUT(!rendered.isEmpty(), kLoadMs);
+    }
+    QVERIFY(shown());
+    QTRY_VERIFY(terminal.findChild<QLabel*>(QStringLiteral("terminalFallbackLabel")));
+    QVERIFY(!terminal.isReady());
+
+    // The third failure in a row stops, until the user asks again.
+    crashPage();
+    QVERIFY(!webView());
+    auto* message = m_preview->findChild<QLabel*>();
+    QVERIFY(message);
+    QSignalSpy rendered(m_preview, &PreviewWidget::previewRendered);
+    emit message->linkActivated(QStringLiteral("retry"));
+    QTRY_VERIFY_WITH_TIMEOUT(!rendered.isEmpty(), kLoadMs);
+    QVERIFY(!m_preview->findChild<QLabel*>());
+    QVERIFY(shown());
 }
 
 int main(int argc, char** argv)

@@ -59,7 +59,7 @@ Listed in implementation order.
 | SEC-06 | Viewing a repository can run commands from its configuration | High | Low | Done |
 | DAT-02 | Files that are not Unicode are damaged when saved | High | Medium | Done |
 | UX-01 | A restored terminal takes the keyboard at startup | High | Low | Done |
-| REL-01 | The preview and terminal stay blank after a WebView2 crash | High | Medium | Open |
+| REL-01 | The preview and terminal stay blank after a WebView2 crash | High | Medium | Done |
 | QA-01 | There is no single command to run the tests | Medium | Medium | Done |
 | QA-02 | Fifteen tests each compile the whole application | Medium | Low | Done |
 | DAT-03 | Failed exports and image saves can look successful or destroy the old file | Medium | Low | Open |
@@ -219,7 +219,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 
 ### REL-01: The preview and terminal stay blank after a WebView2 crash
 
-- **Status:** Open
+- **Status:** Done
 - **Category:** Reliability (confirmed problem)
 - **Priority:** High. **Complexity:** Medium. **Depends on:** None
 - **Current behavior:** If the WebView2 process stops, for example after a graphics driver reset or an out-of-memory error, the preview or terminal goes blank and stays so until FastMD restarts.
@@ -230,6 +230,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 - **Risks:** Endless restart loops when a document itself causes the crash.
 - **Acceptance:** After the renderer or browser process is ended, the preview shows the document again. Repeated crashes stop with a message.
 - **Verification:** Test that ends the WebView2 process.
+- **Result:** The preview rebuilds itself after its page process or the whole browser process ends, and shows the same document again. After the third failure within a minute it stops and offers a "Try again" link, because a document can cause the crash itself. The terminal shows a message; its shells belong to FastMD and keep running. Rebuilding the terminal display was left out, since its contents would be lost anyway. `PreviewLinkActivationTest` ends both kinds of process for real.
 
 ### QA-01: There is no single command to run the tests
 

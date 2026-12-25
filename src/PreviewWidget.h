@@ -1,4 +1,5 @@
 #pragma once
+#include <QElapsedTimer>
 #include <QWidget>
 #include <QString>
 #include <QRect>
@@ -273,6 +274,9 @@ private:
     bool    m_documentFindActive = false;
     QString m_documentFindTerm;
     QLabel* m_fallbackLabel = nullptr;
+    QElapsedTimer m_lastCrash;
+    int     m_crashes = 0;
+    bool    m_restartOnShow = false;
 
     bool startFindSession(const QString& term, bool suppressBar);
 
@@ -289,7 +293,8 @@ private:
     // (HTML or SVG) as opposed to the live Markdown preview shell -- the two
     // behave identically for context menus, accelerator keys, and zoom.
     bool isReadOnlyDocumentViewer() const { return isHtmlViewer() || isSvgViewer(); }
-    void showFallback(const QString& message);
+    void showFallback(const QString& message, bool offerRetry = false);
+    void recoverFromCrash();
     void handleWebMessage(const QString& json, bool fromShell);
 
     friend class Impl;
