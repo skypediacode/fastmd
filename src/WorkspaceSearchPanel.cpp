@@ -1,4 +1,5 @@
 #include "WorkspaceSearchPanel.h"
+#include "AccessibleName.h"
 #include "DocumentText.h"
 #include "DarkTheme.h"
 
@@ -522,6 +523,7 @@ static QToolButton* makeSearchButton(QWidget* parent, const QString& objectName,
     button->setFocusPolicy(Qt::NoFocus);
     button->setFixedSize(kButtonSize, kButtonSize);
     button->setIconSize(QSize(kIconPx, kIconPx));
+    nameAfterToolTip(button);
     return button;
 }
 
@@ -576,6 +578,7 @@ void WorkspaceSearchPanel::buildUi()
 
     m_queryClearButton = new QToolButton(m_queryRow);
     m_queryClearButton->setObjectName(QStringLiteral("workspaceSearchClearButton"));
+    nameAfterToolTip(m_queryClearButton);
     m_queryClearButton->setIconSize(QSize(12, 12));
     m_queryClearButton->setFixedSize(18, 18);
     m_queryClearButton->setAutoRaise(true);

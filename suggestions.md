@@ -70,6 +70,7 @@ Listed in implementation order.
 | UX-02 | `fastmd new-file.md` does nothing useful | Medium | Low | Done |
 | UX-03 | Print and browser preview share fixed temporary files | Low | Low | Done |
 | UX-04 | Changing only the case of a file name is refused in the Workspace | Low | Low | Done |
+| UX-05 | Panel buttons have no name for screen readers | Low | Low | Done |
 | REL-03 | A merge in progress is not detected in Git worktrees | Low | Low | Done |
 | BLD-01 | Build dependencies are downloaded without verification | Low | Low | Done |
 
@@ -381,6 +382,21 @@ was read. "Improvement" means the current behavior is intended but can be better
 - **Acceptance:** A case-only rename succeeds for files and folders. A locked file produces a message.
 - **Verification:** File operation test.
 - **Result:** Changing only the case works for files and folders, and the panel shows the new name. A failed rename and a name Windows does not allow now show a message; both were silent. `DocumentFileTest` covers this with real files, including a locked one.
+
+### UX-05: Panel buttons have no name for screen readers
+
+- **Status:** Done
+- **Category:** Accessibility (confirmed problem), found during implementation
+- **Priority:** Low. **Complexity:** Low. **Depends on:** None
+- **Current behavior:** In the Workspace, Source Control and Terminal panels, in Find and in the outline popup, buttons that show only an icon are announced as an unnamed button.
+- **Evidence:** Seen through UI Automation while checking UX-01. `DESIGN.md` section 11 requires a name; the main toolbar already has them.
+- **Cause:** The buttons have a tooltip, which Qt does not use as the name.
+- **Proposal:** Use the tooltip as the name, also when it changes with the button's state.
+- **Benefit:** These panels can be used with a screen reader.
+- **Risks:** None significant.
+- **Acceptance:** No icon-only button of FastMD is without a name.
+- **Verification:** Automated test that opens the panels and looks at every button.
+- **Result:** Added in one small helper. `DocumentFileTest` checks every button of the main window and these panels. Not listened to with a real screen reader.
 
 ### REL-03: A merge in progress is not detected in Git worktrees
 

@@ -6,8 +6,10 @@
 #include "MainWindowTextIO.h"
 #include "MarkdownEditor.h"
 #include "RecoveryManager.h"
+#include "SourceControlPanel.h"
 #include "TabWidget.h"
 #include "TemporaryPages.h"
+#include "TerminalPanel.h"
 #include "WorkspaceFileOps.h"
 #include "WorkspaceRenameDelegate.h"
 #include "WorkspacePanelController.h"
@@ -450,6 +452,32 @@ void testRename()
     CloseHandle(lock);
     CHECK(answered == before + 2 && renamed.size() == 1);
 }
+
+// Screen readers announce an icon-only button by its accessible name.
+void testButtonNames()
+{
+    Window w;
+    CHECK(QMetaObject::invokeMethod(&w.window, "openFind", Qt::DirectConnection));
+    CHECK(QMetaObject::invokeMethod(&w.window, "openWorkspaceSearch", Qt::DirectConnection, Q_ARG(bool, true)));
+    SourceControlPanel git;
+    TerminalPanel terminal;
+    QList<QWidget*> parents { &w.window, &git, &terminal };
+    int seen = 0;
+    for (QWidget* parent : parents) {
+        for (const QAbstractButton* button : parent->findChildren<QAbstractButton*>()) {
+            if (button->objectName() == QLatin1String("qt_menubar_ext_button")
+                || button->objectName() == QLatin1String("qt_toolbar_ext_button")
+                || button->objectName() == QLatin1String("toolbarOverflowButton"))
+                continue; // Qt's own
+            ++seen;
+            if (button->text().isEmpty() && button->accessibleName().isEmpty()) {
+                CHECK(!"button without a name");
+                std::printf("  %s %s\n", button->metaObject()->className(), qPrintable(button->objectName()));
+            }
+        }
+    }
+    CHECK(seen > 40);
+}
 } // namespace
 
 int main(int argc, char* argv[])
@@ -477,6 +505,7 @@ int main(int argc, char* argv[])
     testMissingFile();
     testBrowserPages();
     testRename();
+    testButtonNames();
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

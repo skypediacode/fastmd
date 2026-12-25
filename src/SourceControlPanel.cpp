@@ -1,4 +1,5 @@
 #include "SourceControlPanel.h"
+#include "AccessibleName.h"
 #include "DarkTheme.h"
 #include "StartupProfiler.h"
 
@@ -491,6 +492,7 @@ void GitRowActions::setActions(const QVector<Action>& actions, bool dark)
         button->setContentsMargins(0, 0, 0, 0);
         button->setFixedSize(kRowActionSize, kRowActionSize);
         button->setToolTip(action.tooltip);
+        nameAfterToolTip(button);
         button->setProperty("gitRowActionId", action.id);
         // Paint-only: the button never receives its own mouse events (see
         // Qt::WA_TransparentForMouseEvents on this strip). SourceControlPanel does
@@ -719,6 +721,7 @@ void SourceControlPanel::buildUi()
     m_statusClose->setFixedSize(kStatusCloseSize, kStatusCloseSize);
     m_statusClose->setIconSize(QSize(kStatusCloseIconSize, kStatusCloseIconSize));
     m_statusClose->setToolTip(tr("Dismiss"));
+    nameAfterToolTip(m_statusClose);
     connect(m_statusClose, &QToolButton::clicked, this, [this] { setStatusMessage(QString()); });
     updateStatusCloseIcon();
 
@@ -910,6 +913,7 @@ QWidget* SourceControlPanel::buildSourceControlSection()
 
     m_btnCommitMenu = new QToolButton(commitRow);
     m_btnCommitMenu->setObjectName(QStringLiteral("gitCommitMenuButton"));
+    m_btnCommitMenu->setAccessibleName(tr("More commit actions"));
     m_btnCommitMenu->setFixedSize(kCommitMenuWidth, kCommitSplitHeight);
     m_btnCommitMenu->setToolButtonStyle(Qt::ToolButtonIconOnly);
     m_btnCommitMenu->setArrowType(Qt::DownArrow);

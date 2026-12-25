@@ -1,4 +1,5 @@
 #include "WorkspacePanelController.h"
+#include "AccessibleName.h"
 #include "ThemedMessageBox.h"
 #include "ShellWarmUp.h"
 #include "ThemePalette.h"
@@ -258,6 +259,7 @@ namespace
             : QToolButton(parent), m_menu(menu), m_color(color)
         {
             setObjectName(QStringLiteral("workspaceSplitButton"));
+            nameAfterToolTip(this);
             setIcon(icon);
             setIconSize(QSize(18, 18));
             setFixedWidth(44);
@@ -331,6 +333,7 @@ namespace
             : QToolButton(parent)
         {
             setObjectName(QStringLiteral("workspaceSortButton"));
+            nameAfterToolTip(this);
             setIcon(icon);
             setIconSize(QSize(24, 24));
             setFixedWidth(32);
@@ -434,6 +437,7 @@ void WorkspacePanelController::ensureUi()
         button->setFixedSize(24, 24);
         button->setIconSize(QSize(18, 18));
         button->setToolTip(tooltip);
+        nameAfterToolTip(button);
         headerLayout->addSpacing(4);
         headerLayout->addWidget(button, 0, Qt::AlignVCenter);
         firstHeaderAction = false;
@@ -625,6 +629,7 @@ void WorkspacePanelController::ensureUi()
     m_workspaceTree->viewport()->installEventFilter(this);
     m_hoverRevealButton = new QToolButton(m_workspaceTree->viewport());
     m_hoverRevealButton->setObjectName(QStringLiteral("workspaceRevealButton"));
+    m_hoverRevealButton->setAccessibleName(tr("Reveal in Explorer"));
     m_hoverRevealButton->setAutoRaise(true);
     m_hoverRevealButton->setCursor(Qt::PointingHandCursor);
     m_hoverRevealButton->setFixedSize(20, 20);
@@ -1007,6 +1012,7 @@ void WorkspacePanelController::buildSearchRow()
     // on Windows. Use an explicit Material Icons close glyph instead.
     m_searchClearButton = new QToolButton(m_searchRow);
     m_searchClearButton->setObjectName(QStringLiteral("workspaceSearchClearButton"));
+    nameAfterToolTip(m_searchClearButton);
     m_searchClearButton->setIcon(IconHelper::materialIcon(QChar(kIconClose), iconColor(), 12));
     m_searchClearButton->setIconSize(QSize(12, 12));
     m_searchClearButton->setFixedSize(18, 18);

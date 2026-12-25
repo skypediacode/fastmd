@@ -342,7 +342,7 @@ Page) follows these rules:
 - Everything reachable by mouse is reachable by keyboard: Tab order follows
   reading order, Enter activates, the context-menu key opens the row menu, and
   Escape dismisses overlays.
-- Set `accessibleName` on icon-only buttons and on lists. Give painted rows
+- Set `accessibleName` on icon-only buttons (`nameAfterToolTip()`) and on lists. Give painted rows
   `Qt::AccessibleTextRole` text that includes state ("(pinned)").
 - Dialog choices get letter shortcuts via `bindDialogKey()` (§14).
 - Do not convey state by colour alone: pinned is a filled glyph, not only a

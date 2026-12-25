@@ -1,4 +1,5 @@
 #include "OutlinePopup.h"
+#include "AccessibleName.h"
 #include "Motion.h"
 #include "IconHelper.h"
 #include "MarkdownEditor.h"
@@ -55,6 +56,7 @@ OutlinePopup::OutlinePopup(QWidget* parent) : QWidget(parent) {
 
     m_pinButton = new QToolButton(this);
     m_pinButton->setObjectName(QStringLiteral("outlinePinButton"));
+    nameAfterToolTip(m_pinButton);
     m_pinButton->setCheckable(true);
     m_pinButton->setFixedSize(26, 26);
     m_pinButton->setIconSize(QSize(18, 18));

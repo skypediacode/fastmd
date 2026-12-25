@@ -1,4 +1,5 @@
 #include "TerminalPanel.h"
+#include "AccessibleName.h"
 #include "ThemePalette.h"
 
 #include "AlignedMenu.h"
@@ -123,6 +124,7 @@ public:
 
         m_closeButton = new QToolButton(this);
         m_closeButton->setObjectName(QStringLiteral("terminalSessionClose"));
+        nameAfterToolTip(m_closeButton);
         m_closeButton->setAutoRaise(true);
         m_closeButton->setFixedSize(kSessionRowHeight, kSessionRowHeight);
         m_closeButton->setIconSize(QSize(kSessionIconSize, kSessionIconSize));
@@ -295,6 +297,7 @@ void TerminalPanel::buildUi()
         button->setIconSize(QSize(kButtonIconSize, kButtonIconSize));
         button->setIcon(IconHelper::materialIcon(QChar(code), iconColorFor(m_dark), kButtonIconSize));
         button->setToolTip(tip);
+        nameAfterToolTip(button);
         headerLayout->addWidget(button, 0, Qt::AlignVCenter);
         return button;
     };

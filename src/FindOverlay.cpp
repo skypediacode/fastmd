@@ -1,4 +1,5 @@
 #include "FindOverlay.h"
+#include "AccessibleName.h"
 #include "Motion.h"
 #include "FindController.h"
 #include "MarkdownEditor.h"
@@ -147,6 +148,7 @@ QToolButton* FindOverlay::makeButton(QWidget* parent, const QString& objectName,
     button->setCursor(Qt::ArrowCursor);
     button->setFixedSize(kButtonSize, kButtonSize);
     button->setIconSize(QSize(kIconPx, kIconPx));
+    nameAfterToolTip(button);
     return button;
 }
 
