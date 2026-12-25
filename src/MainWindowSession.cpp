@@ -410,6 +410,9 @@ void MainWindow::inspectRecoveryFiles()
     auto inspection = std::make_shared<Inspection>();
     QThread* worker = QThread::create([inspection]() {
         for (const RecoverySnapshot& snapshot : RecoveryManager::readAll()) {
+            // Another FastMD is still using it: nothing crashed.
+            if (snapshot.ownerRunning)
+                continue;
             if (!snapshot.path.isEmpty() && QFile::exists(snapshot.path)) {
                 QString current;
                 QString ending;

@@ -64,7 +64,7 @@ Listed in implementation order.
 | QA-02 | Fifteen tests each compile the whole application | Medium | Low | Done |
 | DAT-03 | Failed exports and image saves can look successful or destroy the old file | Medium | Low | Done |
 | DAT-04 | Text can be lost when an open file is deleted | Medium | Medium | Open |
-| DAT-05 | A second FastMD process offers or deletes the first one's recovery files | Medium | Low | Open |
+| DAT-05 | A second FastMD process offers or deletes the first one's recovery files | Medium | Low | Done |
 | REL-02 | A failed export is not reported when another export is running | Medium | Low | Open |
 | SEC-07 | Exported mind maps load scripts from a third-party server | Medium | Low | Open |
 | UX-02 | `fastmd new-file.md` does nothing useful | Medium | Low | Open |
@@ -293,7 +293,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 
 ### DAT-05: A second FastMD process offers or deletes the first one's recovery files
 
-- **Status:** Open
+- **Status:** Done
 - **Category:** Data integrity (confirmed problem)
 - **Priority:** Medium. **Complexity:** Low. **Depends on:** None
 - **Current behavior:** `--new-window` starts a separate process. If a normal launch follows, it sees the other process's live recovery files, reports an unexpected shutdown, and deletes them if the user answers No.
@@ -304,6 +304,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 - **Risks:** Files written by older versions must still be read, and the other way round.
 - **Acceptance:** A live owner's file is neither offered nor deleted. Old files are still offered.
 - **Verification:** Tests with a live and a dead owner.
+- **Result:** Each recovery file now ends with the process id and start time of its owner, and a running owner's files are skipped. The addition is at the end of the file, so older releases still read new files and the other way round. `DocumentFileTest` checks a running owner, a reused process id and an old file.
 
 ### REL-02: A failed export is not reported when another export is running
 

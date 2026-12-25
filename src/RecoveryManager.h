@@ -25,6 +25,9 @@ struct RecoverySnapshot {
     bool    hasLastNonMarkdownSelection = false;
     QString lastNonMarkdownDefinitionName;
     LanguageSelectionSource lastNonMarkdownSource = LanguageSelectionSource::Automatic;
+
+    // Filled by readAll(): the process that wrote this is still running.
+    bool    ownerRunning = false;
 };
 
 class RecoveryManager {
