@@ -114,9 +114,8 @@ public:
     // LinkNavigation::resourceServers() for a Markdown document.
     static QStringList resourceServers(const QString& markdown, const QString& docPath);
 
-    // Lightweight interactive Markmap document. FastMD's HTML viewer loads the
-    // runtime from its locally bundled preview assets; a normal browser falls
-    // back to the same CDN-backed runtime pattern as Markmap's REPL export.
+    // Interactive Markmap document with the bundled runtime inside, so the file
+    // works offline.
     static QString buildMindMapHtml(const QString& markdown, bool dark = false,
                                     const QString& title = QString());
     // Mind map built for rasterization: bundled runtime inlined under a script
