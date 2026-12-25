@@ -1,5 +1,36 @@
 # FastMD Changelog
 
+## [3.10.4] - 2026-12-25
+
+A security and reliability update, recommended for everyone.
+
+### Security
+- Scripts in a Markdown document no longer run in the preview, or when you print, open Browser Preview or export to PDF. HTML and SVG files opened in FastMD can no longer read other files on your computer.
+- FastMD asks before it exports or prints a document that uses images from a network server. The `fastmd` command stops with a message instead.
+- Showing a folder in Source Control no longer runs programs named in its Git settings, contacts its remote, or uses a `git.exe` from the document's folder. Git LFS and other clean/smudge filters still run.
+- Exported mind maps contain everything they need, work offline and load nothing from other servers.
+- Updated Mermaid to 11.16.1, which fixes known vulnerabilities.
+
+### Added
+- `fastmd notes.md` offers to create the file if it does not exist.
+- Buttons in the Workspace, Source Control, Terminal, Find and outline panels have names for screen readers.
+
+### Changed
+- Older text files that use your Windows code page open and save correctly. FastMD offers UTF-8 when new text does not fit, and opens files it cannot save exactly as read-only.
+- Embedded objects and local frames in raw HTML no longer appear in PDFs, as in the preview.
+- In a partial Git clone, changes whose contents were never downloaded are not shown until you fetch them.
+
+### Fixed
+- Saving keeps non-breaking spaces and other special characters, and keeps the file's permissions and attributes.
+- When an open file is deleted or moved by another program, its tab counts as unsaved and FastMD asks before closing it. Unsaved edits also survive deleting the file in the Workspace panel.
+- A failed export or image save no longer damages the existing file, and every failure is reported.
+- A second FastMD process no longer offers or deletes the recovery files of the first.
+- The preview comes back after a WebView2 crash, and the terminal explains what happened.
+- With the terminal left open, typing at startup goes to the editor again.
+- Browser Preview and Print use a separate temporary file each time and remove old ones.
+- The Workspace panel can change only the case of a file name, and says why a rename failed.
+- Source Control detects a merge in progress in linked worktrees and submodules.
+
 ## [3.10.3] - 2026-12-24
 
 ### Added

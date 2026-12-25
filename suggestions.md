@@ -1,7 +1,8 @@
 # FastMD audit: findings and recommendations
 
-Audit of FastMD 3.10.3 (commit `cd75ca2`), December 25, 2026. Status is updated
-as each recommendation is implemented on the `comprehensive-audit` branch.
+Audit of FastMD 3.10.3 (commit `cd75ca2`), December 25, 2026. The work was done
+on the `comprehensive-audit` branch, which is now part of `main`, and is released
+in FastMD 3.10.4.
 
 ## Executive summary
 
@@ -22,13 +23,11 @@ meet the system and where text is written back to disk. The most important:
 4. **Typing can go to the wrong place.** A restored terminal takes the keyboard
    at startup (UX-01).
 
-FastMD 3.10.3 should not stay the current release for long. The three Critical
-items deserve an update as soon as they are fixed and checked.
+All of this is fixed in FastMD 3.10.4. Users of 3.10.3 and earlier should update.
 
 ## Outcome
 
-25 of the 26 recommendations are implemented, each in its own commit. BLD-02, a
-file to delete, waits for the owner. Five were added while the others were being
+All 26 recommendations are implemented, each in its own commit. Five were added while the others were being
 implemented or reviewed: SEC-08, DAT-06, UX-05, QA-02 and BLD-02. The final
 review also led to corrections of UX-02 and SEC-04.
 
@@ -44,6 +43,35 @@ review also led to corrections of UX-02 and SEC-04.
 Both versions were measured one after the other on the machine below. No
 speed improvement was intended. The x64 version builds from a fresh clone
 without compiler warnings in FastMD's own code, and the Arm64 version builds.
+
+### Final review for 3.10.4
+
+All changes from `cb8f447` on were read again, with attention to security, data
+integrity and compatibility with existing files. Two corrections were needed,
+each in its own commit:
+
+- **SEC-04:** some unusual ways to name a network server were not recognized, so
+  the question was not asked. Fixed and tested through the whole check.
+- **SEC-06:** in a partial clone, showing a repository could still make Git
+  contact the remote with the repository's settings. Fixed and tested.
+
+| Check | Result |
+|---|---|
+| `scripts/run-tests.ps1`, version 3.10.4 | 96 of 96 tests pass in 65 s |
+| `tests/ReleaseWorkflowTest.ps1` | Passes |
+| Compiler warnings in FastMD's code, x64 | None |
+| Settings and sessions | No key or format changed |
+| Recovery files | Format extended at the end only; files of older versions are read (`DocumentFileTest`) |
+
+Known limitations:
+
+- Clean/smudge filters named in a repository still run (see SEC-06).
+- Git releases that do not know `GIT_NO_LAZY_FETCH` ignore it, so partial clones
+  are protected only with a current Git.
+- In a partial clone, a change whose content was never downloaded is not shown
+  until the user fetches it.
+- After a crash of the terminal display, FastMD must be restarted to use the terminal
+  again.
 
 Still to be checked by a person:
 
@@ -105,7 +133,7 @@ Listed in implementation order.
 | UX-05 | Panel buttons have no name for screen readers | Low | Low | Done |
 | REL-03 | A merge in progress is not detected in Git worktrees | Low | Low | Done |
 | BLD-01 | Build dependencies are downloaded without verification | Low | Low | Done |
-| BLD-02 | An unused, broken source file is in the repository | Low | Low | Deferred |
+| BLD-02 | An unused, broken source file is in the repository | Low | Low | Done |
 
 Security and data loss come first, by priority. QA-01 comes before the medium
 items so that the rest can be checked with one command. SEC-04 and UX-03 build on
@@ -189,7 +217,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 - **Risks:** Documents stored on a network share must keep their images.
 - **Acceptance:** The proof image is not loaded. A document on a share still shows images from that share.
 - **Verification:** Automated test with a loopback share, skipped where that is unavailable.
-- **Result:** All export formats were affected, not only PDF, and so were printing and Browser Preview. Before any of them starts, FastMD now looks for images, styles and other resources on network servers and asks, with the same wording as for links. The command line has nobody to ask, so it stops with a message naming the server. Images on the document's own server are used without a question. Rewriting `//host/image` as a web address was dropped: it would break documents that really use a share. `LinkNavigationTest` covers 30 ways to write such an address, including encoded ones. The check reads the document in one pass, so a crafted one cannot delay the export.
+- **Result:** All export formats were affected, not only PDF, and so were printing and Browser Preview. Before any of them starts, FastMD now looks for images, styles and other resources on network servers and asks, with the same wording as for links. The command line has nobody to ask, so it stops with a message naming the server. Images on the document's own server are used without a question. Rewriting `//host/image` as a web address was dropped: it would break documents that really use a share. `LinkNavigationTest` covers 30 ways to write such an address, including encoded ones. The check reads the document in one pass, so a crafted one cannot delay the export. The final review added pages inside frames, animated images and more spellings.
 
 ### SEC-05: Programs planted beside a document can be run by FastMD
 
@@ -219,7 +247,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 - **Risks:** Very large repositories that use the file monitor get a slower status. Clean/smudge filters, which Git LFS needs, are still honored.
 - **Acceptance:** The test repository's commands do not run on status or diff. Results are unchanged.
 - **Verification:** Automated test that creates such a repository.
-- **Result:** `core.fsmonitor`, external diff programs, text conversion programs and signature checks from a repository's configuration no longer run. `GitRunnerSafetyTest` sets the first three in a real repository and checks status and diff. **Remaining risk:** clean/smudge filters named in a repository's own configuration still run, as in every Git client. Blocking them would make files protected by git-crypt or Git LFS look changed, and could commit them unencrypted. Hooks run only for actions the user starts, such as commit.
+- **Result:** `core.fsmonitor`, external diff programs, text conversion programs and signature checks from a repository's configuration no longer run. `GitRunnerSafetyTest` sets the first three in a real repository and checks status and diff. **Remaining risk:** clean/smudge filters named in a repository's own configuration still run, as in every Git client. Blocking them would make files protected by git-crypt or Git LFS look changed, and could commit them unencrypted. Hooks run only for actions the user starts, such as commit. The final review also stopped Git from fetching missing objects of a partial clone while FastMD shows a repository.
 
 ### DAT-02: Files that are not Unicode are damaged when saved
 
@@ -493,7 +521,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 
 ### BLD-02: An unused, broken source file is in the repository
 
-- **Status:** Deferred. Deleting a file is the owner's decision.
+- **Status:** Done
 - **Category:** Maintenance (confirmed problem), found during implementation
 - **Priority:** Low. **Complexity:** Low. **Depends on:** None
 - **Current behavior:** `src/test_paste.cpp` is a small paste experiment. It is not part of the build and could not be compiled, because its quotation marks are doubled.
@@ -504,6 +532,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 - **Risks:** None. Git keeps the content.
 - **Acceptance:** The file is gone and everything builds.
 - **Verification:** Build.
+- **Result:** Deleted in `bbeafa5`. Nothing else in the repository refers to it, and the application and all tests build.
 
 ## Reviewed, no change recommended
 
