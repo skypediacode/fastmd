@@ -630,6 +630,19 @@ QString ExportManager::buildMindMapHtml(const QString& markdown, bool dark, cons
     const QString documentTitle = title.trimmed().isEmpty()
         ? QStringLiteral("FastMD Mind Map") : title.trimmed().toHtmlEscaped();
     const QString theme = dark ? QStringLiteral(" class=\"markmap-dark\" data-theme=\"dark\"") : QString();
+    // Everything is in the file, so it works offline and asks no server. KaTeX
+    // comes first: markmap-lib typesets math while transforming, and leaves raw
+    // LaTeX if KaTeX is not on the page yet.
+    QString head;
+    if (markdown.contains(QLatin1Char('$')) || markdown.contains(QLatin1Char('\\')))
+        head = buildKatexHead(false);
+    head += QStringLiteral("<style>%1</style>").arg(previewAsset(QStringLiteral("markmap/markmap-toolbar.css")));
+    for (const char* name : { "d3.min.js", "markmap-view.min.js", "markmap-lib.min.js", "markmap-toolbar.min.js" }) {
+        const QString script = previewAsset(QStringLiteral("markmap/") + QLatin1String(name));
+        if (script.isEmpty())
+            return {};
+        head += QStringLiteral("<script>") + script + QStringLiteral("</script>");
+    }
     return QStringLiteral(
         "<!doctype html><html%1><head><meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
@@ -638,22 +651,9 @@ QString ExportManager::buildMindMapHtml(const QString& markdown, bool dark, cons
         ".markmap-dark body,.markmap-dark #mindmap{background:#121314;color:#bbbebf;}"
         "#mindmap{display:block;width:100vw;height:100vh;--markmap-text-color:currentColor;"
         "--markmap-circle-open-bg:transparent;--markmap-code-bg:#f0f2f4;--markmap-code-color:#24292f;}"
-        ".markmap-dark #mindmap{--markmap-code-bg:#191a1b;--markmap-code-color:#bbbebf;}</style></head><body>"
+        ".markmap-dark #mindmap{--markmap-code-bg:#191a1b;--markmap-code-color:#bbbebf;}</style>%4</head><body>"
         "<svg id=\"mindmap\" aria-label=\"Mind map\"></svg>"
         "<script>(function(){var markdown=%3;"
-        "var insideFastMd=!!(window.chrome&&window.chrome.webview);"
-        "var local='https://fastmd.assets/preview/markmap/';"
-        "var localKatex='https://fastmd.assets/katex/';"
-        "var cdn='https://cdn.jsdelivr.net/npm/';"
-        "function style(url){var l=document.createElement('link');l.rel='stylesheet';l.href=url;document.head.append(l);}"
-        "function script(url){return new Promise(function(resolve,reject){var s=document.createElement('script');s.src=url;s.onload=resolve;s.onerror=reject;document.head.append(s);});}"
-        // KaTeX leads the chain in both branches: markmap-lib typesets math
-        // while transforming and silently leaves raw LaTeX if KaTeX is not
-        // already on the page.
-        "var files=insideFastMd?[localKatex+'katex.min.js',local+'d3.min.js',local+'markmap-view.min.js',local+'markmap-lib.min.js',local+'markmap-toolbar.min.js']:[cdn+'katex@0.16.11/dist/katex.min.js',cdn+'d3@7.8.5/dist/d3.min.js',cdn+'markmap-view@0.18.12/dist/browser/index.js',cdn+'markmap-lib@0.18.12/dist/browser/index.iife.js',cdn+'markmap-toolbar@0.18.12/dist/index.js'];"
-        "style(insideFastMd?localKatex+'katex.min.css':cdn+'katex@0.16.11/dist/katex.min.css');"
-        "style(insideFastMd?local+'markmap-toolbar.css':cdn+'markmap-toolbar@0.18.12/dist/style.css');"
-        "files.reduce(function(p,url){return p.then(function(){return script(url);});},Promise.resolve()).then(function(){"
         "var transformer=new window.markmap.Transformer();var result=transformer.transform(markdown);"
         "window.__fastmdOwnWheelZoom=true;"
         // Use Markmap's own D3 wheel listener. Unlike a host-level listener,
@@ -668,8 +668,8 @@ QString ExportManager::buildMindMapHtml(const QString& markdown, bool dark, cons
         // need Ctrl+wheel on a Mac and not on Windows.
         "var map=window.markmap.Markmap.create('svg#mindmap',{autoFit:true,duration:180,pan:false,scrollForPan:false,zoom:true},result.root);"
         "if(window.markmap.Toolbar){var toolbar=new window.markmap.Toolbar();toolbar.attach(map);var element=toolbar.render();"
-        "element.style.cssText='position:absolute;bottom:20px;right:20px';document.body.append(element);}});})();</script></body></html>")
-        .arg(theme, documentTitle, javascriptStringLiteral(markdown));
+        "element.style.cssText='position:absolute;bottom:20px;right:20px';document.body.append(element);}})();</script></body></html>")
+        .arg(theme, documentTitle, javascriptStringLiteral(markdown), head);
 }
 
 QString ExportManager::documentBaseTag(const QString& documentDir)

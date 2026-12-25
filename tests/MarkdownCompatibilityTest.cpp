@@ -955,8 +955,13 @@ int main(int argc, char** argv)
     ok &= require(mindMapHtml.contains(QStringLiteral("window.__fastmdOwnWheelZoom=true;"))
                       && !mindMapHtml.contains(QStringLiteral("scrollForPan:true"))
                       && !mindMapHtml.contains(QStringLiteral("window.addEventListener('wheel'"))
-                      && mindMapHtml.contains(QStringLiteral("markmap-lib@0.18.12/dist/browser/index.iife.js")),
-                  QStringLiteral("Mind-map HTML did not preserve Markmap's browser runtime and native wheel zoom"));
+                      && !mindMapHtml.contains(QStringLiteral("<script src"))
+                      && !mindMapHtml.contains(QStringLiteral("<link"))
+                      && mindMapHtml.count(QStringLiteral("<script>")) == 5,
+                  QStringLiteral("Mind-map HTML did not preserve its own runtime and native wheel zoom"));
+    ok &= require(!mindMapHtml.contains(QStringLiteral("katex-css"))
+                      && ExportManager::buildMindMapHtml(QStringLiteral("# $x$")).contains(QStringLiteral("katex-css")),
+                  QStringLiteral("Mind-map HTML must include KaTeX exactly when there may be math"));
     // Both must be pinned: Markmap's `pan` default adds a second wheel listener
     // that pans while d3.zoom zooms the same notch, and `scrollForPan` defaults
     // to isMacintosh, which would make the same file need Ctrl+wheel on a Mac.

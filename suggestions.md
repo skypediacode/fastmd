@@ -66,7 +66,7 @@ Listed in implementation order.
 | DAT-04 | Text can be lost when an open file is deleted | Medium | Medium | Done |
 | DAT-05 | A second FastMD process offers or deletes the first one's recovery files | Medium | Low | Done |
 | REL-02 | A failed export is not reported when another export is running | Medium | Low | Done |
-| SEC-07 | Exported mind maps load scripts from a third-party server | Medium | Low | Open |
+| SEC-07 | Exported mind maps load scripts from a third-party server | Medium | Low | Done |
 | UX-02 | `fastmd new-file.md` does nothing useful | Medium | Low | Open |
 | UX-03 | Print and browser preview share fixed temporary files | Low | Low | Open |
 | UX-04 | Changing only the case of a file name is refused in the Workspace | Low | Low | Open |
@@ -324,7 +324,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 
 ### SEC-07: Exported mind maps load scripts from a third-party server
 
-- **Status:** Open
+- **Status:** Done
 - **Category:** Security and privacy (confirmed problem)
 - **Priority:** Medium. **Complexity:** Low. **Depends on:** None
 - **Current behavior:** A mind map exported to HTML downloads five scripts from `cdn.jsdelivr.net` every time it is opened. It does not work offline and depends on a server FastMD does not control.
@@ -335,6 +335,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 - **Risks:** File size grows to roughly 2 MB.
 - **Acceptance:** The file contains no external script or style address and shows the map offline.
 - **Verification:** Test on the generated HTML, and a headless render of it.
+- **Result:** The scripts and styles are now part of the exported file; math support is included only if the document may contain math. A map with math is 1.7 MB. `MarkdownCompatibilityTest` checks that no external file is named. An exported map with math was rendered in headless Edge with all network names blocked and looked right. The mind map inside FastMD does not use this page and is unchanged.
 
 ### UX-02: `fastmd new-file.md` does nothing useful
 
