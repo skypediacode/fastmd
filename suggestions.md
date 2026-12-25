@@ -53,7 +53,7 @@ Listed in implementation order.
 | SEC-01 | Scripts in a document can read local files during PDF export | Critical | Medium | Done |
 | SEC-02 | An HTML or SVG file opened in FastMD can read local files | Critical | Low | Done |
 | DAT-01 | Saving replaces non-breaking spaces with ordinary spaces | Critical | Low | Open |
-| SEC-03 | Event handlers in Markdown raw HTML run in the live preview | High | Low | Open |
+| SEC-03 | Event handlers in Markdown raw HTML run in the live preview | High | Low | Done |
 | SEC-04 | PDF export connects to network shares named in a document | High | Medium | Open |
 | SEC-05 | Programs planted beside a document can be run by FastMD | High | Low | Open |
 | SEC-06 | Viewing a repository can run commands from its configuration | High | Low | Open |
@@ -127,7 +127,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 
 ### SEC-03: Event handlers in Markdown raw HTML run in the live preview
 
-- **Status:** Open
+- **Status:** Done
 - **Category:** Security (confirmed problem)
 - **Priority:** High. **Complexity:** Low. **Depends on:** None
 - **Current behavior:** `<img onerror=...>` or `<svg onload=...>` in a Markdown file runs as script in the preview's own trusted page as soon as the file is opened.
@@ -138,6 +138,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 - **Risks:** A flash of the wrong theme on first paint if the script loads late.
 - **Acceptance:** No handler or `javascript:` link in a document runs. Theme and font size are still set before the first paint.
 - **Verification:** New case in `PreviewLinkActivationTest`; adapt the case that relied on handlers running.
+- **Result:** The theme script moved to `preview-theme.js`, and the page no longer allows inline scripts. `PreviewLinkActivationTest` checks `onerror`, `onload` and `javascript:` links. Both themes were checked in screenshots.
 
 ### SEC-04: PDF export connects to network shares named in a document
 

@@ -4,23 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'none'; img-src * data: https://fastmd.doc; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'none';">
+        content="default-src 'none'; img-src * data: https://fastmd.doc; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; connect-src 'none';">
   <title>FastMD Preview</title>
 
   <!-- Apply the initial theme synchronously so the very first paint is already
        the right color (no white flash). Theme + font size arrive as query args
-       baked into the navigation URL by the C++ host. -->
-  <script>
-    (function () {
-      try {
-        var q = new URLSearchParams(location.search);
-        var dark = q.get('theme') === 'dark';
-        document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
-        var fs = parseInt(q.get('fs') || '17', 10);
-        if (fs > 0) document.documentElement.style.setProperty('--fs', fs + 'px');
-      } catch (e) {}
-    })();
-  </script>
+       baked into the navigation URL by the C++ host. A file, not an inline
+       script: the policy above must refuse every inline script, or event
+       handlers in a document's raw HTML would run in this page. -->
+  <script src="preview-theme.js"></script>
 
   <link rel="stylesheet" href="preview.css">
 </head>

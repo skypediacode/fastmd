@@ -93,7 +93,7 @@ private slots:
 
     void htmlScriptsOpenNothing();
     void htmlLinksFollowTheUser();
-    void previewScriptsOpenNothing();
+    void previewRawHtmlRunsNoScript();
     void previewLinksFollowTheUser();
     void viewersStillZoomByWheel();
     void htmlScriptsReadNoLocalFiles();
@@ -316,14 +316,22 @@ void PreviewLinkActivationTest::htmlLinksFollowTheUser()
     QVERIFY(eval(QStringLiteral("window.scrollY")).toDouble() > 1000);
 }
 
-void PreviewLinkActivationTest::previewScriptsOpenNothing()
+// Raw HTML in Markdown reaches the preview's own page, which FastMD trusts.
+void PreviewLinkActivationTest::previewRawHtmlRunsNoScript()
 {
-    // Raw HTML in Markdown cannot use <script>, but its event handlers do run.
-    QString attack = QString::fromLatin1(kAttack).toHtmlEscaped();
-    openMarkdown(QStringLiteral("<p><a id=\"link\" href=\"notes.md\">x</a></p>"
-                                "<p><img src=\"https://fastmd.doc/none.png\" onerror=\"%1\"></p>").arg(attack));
-    QTRY_VERIFY_WITH_TIMEOUT(eval(QStringLiteral("window.attacked === true")).toBool(), kLoadMs);
+    const QString attack = QString::fromLatin1(kAttack).toHtmlEscaped();
+    openMarkdown(QStringLiteral(
+        "<p><a id=\"link\" href=\"notes.md\">x</a></p>"
+        "<p><img src=\"https://fastmd.doc/none.png\" onerror=\"window.ran = 'onerror'; %1\"></p>"
+        "<svg onload=\"window.ran = 'onload'\"></svg>"
+        "<p><a id=\"js\" href=\"javascript:window.ran='href'\">x</a></p>").arg(attack));
+    click(QStringLiteral("js"));
+    QTest::qWait(kSettleMs);
+    m_links->clear();
+    QTest::qWait(kSettleMs);
     QCOMPARE(followed(false), QStringLiteral("(none)"));
+    QCOMPARE(eval(QStringLiteral("String(window.ran) + String(window.attacked)")).toString(),
+             QStringLiteral("undefinedundefined"));
     QVERIFY(eval(QStringLiteral("!!document.getElementById('link')")).toBool());
 }
 
