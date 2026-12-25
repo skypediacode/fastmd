@@ -65,7 +65,7 @@ Listed in implementation order.
 | DAT-03 | Failed exports and image saves can look successful or destroy the old file | Medium | Low | Done |
 | DAT-04 | Text can be lost when an open file is deleted | Medium | Medium | Open |
 | DAT-05 | A second FastMD process offers or deletes the first one's recovery files | Medium | Low | Done |
-| REL-02 | A failed export is not reported when another export is running | Medium | Low | Open |
+| REL-02 | A failed export is not reported when another export is running | Medium | Low | Done |
 | SEC-07 | Exported mind maps load scripts from a third-party server | Medium | Low | Open |
 | UX-02 | `fastmd new-file.md` does nothing useful | Medium | Low | Open |
 | UX-03 | Print and browser preview share fixed temporary files | Low | Low | Open |
@@ -308,7 +308,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 
 ### REL-02: A failed export is not reported when another export is running
 
-- **Status:** Open
+- **Status:** Done
 - **Category:** Reliability (confirmed problem)
 - **Priority:** Medium. **Complexity:** Low. **Depends on:** None
 - **Current behavior:** When several exports overlap, only the last one to finish reports its result. An earlier failure is shown as progress.
@@ -319,6 +319,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 - **Risks:** A message could appear while the user types; that already happens for single exports.
 - **Acceptance:** Each failed export produces one message, in any order.
 - **Verification:** Code review and a manual check; the function needs a window and real exports.
+- **Result:** Every failed export shows its message, also while others are running. Overlapping successes still share the status text. `DocumentFileTest` runs a failing export during a longer one.
 
 ### SEC-07: Exported mind maps load scripts from a third-party server
 

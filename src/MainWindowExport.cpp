@@ -302,7 +302,8 @@ void MainWindow::runExportTask(const QString& formatLabel, const QString& filePa
         --m_runningExportCount;
         if (m_runningExportCount > 0) {
             setExportStatus(tr("Exporting %n file(s)…", nullptr, m_runningExportCount));
-            return;
+            if (ok)
+                return;
         }
         if (ok) {
             // 100% is deliberately written only after the worker has really
@@ -326,7 +327,8 @@ void MainWindow::runExportTask(const QString& formatLabel, const QString& filePa
             setExportStatus(tr("%1 exported successfully").arg(formatLabel), 4000);
             RatePrompt::afterSuccessfulExport(this);
         } else {
-            setExportStatus(tr("%1 export failed").arg(formatLabel), 6000);
+            if (m_runningExportCount == 0)
+                setExportStatus(tr("%1 export failed").arg(formatLabel), 6000);
             if (messages && !messages->error.isEmpty()) {
                 themedWarning(this, tr("Export Failed"), messages->error);
             } else {
