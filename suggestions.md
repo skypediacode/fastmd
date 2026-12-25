@@ -61,6 +61,7 @@ Listed in implementation order.
 | UX-01 | A restored terminal takes the keyboard at startup | High | Low | Open |
 | REL-01 | The preview and terminal stay blank after a WebView2 crash | High | Medium | Open |
 | QA-01 | There is no single command to run the tests | Medium | Medium | Done |
+| QA-02 | Fifteen tests each compile the whole application | Medium | Low | Done |
 | DAT-03 | Failed exports and image saves can look successful or destroy the old file | Medium | Low | Open |
 | DAT-04 | Text can be lost when an open file is deleted | Medium | Medium | Open |
 | DAT-05 | A second FastMD process offers or deletes the first one's recovery files | Medium | Low | Open |
@@ -242,6 +243,21 @@ was read. "Improvement" means the current behavior is intended but can be better
 - **Acceptance:** One command runs all self-contained tests and reports failures.
 - **Verification:** Run it.
 - **Result:** `scripts/run-tests.ps1` builds and runs 93 tests in parallel in about two minutes: 77 programs, 14 browser page tests and 2 PDF checks. New `*Test` targets are registered automatically. The browser page tests had to be copied and started by hand before. All of them pass.
+
+### QA-02: Fifteen tests each compile the whole application
+
+- **Status:** Done
+- **Category:** Testing (confirmed problem), found during implementation
+- **Priority:** Medium. **Complexity:** Low. **Depends on:** QA-01
+- **Current behavior:** One change to a central header takes almost five minutes to build with tests on, because 15 test programs compile their own copy of all sources.
+- **Evidence:** Measured: 290 seconds after changing `ExportManager.h` and `MainWindow.h`. `CMakeLists.txt`, `_workspace_test_sources`.
+- **Cause:** Each test listed the sources instead of sharing compiled objects.
+- **Proposal:** Compile the sources once as an object library and link it into these tests.
+- **Benefit:** Tests are run more often when they are quick to build.
+- **Risks:** None for the application, which does not use the library.
+- **Acceptance:** All tests still pass, and a header change rebuilds much faster.
+- **Verification:** Time the same change, and run the tests.
+- **Result:** A change to `MainWindow.h` now rebuilds in 29 seconds.
 
 ### DAT-03: Failed exports and image saves can look successful or destroy the old file
 

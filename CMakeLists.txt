@@ -1010,9 +1010,20 @@ endif()
 if(FASTMD_BUILD_TESTS)
     set(_workspace_test_sources ${SOURCES})
     list(FILTER _workspace_test_sources EXCLUDE REGEX "(^|/)main\\.cpp$|\\.rc$")
+    # Compiled once and linked into every test below; each compiling its own
+    # copy made one header change rebuild the application 15 times.
+    add_library(FastMDTestObjects OBJECT ${_workspace_test_sources})
+    target_include_directories(FastMDTestObjects PRIVATE
+        $<TARGET_PROPERTY:FastMD,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(FastMDTestObjects PRIVATE
+        $<TARGET_PROPERTY:FastMD,COMPILE_DEFINITIONS> FASTMD_PREVIEW_TEST_HOOKS)
+    target_compile_options(FastMDTestObjects PRIVATE
+        $<TARGET_PROPERTY:FastMD,COMPILE_OPTIONS>)
+    target_link_libraries(FastMDTestObjects PRIVATE
+        $<TARGET_PROPERTY:FastMD,LINK_LIBRARIES>)
     qt_add_executable(WorkspaceOutlinePersistenceTest
         tests/WorkspaceOutlinePersistenceTest.cpp
-        ${_workspace_test_sources})
+        $<TARGET_OBJECTS:FastMDTestObjects>)
     target_include_directories(WorkspaceOutlinePersistenceTest PRIVATE
         $<TARGET_PROPERTY:FastMD,INCLUDE_DIRECTORIES>)
     target_compile_definitions(WorkspaceOutlinePersistenceTest PRIVATE
@@ -1028,7 +1039,7 @@ if(FASTMD_BUILD_TESTS)
     # it uses the tools/weavon and export assets FastMD's POST_BUILD stages.
     qt_add_executable(ConverterExportTest
         tests/ConverterExportTest.cpp
-        ${_workspace_test_sources})
+        $<TARGET_OBJECTS:FastMDTestObjects>)
     target_include_directories(ConverterExportTest PRIVATE
         $<TARGET_PROPERTY:FastMD,INCLUDE_DIRECTORIES>)
     target_compile_definitions(ConverterExportTest PRIVATE
@@ -1045,7 +1056,7 @@ if(FASTMD_BUILD_TESTS)
     # for tools/weavon and typst/.
     qt_add_executable(TypstExportTest
         tests/TypstExportTest.cpp
-        ${_workspace_test_sources})
+        $<TARGET_OBJECTS:FastMDTestObjects>)
     target_include_directories(TypstExportTest PRIVATE
         $<TARGET_PROPERTY:FastMD,INCLUDE_DIRECTORIES>)
     target_compile_definitions(TypstExportTest PRIVATE
@@ -1061,7 +1072,7 @@ if(FASTMD_BUILD_TESTS)
 
     qt_add_executable(MarkdownEditorHighlightingTest
         tests/MarkdownEditorHighlightingTest.cpp
-        ${_workspace_test_sources})
+        $<TARGET_OBJECTS:FastMDTestObjects>)
     target_include_directories(MarkdownEditorHighlightingTest PRIVATE
         $<TARGET_PROPERTY:FastMD,INCLUDE_DIRECTORIES>)
     target_compile_definitions(MarkdownEditorHighlightingTest PRIVATE
@@ -1074,7 +1085,7 @@ if(FASTMD_BUILD_TESTS)
 
     qt_add_executable(MarkdownEditorColumnSelectionTest
         tests/MarkdownEditorColumnSelectionTest.cpp
-        ${_workspace_test_sources})
+        $<TARGET_OBJECTS:FastMDTestObjects>)
     target_include_directories(MarkdownEditorColumnSelectionTest PRIVATE
         $<TARGET_PROPERTY:FastMD,INCLUDE_DIRECTORIES>)
     target_compile_definitions(MarkdownEditorColumnSelectionTest PRIVATE
@@ -1086,7 +1097,7 @@ if(FASTMD_BUILD_TESTS)
 
     qt_add_executable(MarkdownEditorLinkTest
         tests/MarkdownEditorLinkTest.cpp
-        ${_workspace_test_sources})
+        $<TARGET_OBJECTS:FastMDTestObjects>)
     target_include_directories(MarkdownEditorLinkTest PRIVATE
         $<TARGET_PROPERTY:FastMD,INCLUDE_DIRECTORIES>)
     target_compile_definitions(MarkdownEditorLinkTest PRIVATE
@@ -1100,7 +1111,7 @@ if(FASTMD_BUILD_TESTS)
     # Runs from the build directory for the preview/ assets.
     qt_add_executable(PreviewLinkActivationTest
         tests/PreviewLinkActivationTest.cpp
-        ${_workspace_test_sources})
+        $<TARGET_OBJECTS:FastMDTestObjects>)
     target_include_directories(PreviewLinkActivationTest PRIVATE
         $<TARGET_PROPERTY:FastMD,INCLUDE_DIRECTORIES>)
     target_compile_definitions(PreviewLinkActivationTest PRIVATE
@@ -1114,7 +1125,7 @@ if(FASTMD_BUILD_TESTS)
 
     qt_add_executable(MarkdownEditorPageBreakTest
         tests/MarkdownEditorPageBreakTest.cpp
-        ${_workspace_test_sources})
+        $<TARGET_OBJECTS:FastMDTestObjects>)
     target_include_directories(MarkdownEditorPageBreakTest PRIVATE
         $<TARGET_PROPERTY:FastMD,INCLUDE_DIRECTORIES>)
     target_compile_definitions(MarkdownEditorPageBreakTest PRIVATE
@@ -1126,7 +1137,7 @@ if(FASTMD_BUILD_TESTS)
 
     qt_add_executable(MarkdownEditorSmoothScrollTest
         tests/MarkdownEditorSmoothScrollTest.cpp
-        ${_workspace_test_sources})
+        $<TARGET_OBJECTS:FastMDTestObjects>)
     target_include_directories(MarkdownEditorSmoothScrollTest PRIVATE
         $<TARGET_PROPERTY:FastMD,INCLUDE_DIRECTORIES>)
     target_compile_definitions(MarkdownEditorSmoothScrollTest PRIVATE
@@ -1138,7 +1149,7 @@ if(FASTMD_BUILD_TESTS)
 
     qt_add_executable(PreferencesNavigationTest
         tests/PreferencesNavigationTest.cpp
-        ${_workspace_test_sources})
+        $<TARGET_OBJECTS:FastMDTestObjects>)
     target_include_directories(PreferencesNavigationTest PRIVATE
         $<TARGET_PROPERTY:FastMD,INCLUDE_DIRECTORIES>)
     target_compile_definitions(PreferencesNavigationTest PRIVATE
@@ -1151,7 +1162,7 @@ if(FASTMD_BUILD_TESTS)
 
     qt_add_executable(MarkdownEditorHeadingTest
         tests/MarkdownEditorHeadingTest.cpp
-        ${_workspace_test_sources})
+        $<TARGET_OBJECTS:FastMDTestObjects>)
     target_include_directories(MarkdownEditorHeadingTest PRIVATE
         $<TARGET_PROPERTY:FastMD,INCLUDE_DIRECTORIES>)
     target_compile_definitions(MarkdownEditorHeadingTest PRIVATE
@@ -1164,7 +1175,7 @@ if(FASTMD_BUILD_TESTS)
 
     qt_add_executable(MarkdownEditorPasteTest
         tests/MarkdownEditorPasteTest.cpp
-        ${_workspace_test_sources})
+        $<TARGET_OBJECTS:FastMDTestObjects>)
     target_include_directories(MarkdownEditorPasteTest PRIVATE
         $<TARGET_PROPERTY:FastMD,INCLUDE_DIRECTORIES>)
     target_compile_definitions(MarkdownEditorPasteTest PRIVATE
@@ -1177,7 +1188,7 @@ if(FASTMD_BUILD_TESTS)
 
     qt_add_executable(MainToolbarMenusTest
         tests/MainToolbarMenusTest.cpp
-        ${_workspace_test_sources})
+        $<TARGET_OBJECTS:FastMDTestObjects>)
     target_include_directories(MainToolbarMenusTest PRIVATE
         $<TARGET_PROPERTY:FastMD,INCLUDE_DIRECTORIES>)
     target_compile_definitions(MainToolbarMenusTest PRIVATE
@@ -1190,7 +1201,7 @@ if(FASTMD_BUILD_TESTS)
 
     qt_add_executable(PdfFindOverlayTest
         tests/PdfFindOverlayTest.cpp
-        ${_workspace_test_sources})
+        $<TARGET_OBJECTS:FastMDTestObjects>)
     target_include_directories(PdfFindOverlayTest PRIVATE
         $<TARGET_PROPERTY:FastMD,INCLUDE_DIRECTORIES>)
     target_compile_definitions(PdfFindOverlayTest PRIVATE
@@ -1202,7 +1213,7 @@ if(FASTMD_BUILD_TESTS)
 
     qt_add_executable(SourceControlPanelTeardownTest
         tests/SourceControlPanelTeardownTest.cpp
-        ${_workspace_test_sources})
+        $<TARGET_OBJECTS:FastMDTestObjects>)
     target_include_directories(SourceControlPanelTeardownTest PRIVATE
         $<TARGET_PROPERTY:FastMD,INCLUDE_DIRECTORIES>)
     target_compile_definitions(SourceControlPanelTeardownTest PRIVATE
