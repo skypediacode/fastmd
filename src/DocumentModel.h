@@ -99,6 +99,18 @@ public:
     bool isUndecodable() const { return m_undecodable; }
     void setUndecodable(bool undecodable) { m_undecodable = undecodable; }
 
+    // The file was deleted or moved away while open, so the tab may hold the
+    // only copy: it counts as unsaved. `cleanRevision` is the edit revision a
+    // saved tab had then; without newer edits it is clean again once the file
+    // returns.
+    bool isFileMissing() const { return m_fileMissing; }
+    std::optional<quint64> cleanRevisionWhenMissing() const { return m_cleanRevisionWhenMissing; }
+    void setFileMissing(bool missing, std::optional<quint64> cleanRevision = {})
+    {
+        m_fileMissing = missing;
+        m_cleanRevisionWhenMissing = cleanRevision;
+    }
+
     bool isTextLocked() const { return m_bundled || m_undecodable; }
 
     // Distinguishes the User Guide from Release Notes from What's New: all
@@ -159,6 +171,8 @@ private:
     std::optional<GitDiffSpec> m_diffSpec;
     bool    m_bundled      = false;
     bool    m_undecodable  = false;
+    bool    m_fileMissing  = false;
+    std::optional<quint64> m_cleanRevisionWhenMissing;
     QString m_bundledKind;
     bool    m_readingModeOverride = false;
     bool    m_dirty        = false;

@@ -1215,6 +1215,7 @@ bool MainWindow::saveDocument(int tabIndex, bool forceDialog)
     pg->model->setFilePath(path);
     pg->editor->setDocumentPath(path);
     setUndecodable(pg, false);
+    pg->model->setFileMissing(false);
     refreshDocumentLanguageForPath(pg);
     m_lastSaveFolder = QFileInfo(path).absolutePath();
     pg->model->setDirty(false);
@@ -1491,8 +1492,10 @@ void MainWindow::processExternalFileChange(const QString& path)
         if (m_watcher && m_watcher->files().contains(path))
             m_watcher->removePath(path);
         forgetFileIdentity(path);
+        markFileMissing(idx, pg);
         return;
     }
+    clearFileMissing(idx, pg);
 
     if (pg->model->editorMode() == EditorMode::Image) {
         if (!m_watcher || !m_watcher->files().contains(path))
@@ -1564,6 +1567,44 @@ void MainWindow::processExternalFileChange(const QString& path)
 
     if (!alreadyFlagged)
         showExternalConflictDialog(pg->model, path);
+}
+
+// ---------------------------------------------------------------------------
+// No Auto Save: it would recreate a file the user meant to delete.
+void MainWindow::markFileMissing(int index, TabPage* page)
+{
+    DocumentModel* model = page->model;
+    if (model->isViewer() || model->isTextLocked() || model->isFileMissing())
+        return;
+    model->setFileMissing(true, model->isDirty() ? std::nullopt
+                                                 : std::optional(m_editRevisions.value(model)));
+    if (QTimer* timer = m_autoSaveTimers.value(model))
+        timer->stop();
+    model->setDirty(true);
+    page->editor->document()->setModified(true);
+    m_tabs->refreshTitle(index);
+    if (index == m_tabs->currentIndex())
+        updateWindowTitle();
+    statusBar()->showMessage(tr("%1 was deleted or moved. Save the document to keep it.")
+                                 .arg(model->displayName()), 8000);
+}
+
+void MainWindow::clearFileMissing(int index, TabPage* page)
+{
+    DocumentModel* model = page->model;
+    if (!model->isFileMissing())
+        return;
+    const auto cleanRevision = model->cleanRevisionWhenMissing();
+    model->setFileMissing(false);
+    if (cleanRevision && *cleanRevision == m_editRevisions.value(model)) {
+        model->setDirty(false);
+        page->editor->document()->setModified(false);
+        m_tabs->refreshTitle(index);
+        if (index == m_tabs->currentIndex())
+            updateWindowTitle();
+    } else {
+        scheduleAutoSave(model);
+    }
 }
 
 // ---------------------------------------------------------------------------

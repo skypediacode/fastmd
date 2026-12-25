@@ -390,6 +390,13 @@ void MainWindow::attachRestoredFileWatchers()
         if (!watcher->files().contains(path))
             missing.append(path);
     }
+    // Same coverage as watchFile(), added in one batch.
+    for (const QString& path : std::as_const(paths)) {
+        const QString directory = QFileInfo(path).absolutePath();
+        if (!watcher->directories().contains(directory) && !missing.contains(directory))
+            missing.append(directory);
+        rememberFileIdentity(path);
+    }
     if (!missing.isEmpty())
         watcher->addPaths(missing);
     for (const QString& path : std::as_const(changedPaths))

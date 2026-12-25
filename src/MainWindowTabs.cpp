@@ -2666,9 +2666,10 @@ bool MainWindow::confirmClose(int tabIndex)
     ThemedMessageBox box(this);
     box.setIcon(QMessageBox::Question);
     box.setWindowTitle(tr("Unsaved Changes"));
-    box.setText(
-        tr("'%1' has unsaved changes.\nSave before closing?")
-            .arg(pg->model->displayName()));
+    box.setText((pg->model->isFileMissing()
+                     ? tr("'%1' was deleted or moved on disk.\nSave it before closing?")
+                     : tr("'%1' has unsaved changes.\nSave before closing?"))
+                    .arg(pg->model->displayName()));
     box.setStandardButtons(QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
     box.setDefaultButton(QMessageBox::Save);
     if (auto* layout = qobject_cast<QGridLayout*>(box.layout())) {
@@ -2966,7 +2967,15 @@ void MainWindow::onWorkspacePathsDeleted(const QStringList& paths)
                     return tabKey == deletedKey
                         || tabKey.startsWith(deletedKey + QLatin1Char('/'));
                 });
-            if (deleted)
+            if (!deleted)
+                continue;
+            // The Recycle Bin has the file as saved, not the edits since.
+            const DocumentModel* model = page->model;
+            const bool onlyMissing = model->isFileMissing() && model->cleanRevisionWhenMissing()
+                && *model->cleanRevisionWhenMissing() == window->m_editRevisions.value(page->model);
+            if (model->isDirty() && !onlyMissing)
+                window->markFileMissing(i, page);
+            else
                 window->discardTabForDuplicate(i);
         }
 

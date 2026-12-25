@@ -470,6 +470,8 @@ private:
     void forgetFileIdentity(const QString& path);
     QString renamedFilePath(const QString& oldPath) const;
     void setUndecodable(TabPage* page, bool undecodable);
+    void markFileMissing(int index, TabPage* page);
+    void clearFileMissing(int index, TabPage* page);
     void reloadDocumentSilently(int index, TabPage* page, const QByteArray& diskBytes);
     void clearExternalConflict(DocumentModel* model);
     void showExternalConflictDialog(DocumentModel* model, const QString& path);

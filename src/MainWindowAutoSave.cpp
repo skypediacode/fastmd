@@ -51,7 +51,7 @@ void MainWindow::onAutoSaveTimeout(DocumentModel* model)
     const QString text = page->editor->toPlainText();
     if (m_crashRecoveryEnabled)
         writeRecoverySnapshot(model, text, revision);
-    if (model->filePath().isEmpty() || !m_autoSaveEnabled)
+    if (model->filePath().isEmpty() || !m_autoSaveEnabled || model->isFileMissing())
         return;
     // Never let Auto Save silently overwrite a file that changed externally
     // while this tab has unsaved edits; the conflict dialog resumes Auto

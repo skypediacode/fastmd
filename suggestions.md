@@ -63,7 +63,7 @@ Listed in implementation order.
 | QA-01 | There is no single command to run the tests | Medium | Medium | Done |
 | QA-02 | Fifteen tests each compile the whole application | Medium | Low | Done |
 | DAT-03 | Failed exports and image saves can look successful or destroy the old file | Medium | Low | Done |
-| DAT-04 | Text can be lost when an open file is deleted | Medium | Medium | Open |
+| DAT-04 | Text can be lost when an open file is deleted | Medium | Medium | Done |
 | DAT-05 | A second FastMD process offers or deletes the first one's recovery files | Medium | Low | Done |
 | REL-02 | A failed export is not reported when another export is running | Medium | Low | Done |
 | SEC-07 | Exported mind maps load scripts from a third-party server | Medium | Low | Open |
@@ -279,7 +279,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 
 ### DAT-04: Text can be lost when an open file is deleted
 
-- **Status:** Open
+- **Status:** Done
 - **Category:** Data integrity (confirmed problem)
 - **Priority:** Medium. **Complexity:** Medium. **Depends on:** None
 - **Current behavior:** If another program deletes a file that is open in FastMD, the tab still looks saved. Closing it discards the only copy without a question. Deleting a file in the Workspace panel closes its tab even when it has unsaved changes, and the Recycle Bin copy does not contain them.
@@ -290,6 +290,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 - **Risks:** Auto Save must not recreate a file the user deleted on purpose.
 - **Acceptance:** Closing a tab whose file was deleted asks first. A checkout that replaces the file reloads quietly.
 - **Verification:** Window-level tests with real files.
+- **Result:** A tab whose file was deleted or moved away counts as unsaved, so closing asks, and says why. It becomes clean again when the file returns, and shows the new version if that differs. Auto Save does not bring a deleted file back. A deletion in the Workspace panel keeps tabs with unsaved changes open. Also fixed: tabs restored at startup did not notice files replaced or renamed by other programs. Covered by `DocumentFileTest` with real files.
 
 ### DAT-05: A second FastMD process offers or deletes the first one's recovery files
 
