@@ -409,6 +409,10 @@ if(FASTMD_BUILD_TESTS)
     target_include_directories(GitParsingTest PRIVATE src)
     target_link_libraries(GitParsingTest PRIVATE Qt6::Core)
 
+    add_executable(GitRunnerSafetyTest tests/GitRunnerSafetyTest.cpp src/GitRunner.cpp)
+    target_include_directories(GitRunnerSafetyTest PRIVATE src)
+    target_link_libraries(GitRunnerSafetyTest PRIVATE Qt6::Core)
+
     add_executable(WorkspaceTextSearchTest tests/WorkspaceTextSearchTest.cpp
         src/WorkspaceTextSearch.cpp)
     target_include_directories(WorkspaceTextSearchTest PRIVATE src)

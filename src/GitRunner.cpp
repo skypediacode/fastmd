@@ -38,9 +38,14 @@ const QString& gitProgram()
     return path;
 }
 
+// The repository's own configuration may come from someone else, and FastMD runs
+// status and diff without being asked: no command from it may start here.
+// Clean/smudge filters stay, or Git LFS and git-crypt files would look changed.
 QStringList commonArgs()
 {
     return { QStringLiteral("--no-pager"),
+             QStringLiteral("-c"), QStringLiteral("core.fsmonitor=false"),
+             QStringLiteral("-c"), QStringLiteral("log.showSignature=false"),
              QStringLiteral("-c"), QStringLiteral("color.ui=false"),
              QStringLiteral("-c"), QStringLiteral("core.quotepath=false") };
 }

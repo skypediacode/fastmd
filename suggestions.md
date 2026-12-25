@@ -56,7 +56,7 @@ Listed in implementation order.
 | SEC-03 | Event handlers in Markdown raw HTML run in the live preview | High | Low | Done |
 | SEC-04 | PDF export connects to network shares named in a document | High | Medium | Open |
 | SEC-05 | Programs planted beside a document can be run by FastMD | High | Low | Done |
-| SEC-06 | Viewing a repository can run commands from its configuration | High | Low | Open |
+| SEC-06 | Viewing a repository can run commands from its configuration | High | Low | Done |
 | DAT-02 | Files that are not Unicode are damaged when saved | High | Medium | Open |
 | UX-01 | A restored terminal takes the keyboard at startup | High | Low | Open |
 | REL-01 | The preview and terminal stay blank after a WebView2 crash | High | Medium | Open |
@@ -172,7 +172,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 
 ### SEC-06: Viewing a repository can run commands from its configuration
 
-- **Status:** Open
+- **Status:** Done
 - **Category:** Security (confirmed problem)
 - **Priority:** High. **Complexity:** Low. **Depends on:** None
 - **Current behavior:** Opening Source Control on a folder runs `git status` automatically. A repository's own `.git/config` can name a program for Git to run at that point.
@@ -183,6 +183,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 - **Risks:** Very large repositories that use the file monitor get a slower status. Clean/smudge filters, which Git LFS needs, are still honored.
 - **Acceptance:** The test repository's commands do not run on status or diff. Results are unchanged.
 - **Verification:** Automated test that creates such a repository.
+- **Result:** `core.fsmonitor`, external diff programs, text conversion programs and signature checks from a repository's configuration no longer run. `GitRunnerSafetyTest` sets the first three in a real repository and checks status and diff. **Remaining risk:** clean/smudge filters named in a repository's own configuration still run, as in every Git client. Blocking them would make files protected by git-crypt or Git LFS look changed, and could commit them unencrypted. Hooks run only for actions the user starts, such as commit.
 
 ### DAT-02: Files that are not Unicode are damaged when saved
 

@@ -3701,12 +3701,14 @@ void MainWindow::loadGitDiffInto(TabPage* page)
         QStringList args;
         if (captured.source == GitDiffSpec::Commit) {
             args = { QStringLiteral("show"), QStringLiteral("--no-color"),
+                     QStringLiteral("--no-ext-diff"), QStringLiteral("--no-textconv"),
                      QStringLiteral("-U3"), QStringLiteral("--format="),
                      captured.commitHash, QStringLiteral("--"), captured.path };
             return GitRunner::run(captured.repoRoot, args).out;
         }
 
         args = { QStringLiteral("diff"), QStringLiteral("--no-color"),
+                 QStringLiteral("--no-ext-diff"), QStringLiteral("--no-textconv"),
                  QStringLiteral("-U3") };
         if (captured.source == GitDiffSpec::Index)
             args << QStringLiteral("--cached");
@@ -3720,6 +3722,7 @@ void MainWindow::loadGitDiffInto(TabPage* page)
             const GitRunner::Result intent = GitRunner::run(
                 captured.repoRoot,
                 { QStringLiteral("diff"), QStringLiteral("--no-color"),
+                  QStringLiteral("--no-ext-diff"), QStringLiteral("--no-textconv"),
                   QStringLiteral("-U3"), QStringLiteral("--no-index"),
                   QStringLiteral("--"), QStringLiteral("/dev/null"), captured.path });
             if (!intent.out.trimmed().isEmpty())
