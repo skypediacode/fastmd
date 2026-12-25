@@ -435,12 +435,16 @@ QString decodedValue(QString value, bool css)
     }
     if (css && value.contains(QLatin1Char('\\'))) {
         static const QRegularExpression escape(QStringLiteral("\\\\([0-9a-fA-F]{1,6})\\s?"));
-        for (QRegularExpressionMatch m; (m = escape.match(value)).hasMatch();) {
+        QString out;
+        qsizetype last = 0;
+        for (auto it = escape.globalMatch(value); it.hasNext();) {
+            const QRegularExpressionMatch m = it.next();
             const uint code = m.captured(1).toUInt(nullptr, 16);
-            // Never a backslash, which could start the next escape.
-            const QChar c = code == u'\\' || code >= 0x10000 ? QChar(u'/') : QChar(char16_t(code));
-            value.replace(m.capturedStart(), m.capturedLength(), c);
+            out += QStringView(value).sliced(last, m.capturedStart() - last);
+            out += code < 0x10000 ? QChar(char16_t(code)) : QChar(u'?');
+            last = m.capturedEnd();
         }
+        value = out + QStringView(value).sliced(last);
     }
     // URL parsers drop these wherever they stand.
     value.remove(QLatin1Char('\t')).remove(QLatin1Char('\n')).remove(QLatin1Char('\r'));

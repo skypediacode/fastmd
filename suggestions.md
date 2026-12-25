@@ -159,7 +159,7 @@ was read. "Improvement" means the current behavior is intended but can be better
 - **Risks:** Documents stored on a network share must keep their images.
 - **Acceptance:** The proof image is not loaded. A document on a share still shows images from that share.
 - **Verification:** Automated test with a loopback share, skipped where that is unavailable.
-- **Result:** All export formats were affected, not only PDF, and so were printing and Browser Preview. Before any of them starts, FastMD now looks for images, styles and other resources on network servers and asks, with the same wording as for links. The command line has nobody to ask, so it stops with a message naming the server. Images on the document's own server are used without a question. Rewriting `//host/image` as a web address was dropped: it would break documents that really use a share. `LinkNavigationTest` covers 30 ways to write such an address, including encoded ones.
+- **Result:** All export formats were affected, not only PDF, and so were printing and Browser Preview. Before any of them starts, FastMD now looks for images, styles and other resources on network servers and asks, with the same wording as for links. The command line has nobody to ask, so it stops with a message naming the server. Images on the document's own server are used without a question. Rewriting `//host/image` as a web address was dropped: it would break documents that really use a share. `LinkNavigationTest` covers 30 ways to write such an address, including encoded ones. The check reads the document in one pass, so a crafted one cannot delay the export.
 
 ### SEC-05: Programs planted beside a document can be run by FastMD
 

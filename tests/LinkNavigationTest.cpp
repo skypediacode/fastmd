@@ -5,6 +5,7 @@
 #include "MarkdownToc.h"
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QTemporaryDir>
 
@@ -339,6 +340,21 @@ void testResourceServers()
     CHECK(servers("<img src=\"//NAS/s/a.png\"><img src=\"//evil/a.png\">", QStringLiteral("//nas/docs/a.md")) == evil);
 }
 
+// Runs before every export, on text that may come from anyone.
+void testManyEscapes()
+{
+    const QString own = QStringLiteral("C:/docs/a.md");
+    const QString many = QStringLiteral("\\61 ").repeated(200000);
+    QElapsedTimer timer;
+    timer.start();
+    CHECK(LinkNavigation::resourceServers(QStringLiteral("<p style=\"") + many + QStringLiteral("\">"), own).isEmpty());
+    CHECK(LinkNavigation::resourceServers(QStringLiteral("<style>") + many
+              + QStringLiteral(" x{background:url(\\2f\\2fhost/a.png)}</style>"), own) == QStringList { QStringLiteral("host") });
+    CHECK(LinkNavigation::resourceServers(QStringLiteral("<style>x{background:url(\\5c\\5chost/a.png)}</style>"), own)
+          == QStringList { QStringLiteral("host") });
+    CHECK(timer.elapsed() < 2000);
+}
+
 void testFragments()
 {
     const QString text = QStringLiteral(
@@ -372,6 +388,7 @@ int main()
     testPdfPages();
     testFileActions();
     testResourceServers();
+    testManyEscapes();
     testFragments();
     std::printf("LinkNavigationTest: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
