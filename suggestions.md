@@ -68,12 +68,14 @@ Listed in implementation order.
 | DAT-05 | A second FastMD process offers or deletes the first one's recovery files | Medium | Low | Done |
 | REL-02 | A failed export is not reported when another export is running | Medium | Low | Done |
 | SEC-07 | Exported mind maps load scripts from a third-party server | Medium | Low | Done |
+| SEC-08 | The bundled Mermaid has known vulnerabilities | Medium | Low | Done |
 | UX-02 | `fastmd new-file.md` does nothing useful | Medium | Low | Done |
 | UX-03 | Print and browser preview share fixed temporary files | Low | Low | Done |
 | UX-04 | Changing only the case of a file name is refused in the Workspace | Low | Low | Done |
 | UX-05 | Panel buttons have no name for screen readers | Low | Low | Done |
 | REL-03 | A merge in progress is not detected in Git worktrees | Low | Low | Done |
 | BLD-01 | Build dependencies are downloaded without verification | Low | Low | Done |
+| BLD-02 | An unused, broken source file is in the repository | Low | Low | Deferred |
 
 Security and data loss come first, by priority. QA-01 comes before the medium
 items so that the rest can be checked with one command. SEC-04 and UX-03 build on
@@ -354,6 +356,21 @@ was read. "Improvement" means the current behavior is intended but can be better
 - **Verification:** Test on the generated HTML, and a headless render of it.
 - **Result:** The scripts and styles are now part of the exported file; math support is included only if the document may contain math. A map with math is 1.7 MB. `MarkdownCompatibilityTest` checks that no external file is named. An exported map with math was rendered in headless Edge with all network names blocked and looked right. The mind map inside FastMD does not use this page and is unchanged.
 
+### SEC-08: The bundled Mermaid has known vulnerabilities
+
+- **Status:** Done
+- **Category:** Security (confirmed problem), found during implementation
+- **Priority:** Medium. **Complexity:** Low. **Depends on:** None
+- **Current behavior:** Mermaid 11.16.0 has five published vulnerabilities. With two of them, a document can make the preview hang; the others allow style injection and changes to shared script objects.
+- **Evidence:** OSV database: GHSA-2v8p-3f2j-5mp7, GHSA-3rrr-jr9j-h3q3, GHSA-6x64-9x62-f2gx, GHSA-c4c3-pg64-4m4v, GHSA-rhh3-jpg6-66xh.
+- **Cause:** The fixes were published after the bundled version.
+- **Proposal:** Update to 11.16.1, the smallest version with the fixes.
+- **Benefit:** Documents from others cannot use these faults.
+- **Risks:** Diagrams could look different.
+- **Acceptance:** No known vulnerability in the bundled version, and diagrams look the same.
+- **Verification:** Compare exported diagrams, run the preview and PDF tests.
+- **Result:** Updated to 11.16.1 from the official package, whose published hash was checked. PDFs of 16 kinds of diagrams are pixel-identical, apart from the random commit names in Git graphs. The other bundled libraries were checked as well, see "Unverified concerns".
+
 ### UX-02: `fastmd new-file.md` does nothing useful
 
 - **Status:** Done
@@ -444,6 +461,20 @@ was read. "Improvement" means the current behavior is intended but can be better
 - **Verification:** Configure and build both architectures.
 - **Result:** The SDK package is checked by SHA-256, and the three Git dependencies are named by commit. The hash belongs to a package that is identical, file by file, to the one already in use, and the commits are the ones the upstream version tags point to. Configuring with a wrong hash fails.
 
+### BLD-02: An unused, broken source file is in the repository
+
+- **Status:** Deferred. Deleting a file is the owner's decision.
+- **Category:** Maintenance (confirmed problem), found during implementation
+- **Priority:** Low. **Complexity:** Low. **Depends on:** None
+- **Current behavior:** `src/test_paste.cpp` is a small paste experiment. It is not part of the build and could not be compiled, because its quotation marks are doubled.
+- **Evidence:** No reference in `CMakeLists.txt` or elsewhere. `MarkdownEditorPasteTest` covers pasting.
+- **Cause:** Most likely left over from a manual test.
+- **Proposal:** Delete it.
+- **Benefit:** Less confusion.
+- **Risks:** None. Git keeps the content.
+- **Acceptance:** The file is gone and everything builds.
+- **Verification:** Build.
+
 ## Reviewed, no change recommended
 
 | Area | Finding |
@@ -462,8 +493,12 @@ was read. "Improvement" means the current behavior is intended but can be better
 
 These were not reproduced and are not scheduled.
 
-- **Bundled web libraries.** Versions were noted (Mermaid 11.16.0 with DOMPurify
-  3.4.0, highlight.js 11.9.0, D3 7.8.5), but not checked against vulnerability
-  databases. SEC-01 to SEC-03 limit what a flaw in them could do.
+- **Bundled web libraries.** Checked against the OSV database on 2026-12-25.
+  highlight.js 11.9.0, D3 7.8.5, Markmap 0.18.12 and xterm.js 5.5.0 have no
+  entries. KaTeX
+  0.16.11 has two, for its `trust` option, which FastMD does not use, and for
+  pages that are already compromised. DOMPurify 3.4.0 inside Mermaid has
+  several, mostly for modes that the bundled Mermaid never switches on. Newer
+  versions of both can come with a normal library update.
 - **Real hardware.** Arm64 can be built but not run here. Mixed-DPI changes,
   screen readers, Store installation and upgrades were not tested.

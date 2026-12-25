@@ -74,7 +74,7 @@ LicensesDialog::LicensesDialog(QWidget* parent)
         { QStringLiteral("highlight.js"), tr("bundled"), QStringLiteral("BSD 3-Clause License"),
           QStringLiteral("https://highlightjs.org"),
           QStringLiteral(":/licenses/highlightjs-BSD-3-Clause.txt") },
-        { QStringLiteral("Mermaid"), QStringLiteral("11.16.0"), QStringLiteral("MIT License"),
+        { QStringLiteral("Mermaid"), QStringLiteral("11.16.1"), QStringLiteral("MIT License"),
           QStringLiteral("https://mermaid.js.org"),
           QStringLiteral(":/licenses/mermaid-MIT.txt") },
         { QStringLiteral("Markmap"), QStringLiteral("0.18.12"), QStringLiteral("MIT License"),
