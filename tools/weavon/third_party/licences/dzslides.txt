@@ -1,8 +1,8 @@
 The dzslides template of Pandoc contains JavaScript and CSS from Paul Rouget's
 dzslides template (https://github.com/paulrouget/dzslides). The template is
-equal to the file data/dzslides/template.html of Pandoc 3.14.
+equal to the file data/dzslides/template.html of Pandoc 3.15.
 
-COPYRIGHT of Pandoc 3.14 says:
+COPYRIGHT of Pandoc 3.15 says:
 "Released under the Do What the Fuck You Want To Public License." It does not
 name a version. The text below is the WTFPL version 2 text
 (http://www.wtfpl.net/).

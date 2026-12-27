@@ -308,23 +308,6 @@ New-Item -ItemType Directory -Path "$DistDir\tools\weavon" -Force | Out-Null
 Copy-Item "tools\weavon\*" -Destination "$DistDir\tools\weavon" -Recurse
 Copy-Item $WeavonExe -Destination "$DistDir\tools\weavon\weavon.exe" -Force
 Copy-Item $WeavonHashFile -Destination "$DistDir\tools\weavon\SHA256.txt" -Force
-# Windows starts Weavon as a separate process, so its DLL search starts in this
-# directory rather than the FastMD executable's directory.
-$rootRuntime = Join-Path $DistDir "vcruntime140.dll"
-$weavonRuntime = if ($Architecture -eq "arm64") {
-    Join-Path "tools\weavon-arm64" "vcruntime140.dll"
-} else {
-    $rootRuntime
-}
-if (!(Test-Path $weavonRuntime)) {
-    throw "Missing matching Weavon $Architecture runtime: $weavonRuntime"
-}
-$rootRuntimeHash = (Get-FileHash $rootRuntime -Algorithm SHA256).Hash.ToLowerInvariant()
-$weavonRuntimeHash = (Get-FileHash $weavonRuntime -Algorithm SHA256).Hash.ToLowerInvariant()
-if ($rootRuntimeHash -ne $weavonRuntimeHash) {
-    throw "Weavon runtime $weavonRuntime does not match the package vcruntime140.dll."
-}
-Copy-Item $weavonRuntime -Destination "$DistDir\tools\weavon\vcruntime140.dll" -Force
 $converters = @(Get-ChildItem "$DistDir\tools\weavon" -Recurse -File -Filter "*.exe")
 if ($converters.Count -ne 1 -or $converters[0].Name -ne "weavon.exe" -or
     (Get-PEMachine -Path $converters[0].FullName) -ne $expectedMachine) {

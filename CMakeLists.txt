@@ -870,7 +870,6 @@ add_dependencies(FastMD FastMDTerminalAssets)
 if(FASTMD_TARGET_ARCH STREQUAL "arm64")
     set(FASTMD_WEAVON_EXE "${CMAKE_SOURCE_DIR}/tools/weavon-arm64/weavon.exe")
     set(FASTMD_WEAVON_HASH "${CMAKE_SOURCE_DIR}/tools/weavon-arm64/SHA256.txt")
-    set(FASTMD_WEAVON_RUNTIME "${CMAKE_SOURCE_DIR}/tools/weavon-arm64/vcruntime140.dll")
 else()
     set(FASTMD_WEAVON_EXE "${CMAKE_SOURCE_DIR}/tools/weavon/weavon.exe")
     set(FASTMD_WEAVON_HASH "${CMAKE_SOURCE_DIR}/tools/weavon/SHA256.txt")
@@ -887,13 +886,10 @@ add_custom_command(TARGET FastMD POST_BUILD
             "$<TARGET_FILE_DIR:FastMD>/tools/weavon/SHA256.txt"
     COMMENT "Bundling Weavon document converter"
 )
-if(FASTMD_TARGET_ARCH STREQUAL "arm64")
+# Weavon before 0.3.3 needed a private VC runtime here; drop it from old trees.
 add_custom_command(TARGET FastMD POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${FASTMD_WEAVON_RUNTIME}"
-            "$<TARGET_FILE_DIR:FastMD>/tools/weavon/vcruntime140.dll"
-    COMMENT "Bundling the ARM64 Weavon Visual C++ runtime"
+    COMMAND ${CMAKE_COMMAND} -E rm -f "$<TARGET_FILE_DIR:FastMD>/tools/weavon/vcruntime140.dll"
 )
-endif()
 
 # Bundle the native AnyDoc wrapper used only by File > Import as Markdown. Like
 # Weavon, the executable is built by scripts/sync-bundled-tools.ps1 rather than

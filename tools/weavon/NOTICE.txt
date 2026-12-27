@@ -33,8 +33,5 @@ The build (CMakeLists.txt) and packaging script
 (scripts/build-and-create-portable-app.ps1) stage the matching architecture
 and these shared notices next to FastMD.exe as tools/weavon.
 
-ARM64 packages also stage the matching Microsoft Visual C++ 143 redistributable
-runtime `vcruntime140.dll` beside both FastMD.exe and weavon.exe. The runtime
-is copied from the official Visual Studio Build Tools ARM64 redist directory;
-it is not a third-party payload or a second Weavon executable. Its package
-layout and SHA-256 are checked by the packaging validator.
+weavon.exe links the Microsoft Visual C++ runtime statically on both
+architectures, so no vcruntime140.dll ships in tools/weavon.

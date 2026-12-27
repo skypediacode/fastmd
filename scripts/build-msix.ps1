@@ -585,40 +585,12 @@ function Test-PackageNativeDependencyClosure {
     $nativeFiles = @(Get-ChildItem $PackageDirectory -Recurse -File |
         Where-Object { $_.Extension -in @('.exe', '.dll') })
     $payloadByName = @{}
-    $payloadLocations = @{}
     foreach ($file in $nativeFiles) {
         $key = $file.Name.ToLowerInvariant()
         if ($payloadByName.ContainsKey($key)) {
-            if ($key -eq 'vcruntime140.dll') {
-                $rootCopy = Join-Path $PackageDirectory "vcruntime140.dll"
-                $weavonCopy = Join-Path $PackageDirectory "tools\weavon\vcruntime140.dll"
-                $copies = @($payloadLocations[$key]) + @($file.FullName) | Sort-Object -Unique
-                $allowedPaths = @($rootCopy, $weavonCopy) | ForEach-Object { [IO.Path]::GetFullPath($_).ToLowerInvariant() }
-                $copyPaths = $copies | ForEach-Object { [IO.Path]::GetFullPath($_).ToLowerInvariant() }
-                $exactLayout = $copyPaths.Count -eq 2 -and
-                    (($copyPaths | Where-Object { $_ -in $allowedPaths }).Count -eq 2)
-                $identical = $exactLayout
-                foreach ($copy in $copies) {
-                    $sameHash = (Get-FileHash $copies[0] -Algorithm SHA256).Hash -eq
-                        (Get-FileHash $copy -Algorithm SHA256).Hash
-                    $machine = Get-PeMachine -Path $copy
-                    $compatible = if ($TargetArchitecture -eq 'arm64') {
-                        $machine -eq 0xAA64
-                    } else {
-                        $machine -eq 0x8664
-                    }
-                    if (-not $sameHash -or -not $compatible) { $identical = $false }
-                }
-                if ($exactLayout -and $identical) {
-                    $payloadLocations[$key] = $copies
-                    continue
-                }
-                throw "Ambiguous or conflicting package DLL: $key copies do not match the exact root/tools/weavon layout, SHA-256, and $TargetArchitecture architecture."
-            }
             throw "Ambiguous package DLL resolution: $key appears in both $($payloadByName[$key]) and $($file.FullName)."
         }
         $payloadByName[$key] = $file.FullName
-        $payloadLocations[$key] = @($file.FullName)
     }
 
     # These are Windows/API-set dependencies, not package payloads. Everything
@@ -657,14 +629,13 @@ function Test-PackageNativeDependencyClosure {
                 continue
             }
 
-            $resolved = $payloadByName[$import]
-            if ($import -eq 'vcruntime140.dll' -and
-                $relativePath -match '^tools\\weavon\\') {
-                $resolved = Join-Path $PackageDirectory "tools\weavon\vcruntime140.dll"
-            } elseif ($import -eq 'vcruntime140.dll' -and
-                $relativePath -notmatch '^tools\\') {
-                $resolved = Join-Path $PackageDirectory "vcruntime140.dll"
+            # Weavon runs as its own process from tools\weavon, where the
+            # root copy of the VC runtime is not on its DLL search path.
+            if ($import -eq 'vcruntime140.dll' -and $relativePath -match '^tools\\weavon\\') {
+                $errors.Add("$relativePath must link the Visual C++ runtime statically.")
+                continue
             }
+            $resolved = $payloadByName[$import]
             $kind = Get-PeArchitectureKind -Linker $linker -Path $resolved -Machine (Get-PeMachine -Path $resolved)
             $compatible = if ($TargetArchitecture -eq 'arm64') {
                 $kind -in @('ARM64', 'ARM64X')

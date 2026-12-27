@@ -14,9 +14,9 @@ param(
     # (without its leading "v"). Change it together with the archive digest
     # below, copied from that release's SHA256SUMS.txt.
     # Releases: https://github.com/weavon/weavon/releases
-    [string]$WeavonVersion = "0.3.2",
-    [string]$WeavonArchiveSha256 = "92f5db52bcf80481eea0c924f81c9cc408882e97c93b972f79776dee196345d9",
-    [string]$WeavonCommit = "41bbdc4b3bd28f93251314496dbd6c2b802cecfb",
+    [string]$WeavonVersion = "0.3.3",
+    [string]$WeavonArchiveSha256 = "a163fe0473328bc8daeb3ae5b842a02f57607dd4573114a800489c69932d10b4",
+    [string]$WeavonCommit = "39604831f1d3eed8cd201f3ef252cf891015748b",
 
     # AnyDoc is a crates.io *library*, so there is no binary to download: this
     # pins the crate that tools\anydoc-wrapper compiles against, and the
@@ -135,42 +135,21 @@ function Sync-Weavon {
     Set-Pin $dir $WeavonVersion $exe
 }
 
-function Get-Arm64VCRuntime {
-    $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
-    $vsBase = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1
-    $runtime = Get-ChildItem (Join-Path $vsBase "VC\Redist\MSVC") -Directory -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' } |
-        Sort-Object { [version]$_.Name } -Descending |
-        ForEach-Object { Join-Path $_.FullName "arm64\Microsoft.VC143.CRT\vcruntime140.dll" } |
-        Where-Object { Test-Path $_ } |
-        Select-Object -First 1
-    if (-not $runtime) {
-        throw "Official ARM64 Microsoft VC143 redist runtime vcruntime140.dll was not found."
-    }
-    return $runtime
-}
-
 function Sync-Arm64Weavon {
     $dir = Join-Path $Root "tools\weavon-arm64"
     $exe = Join-Path $dir "weavon.exe"
     $hashFile = Join-Path $dir "SHA256.txt"
     $stamp = Join-Path $dir "VERSION.txt"
-    $runtime = Join-Path $dir "vcruntime140.dll"
-    $runtimeHashFile = Join-Path $dir "VCRUNTIME140.SHA256.txt"
-    if (!$Force -and (Test-Path $exe) -and (Test-Path $runtime) -and (Test-Path $runtimeHashFile) -and
-        (Get-Stamp $stamp) -eq "$WeavonVersion $WeavonCommit" -and
-        (Get-Stamp $hashFile) -eq (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant() -and
-        (Get-Stamp $runtimeHashFile) -eq (Get-FileHash $runtime -Algorithm SHA256).Hash.ToLowerInvariant()) {
-        Write-Host "  Weavon $WeavonVersion arm64 already built." -ForegroundColor DarkGray
-        return
+    # Weavon links the VC runtime statically since 0.3.3; drop the private copy
+    # an earlier sync left here.
+    foreach ($name in @("vcruntime140.dll", "VCRUNTIME140.SHA256.txt")) {
+        $old = Join-Path $dir $name
+        if (Test-Path $old) { Remove-Item $old -Force }
     }
-    $runtimeSource = Get-Arm64VCRuntime
     if (!$Force -and (Test-Path $exe) -and
         (Get-Stamp $stamp) -eq "$WeavonVersion $WeavonCommit" -and
         (Get-Stamp $hashFile) -eq (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()) {
-        Copy-Item $runtimeSource $runtime -Force
-        Set-Content $runtimeHashFile (Get-FileHash $runtime -Algorithm SHA256).Hash.ToLowerInvariant() -NoNewline
-        Write-Host "  Installed the matching ARM64 VC redist runtime for Weavon." -ForegroundColor Green
+        Write-Host "  Weavon $WeavonVersion arm64 already built." -ForegroundColor DarkGray
         return
     }
     $source = Join-Path $Root "build-weavon-source"
@@ -197,7 +176,7 @@ function Sync-Arm64Weavon {
     try {
         $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE ".cargo" }
         $env:WEAVON_ZOPFLI = "1"
-        $env:RUSTFLAGS = "-Cllvm-args=-homogeneous-prolog-epilog -Cllvm-args=-machine-outliner-reruns=1 -C link-arg=/OPT:REF -C link-arg=/OPT:ICF=5 -C link-arg=/INCREMENTAL:NO -C link-arg=/DEBUG:NONE --remap-path-prefix=$cargoHome\registry\src\= --remap-path-prefix=$source=w"
+        $env:RUSTFLAGS = "-Cllvm-args=-homogeneous-prolog-epilog -Cllvm-args=-machine-outliner-reruns=1 -C target-feature=+crt-static -C link-arg=/DELAYLOAD:ws2_32.dll -C link-arg=delayimp.lib -C link-arg=/OPT:REF -C link-arg=/OPT:ICF=5 -C link-arg=/INCREMENTAL:NO -C link-arg=/DEBUG:NONE --remap-path-prefix=$cargoHome\registry\src\= --remap-path-prefix=$source=w"
         & cargo "+$channel" build --locked --profile dist --target aarch64-pc-windows-msvc -p weavon-cli --bin weavon
         if ($LASTEXITCODE -ne 0) { throw "Weavon ARM64 build failed" }
     } finally {
@@ -211,12 +190,6 @@ function Sync-Arm64Weavon {
     Copy-Item $built $exe -Force
     Set-Content $stamp "$WeavonVersion $WeavonCommit" -NoNewline
     Set-Content $hashFile (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant() -NoNewline
-
-    $runtimeSource = Get-Arm64VCRuntime
-    Copy-Item $runtimeSource (Join-Path $dir "vcruntime140.dll") -Force
-    Set-Content (Join-Path $dir "VCRUNTIME140.SHA256.txt") (
-        Get-FileHash (Join-Path $dir "vcruntime140.dll") -Algorithm SHA256
-    ).Hash.ToLowerInvariant() -NoNewline
 }
 
 function Sync-AnyDoc {

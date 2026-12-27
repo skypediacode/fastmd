@@ -131,7 +131,7 @@ Reads both upstream release feeds and reports what you have pinned against
 what's available. Changes nothing.
 
 ```
-  Weavon  0.3.2 is current.
+  Weavon  0.3.3 is current.
   AnyDoc  0.2.5 is current.
 ```
 
@@ -140,9 +140,9 @@ what's available. Changes nothing.
 Open **`scripts\sync-bundled-tools.ps1`** and edit the param block at the top:
 
 ```powershell
-[string]$WeavonVersion = "0.3.2",   # https://github.com/weavon/weavon/releases
-[string]$WeavonArchiveSha256 = "92f5db52...", # SHA256SUMS.txt of that release
-[string]$WeavonCommit = "41bbdc4b3bd28f93251314496dbd6c2b802cecfb",
+[string]$WeavonVersion = "0.3.3",   # https://github.com/weavon/weavon/releases
+[string]$WeavonArchiveSha256 = "a163fe04...", # SHA256SUMS.txt of that release
+[string]$WeavonCommit = "39604831f1d3eed8cd201f3ef252cf891015748b",
 [string]$AnyDocVersion = "0.2.5",   # https://crates.io/crates/anydoc/versions
 ```
 
@@ -234,13 +234,13 @@ the only edit you make.
 
 - **Weavon x64** needs only a network connection. ARM64 additionally needs
   Git, the Rust version named in upstream's `rust-toolchain.toml` (1.99.1 for
-  v0.3.2) with the `aarch64-pc-windows-msvc` target, and the MSVC
+  v0.3.3) with the `aarch64-pc-windows-msvc` target, and the MSVC
   ARM64 cross compiler and Windows SDK. No Rust tooling ships to users.
 
-  The ARM64 sync uses upstream v0.3.2 commit
-  `41bbdc4b3bd28f93251314496dbd6c2b802cecfb`, default features, and the
+  The ARM64 sync uses upstream v0.3.3 commit
+  `39604831f1d3eed8cd201f3ef252cf891015748b`, default features, and the
   `dist` profile. It sets `WEAVON_ZOPFLI=1` and `RUSTFLAGS` to
-  `-Cllvm-args=-homogeneous-prolog-epilog -Cllvm-args=-machine-outliner-reruns=1 -C link-arg=/OPT:REF -C link-arg=/OPT:ICF=5 -C link-arg=/INCREMENTAL:NO -C link-arg=/DEBUG:NONE`, plus `--remap-path-prefix` for the Cargo registry
+  `-Cllvm-args=-homogeneous-prolog-epilog -Cllvm-args=-machine-outliner-reruns=1 -C target-feature=+crt-static -C link-arg=/DELAYLOAD:ws2_32.dll -C link-arg=delayimp.lib -C link-arg=/OPT:REF -C link-arg=/OPT:ICF=5 -C link-arg=/INCREMENTAL:NO -C link-arg=/DEBUG:NONE`, plus `--remap-path-prefix` for the Cargo registry
   and source folder (as upstream does, so the binary does not name the builder's
   profile), then runs:
 
@@ -251,21 +251,18 @@ the only edit you make.
   Default features since v0.3.2 include `pdf-edit`, `office-edit` and `index`,
   which FastMD does not call; they are kept so both architectures ship the same
   program. `build-weavon-source/` must be a git checkout or absent.
+  Upstream's own release recipe (`tools/measure/dist_build.py`) also rebuilds
+  the standard library with unstable options to shrink the binary; the ARM64
+  sync stays on stable Cargo and copies only its link behaviour (static C
+  runtime, delay-loaded `ws2_32.dll`).
   The script reads the toolchain from the checked-out source and stops with the
   `rustup toolchain install` command when it is missing. Reassess the release
   workflow and supported targets when upgrading Weavon.
-  This build's ARM64 executable SHA-256 is
-  `78764bcc9ec974eff0dda71f5360f134353e7adbd693a2c2f4e729b9089738af`;
-  `Get-FileHash tools\weavon-arm64\weavon.exe -Algorithm SHA256` verifies it.
-  Packaging includes the matching Microsoft VC143 redistributable
-  `vcruntime140.dll` beside the converter and also retains the identical copy
-  beside FastMD.exe for the normal application runtime. Both copies are
-  verified by SHA-256 and PE architecture (ARM64 runtime SHA-256
-  `d8a8513921544569837e400d37cc71302819967ae6defa932266a7ecb41dbaf9`);
-  the converter resolves its copy from its own executable directory, and the
-  application resolves the root copy from its own directory. Its other imports
-  are Windows system/API-set and universal CRT components, not additional
-  third-party dependencies.
+  The ARM64 executable's SHA-256 is recorded in `tools\weavon-arm64\SHA256.txt`.
+  Since 0.3.3 the converter links the Visual C++ runtime statically on both
+  architectures, so no private `vcruntime140.dll` ships in `tools\weavon\`
+  (FastMD keeps its own copy beside `FastMD.exe`). The MSIX validator rejects a
+  converter that imports it.
 
   Packaging checks the executable hash and PE machine type. Re-run
   `sync-bundled-tools.ps1 -Tool weavon -Architecture arm64` after changing
@@ -293,7 +290,7 @@ Most upgrades are boring. These are the ones that aren't.
 The release has no `x86_64-pc-windows-msvc.zip` asset, the version doesn't
 exist, or the pinned hash was not updated with the version. Check the
 [releases page](https://github.com/weavon/weavon/releases) — the tag carries a
-`v` prefix (`v0.3.2`) and `SHA256SUMS.txt` lists the archive hash.
+`v` prefix (`v0.3.3`) and `SHA256SUMS.txt` lists the archive hash.
 
 ### Weavon: a new version changes output
 
@@ -336,7 +333,7 @@ highlighting added about 0.09 s and display-math splitting added about 4.2 s.
 Documents without these markers skip both Lua passes and the display-math
 preprocessor.
 
-Weavon v0.3.2 uses Windows' `curl.exe` to download images. Export runs on the
+Weavon v0.3.3 uses `curl.exe` from `PATH` (Windows ships one) to download images. Export runs on the
 export thread pool. On application shutdown or converter timeout, FastMD stops
 the converter and its downloaders and discards staged output. Failed downloads
 can still produce a document with missing images. Weavon's warnings are logged
@@ -350,9 +347,13 @@ image sources before the writer sees them; `TypstExportTest` checks the request
 that reaches the server. One case changed for the worse, as in Pandoc: a file
 literally named with `%20` is found only when referenced as `%2520`.
 
-Checked against v0.3.2 and still needed: the RTF and ODT table patches, the RTF
-`<mark>` sentinel, and the `\displaystyle`, nested `\frac` and `#divider()`
-handling in `resources/typst/`.
+Checked against v0.3.3 and still needed: the RTF and ODT table patches, the RTF
+`<mark>` sentinel, and the `\displaystyle` and `#divider()` handling in
+`resources/typst/`. The nested `\frac` rewrite was removed: 0.3.3 brackets
+nested fractions itself (guarded by `TypstExportTest`).
+
+Since v0.3.3 (Pandoc 3.15 output) LaTeX, Plain Text, RTF, EPUB and ODT keep the
+line breaks inside display math, and metadata keeps source key order.
 
 ### Rolling back to Pandoc
 

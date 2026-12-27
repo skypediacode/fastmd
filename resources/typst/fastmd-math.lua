@@ -243,13 +243,6 @@ end
 COMMAND.tfrac = wrapper(2, function(a, b)
   return slot("inline(frac(" .. typst(a) .. ", " .. typst(b) .. "))")
 end)
--- The converter writes a/(b/c) without the brackets, which reads as (a/b)/c.
-COMMAND.frac = function(tex, i)
-  local a, middle = argument(tex, i)
-  local b, stop = argument(tex, middle)
-  if not b:match("^%s*\\[dtc]?frac") then return "\\frac{" .. M.expand(a) .. "}{" .. M.expand(b) .. "}", stop end
-  return slot("frac(" .. typst(a) .. ", " .. typst(b) .. ")"), stop
-end
 COMMAND.dbinom = wrapper(2, function(a, b)
   return slot("display(binom(" .. typst(a) .. ", " .. typst(b) .. "))")
 end)
