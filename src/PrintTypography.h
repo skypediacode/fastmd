@@ -14,7 +14,7 @@ namespace PrintTypography {
 inline constexpr QLatin1StringView FontSizeKey{"print/fontSize"};
 
 inline constexpr int ScreenFontSize = 16;
-inline constexpr int DefaultFontSize = 13;
+inline constexpr int DefaultFontSize = 14;
 inline constexpr std::array<int, 8> FontSizePresets{10, 11, 12, 13, 14, 15, 16, 18};
 
 inline int normalizedFontSize(int size)
@@ -43,6 +43,18 @@ inline QString plainTextPrintCss(int fontSize)
 {
     return QStringLiteral("<style>@media print{body{zoom:1;}body>pre{font-size:%1px!important;}}</style>")
         .arg(normalizedFontSize(fontSize));
+}
+
+// Opens the browser's print dialog, placed at the end of <body>. A preview
+// shell page (data-fastmd-standalone) is still typesetting at that point and
+// says when it is done. A Plain Text page has no shell to say so.
+inline QString printDialogScript(const QString& nonce)
+{
+    return QStringLiteral(
+        "<script nonce='%1'>(function(){function p(){window.print();}"
+        "if(window.fastmdPreviewRendered||!document.documentElement.hasAttribute('data-fastmd-standalone'))p();"
+        "else window.addEventListener('fastmd-preview-rendered',p,{once:true});"
+        "})();</script>\n").arg(nonce);
 }
 
 }

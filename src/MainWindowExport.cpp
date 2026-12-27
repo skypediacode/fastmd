@@ -983,14 +983,9 @@ void MainWindow::printDocument()
         fullHtml.append(pageCss);
     }
 
-    // 2. Wait for the standalone preview shell to finish asynchronous Mermaid,
-    // KaTeX, and syntax rendering before opening the browser print dialog.
+    // 2. Open the browser's print dialog once the page is ready for it.
     int bodyEndIdx = fullHtml.lastIndexOf(QStringLiteral("</body>"));
-    QString printScript = QStringLiteral(
-        "<script nonce='%1'>(function(){function p(){window.print();}"
-        "if(window.fastmdPreviewRendered)p();"
-        "else window.addEventListener('fastmd-preview-rendered',p,{once:true});"
-        "})();</script>\n").arg(scriptNonce);
+    const QString printScript = PrintTypography::printDialogScript(scriptNonce);
     if (bodyEndIdx != -1) {
         fullHtml.insert(bodyEndIdx, printScript);
     } else {
