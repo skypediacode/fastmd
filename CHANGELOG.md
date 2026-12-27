@@ -1,5 +1,18 @@
 # FastMD Changelog
 
+## [3.10.6] - 2026-12-27
+
+### Added
+- Set image sizes with Pandoc attributes, such as `![Diagram](diagram.png){width=45%}` or `{width=5cm height=3cm}`. The size applies in the preview, Browser Preview, printing, and PDF and HTML export. A sizing block with an invalid value stays as plain text, and code is never changed.
+- Professional PDF applies the same image sizes.
+
+### Changed
+- The built-in document converter is updated to Weavon 0.3.3. Its Visual C++ runtime is linked into the converter, so FastMD no longer ships a separate runtime file.
+- Display math keeps its line breaks in Professional PDF and other converter exports, and nested fractions are set correctly.
+
+### Fixed
+- Headings and the table of contents omit image sizing blocks.
+
 ## [3.10.5] - 2026-12-27
 
 ### Added
