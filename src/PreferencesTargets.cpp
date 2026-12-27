@@ -51,6 +51,7 @@ const QVector<Spec>& all()
         { Id::EditorFont,               tr("Editor Font") },
         { Id::PreviewFont,              tr("Preview Font") },
         { Id::PrintFont,                tr("Print / PDF Font") },
+        { Id::PrintFontSize,            tr("Print Font Size") },
         { Id::LineSpacing,              tr("Line Spacing") },
         { Id::ParagraphSpacing,         tr("Paragraph Spacing") },
         { Id::ListSpacing,              tr("List Spacing") },

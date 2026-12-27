@@ -92,6 +92,7 @@ QString expectedTab(Id id)
     case Id::EditorFont:
     case Id::PreviewFont:
     case Id::PrintFont:
+    case Id::PrintFontSize:
     case Id::LineSpacing:
     case Id::ParagraphSpacing:
     case Id::ListSpacing:

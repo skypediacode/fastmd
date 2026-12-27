@@ -573,6 +573,8 @@ void MainWindow::readSettings()
     m_tabs->setPreviewFontFamily(m_previewFontFamily);
     m_documentSpacing = DocumentSpacing::load([&s](QLatin1StringView key) { return s.value(QString(key)); });
     m_tabs->setDocumentSpacing(m_documentSpacing);
+    m_printFontSize = PrintTypography::normalizedFontSize(
+        s.value(QString(PrintTypography::FontSizeKey), PrintTypography::DefaultFontSize).toInt());
 
     {
         FindController::Options findOptions;

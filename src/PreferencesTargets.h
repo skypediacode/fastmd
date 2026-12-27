@@ -41,6 +41,7 @@ enum class Id {
     EditorFont,
     PreviewFont,
     PrintFont,
+    PrintFontSize,
     LineSpacing,
     ParagraphSpacing,
     ListSpacing,

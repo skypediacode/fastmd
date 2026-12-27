@@ -930,14 +930,14 @@ void MainWindow::printDocument()
     const QString scriptNonce = ExportManager::createScriptNonce();
     if (plainTextMode) {
         const QString body = buildPlainTextPrintBody(m_activeEditor->toPlainText(), m_activeEditor->font());
-        fullHtml = ExportManager::buildFullHtml(body, false, 16, true, false, docTitle, true);
+        fullHtml = ExportManager::buildFullHtml(body, false, PrintTypography::ScreenFontSize, true, false, docTitle, true);
     } else {
         const QString markdown = m_activeEditor->toPlainText();
         if (!confirmResourceServers(markdown))
             return;
         const QString body = ExportManager::markdownToHtml(markdown, MathRenderMode::KatexOutput);
         const bool dark = palette().color(QPalette::Window).lightness() < 128;
-        fullHtml = ExportManager::buildPreviewHtml(body, dark, 16, true, docTitle, ExportManager::parseYamlFrontMatter(markdown),
+        fullHtml = ExportManager::buildPreviewHtml(body, dark, PrintTypography::ScreenFontSize, true, docTitle, ExportManager::parseYamlFrontMatter(markdown),
                                                    m_pdfExportOptions.fontFamily, m_documentSpacing, scriptNonce);
     }
 
@@ -974,7 +974,9 @@ void MainWindow::printDocument()
     // is substituted into the template before its own literal "</head>".
     const int headIdx = fullHtml.lastIndexOf(QStringLiteral("</head>"));
     const QString pageCss = ExportManager::buildPageCss(
-        m_pdfExportOptions, headerFooterContextFor(pg, m_activeEditor->toPlainText(), !plainTextMode));
+        m_pdfExportOptions, headerFooterContextFor(pg, m_activeEditor->toPlainText(), !plainTextMode))
+        + (plainTextMode ? PrintTypography::plainTextPrintCss(m_printFontSize)
+                         : PrintTypography::markdownPrintCss(m_printFontSize));
     if (headIdx != -1) {
         fullHtml.insert(headIdx, pageCss);
     } else {

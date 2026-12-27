@@ -292,6 +292,7 @@ void MainWindow::showPreferences(std::optional<PreferencesTargets::Id> target)
     dlg.setPreviewFontFamily(m_previewFontFamily);
     dlg.setPrintFontFamily(m_pdfExportOptions.fontFamily);
     dlg.setDocumentSpacing(m_documentSpacing);
+    dlg.setPrintFontSize(m_printFontSize);
     // After the setters, which decide what is enabled and visible.
     if (target)
         dlg.revealTarget(*target);
@@ -331,6 +332,7 @@ void MainWindow::showPreferences(std::optional<PreferencesTargets::Id> target)
         applySpellCheckState(dlg.spellCheckEnabled(), dlg.spellCheckLanguage());
         applyFontPreferences(dlg.editorFontFamily(), dlg.previewFontFamily(), dlg.printFontFamily());
         applyDocumentSpacing(dlg.documentSpacing());
+        applyPrintFontSize(dlg.printFontSize());
         writeSettings();
 
         if (renderSingleLineBreaksChanged) {
@@ -428,6 +430,23 @@ void MainWindow::applyFontPreferences(const QString& editorFamily, const QString
         }
         if (printChanged)
             window->m_pdfExportOptions.fontFamily = print;
+    }
+}
+
+// ---------------------------------------------------------------------------
+void MainWindow::applyPrintFontSize(int size)
+{
+    size = PrintTypography::normalizedFontSize(size);
+    if (size == m_printFontSize)
+        return;
+    QSettings s;
+    if (size == PrintTypography::DefaultFontSize)
+        s.remove(PrintTypography::FontSizeKey);
+    else
+        s.setValue(PrintTypography::FontSizeKey, size);
+    for (QWidget* topLevel : QApplication::topLevelWidgets()) {
+        if (auto* window = qobject_cast<MainWindow*>(topLevel))
+            window->m_printFontSize = size;
     }
 }
 

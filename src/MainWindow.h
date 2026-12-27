@@ -1,5 +1,6 @@
 #pragma once
 #include <QPointer>
+#include "PrintTypography.h"
 #include "ExportManager.h"
 #include "MainWindowTextIO.h"
 #include "DocumentModel.h"
@@ -979,6 +980,9 @@ private:
     // changes.
     DocumentSpacing::Settings m_documentSpacing;
     void                applyDocumentSpacing(const DocumentSpacing::Settings& spacing);
+    // Body size of Print (Ctrl+P) pages only; shared by every window.
+    int                 m_printFontSize = PrintTypography::DefaultFontSize;
+    void                applyPrintFontSize(int size);
     NavigationHistory  m_navigationHistory;
     bool               m_restoringNavigation = false;
     int                m_lastNavigationLine = -1;

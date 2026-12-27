@@ -156,9 +156,9 @@ void selectFontFamily(QComboBox* combo, const QString& family)
     combo->setCurrentIndex(index);
 }
 
-// One Document Spacing preset list. The stored value rides in the item data, the
+// One Typography preset list (Print font size, Document Spacing). The stored value rides in the item data, the
 // label is the number with its unit, and the default is marked in it.
-QComboBox* newSpacingCombo(QWidget* parent, int defaultValue, std::initializer_list<int> presets,
+QComboBox* newPresetCombo(QWidget* parent, int defaultValue, std::initializer_list<int> presets,
                            const std::function<QString(int)>& label)
 {
     auto* combo = new CompactComboBox(parent);
@@ -176,7 +176,7 @@ QComboBox* newSpacingCombo(QWidget* parent, int defaultValue, std::initializer_l
     return combo;
 }
 
-void selectSpacing(QComboBox* combo, int value, int fallback)
+void selectPreset(QComboBox* combo, int value, int fallback)
 {
     int index = combo->findData(value);
     if (index < 0)
@@ -400,6 +400,7 @@ QList<QWidget*> PreferencesDialog::targetWidgets(PreferencesTargets::Id target) 
     case Id::EditorFont:               return { m_editorFontCombo };
     case Id::PreviewFont:              return { m_previewFontCombo };
     case Id::PrintFont:                return { m_printFontCombo };
+    case Id::PrintFontSize:            return { m_printFontSizeCombo };
     case Id::LineSpacing:              return { m_lineSpacingCombo };
     case Id::ParagraphSpacing:         return { m_paragraphSpacingCombo };
     case Id::ListSpacing:              return { m_listSpacingCombo };
@@ -1100,6 +1101,13 @@ void PreferencesDialog::setupFontsTab(QWidget* tab)
     m_previewFontCombo = newFontCombo(tab, tr("Default (Segoe UI)"), families);
     m_printFontCombo = newFontCombo(tab, tr("Default (Segoe UI)"), families);
 
+    namespace PT = PrintTypography;
+    m_printFontSizeCombo = newPresetCombo(tab, PT::DefaultFontSize,
+        { PT::FontSizePresets[0], PT::FontSizePresets[1], PT::FontSizePresets[2],
+          PT::FontSizePresets[3], PT::FontSizePresets[4], PT::FontSizePresets[5],
+          PT::FontSizePresets[6], PT::FontSizePresets[7] },
+        [](int value) { return QCoreApplication::translate("PreferencesDialog", "%1 px").arg(value); });
+
     auto* grid = new QGridLayout();
     grid->setHorizontalSpacing(12);
     grid->setVerticalSpacing(8);
@@ -1117,6 +1125,7 @@ void PreferencesDialog::setupFontsTab(QWidget* tab)
     addRow(0, tr("Editor font:"), m_editorFontCombo);
     addRow(1, tr("Preview font:"), m_previewFontCombo);
     addRow(2, tr("Print / Standard PDF font:"), m_printFontCombo);
+    addRow(3, tr("Print font size:"), m_printFontSizeCombo);
     grid->setColumnStretch(2, 1);
     layout->addLayout(grid);
 
@@ -1124,6 +1133,7 @@ void PreferencesDialog::setupFontsTab(QWidget* tab)
         "Preview applies to Browser Preview and HTML export too. Code blocks, math "
         "and diagrams keep their own fonts. Vietnamese letters a font does not have "
         "are drawn from Segoe UI. Choose Default to restore the original font. "
+        "Print font size applies to Print (Ctrl+P) only, not to the screen or to exports. "
         "Professional PDF (Typst) takes its fonts from Files > Font profile and its "
         "spacing from its template."), tab);
     note->setWordWrap(true);
@@ -1136,16 +1146,16 @@ void PreferencesDialog::setupFontsTab(QWidget* tab)
     layout->addWidget(spacingTitle);
 
     namespace DS = DocumentSpacing;
-    m_lineSpacingCombo = newSpacingCombo(tab, DS::DefaultLine,
+    m_lineSpacingCombo = newPresetCombo(tab, DS::DefaultLine,
         { DS::LinePresets[0], DS::LinePresets[1], DS::LinePresets[2], DS::LinePresets[3],
           DS::LinePresets[4], DS::LinePresets[5], DS::LinePresets[6] },
         [](int value) { return DS::hundredthsText(value); });
-    m_paragraphSpacingCombo = newSpacingCombo(tab, DS::DefaultParagraph,
+    m_paragraphSpacingCombo = newPresetCombo(tab, DS::DefaultParagraph,
         { DS::ParagraphPresets[0], DS::ParagraphPresets[1], DS::ParagraphPresets[2],
           DS::ParagraphPresets[3], DS::ParagraphPresets[4], DS::ParagraphPresets[5],
           DS::ParagraphPresets[6] },
         [](int value) { return QCoreApplication::translate("PreferencesDialog", "%1 pt").arg(value); });
-    m_listSpacingCombo = newSpacingCombo(tab, DS::DefaultList,
+    m_listSpacingCombo = newPresetCombo(tab, DS::DefaultList,
         { DS::ListPresets[0], DS::ListPresets[1], DS::ListPresets[2], DS::ListPresets[3],
           DS::ListPresets[4] },
         [](int value) {
@@ -1197,6 +1207,9 @@ void PreferencesDialog::setPreviewFontFamily(const QString& family) { selectFont
 QString PreferencesDialog::printFontFamily() const { return m_printFontCombo->currentData().toString(); }
 void PreferencesDialog::setPrintFontFamily(const QString& family) { selectFontFamily(m_printFontCombo, family); }
 
+int PreferencesDialog::printFontSize() const { return m_printFontSizeCombo->currentData().toInt(); }
+void PreferencesDialog::setPrintFontSize(int size) { selectPreset(m_printFontSizeCombo, size, PrintTypography::DefaultFontSize); }
+
 DocumentSpacing::Settings PreferencesDialog::documentSpacing() const
 {
     return DocumentSpacing::normalized({ m_lineSpacingCombo->currentData().toInt(),
@@ -1207,9 +1220,9 @@ DocumentSpacing::Settings PreferencesDialog::documentSpacing() const
 void PreferencesDialog::setDocumentSpacing(const DocumentSpacing::Settings& spacing)
 {
     const DocumentSpacing::Settings normalized = DocumentSpacing::normalized(spacing);
-    selectSpacing(m_lineSpacingCombo, normalized.line, DocumentSpacing::DefaultLine);
-    selectSpacing(m_paragraphSpacingCombo, normalized.paragraph, DocumentSpacing::DefaultParagraph);
-    selectSpacing(m_listSpacingCombo, normalized.list, DocumentSpacing::DefaultList);
+    selectPreset(m_lineSpacingCombo, normalized.line, DocumentSpacing::DefaultLine);
+    selectPreset(m_paragraphSpacingCombo, normalized.paragraph, DocumentSpacing::DefaultParagraph);
+    selectPreset(m_listSpacingCombo, normalized.list, DocumentSpacing::DefaultList);
 }
 
 void PreferencesDialog::updateSpellCheckUi()

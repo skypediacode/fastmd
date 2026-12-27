@@ -13,7 +13,7 @@ constexpr const char* kStartupKeys[] = {
     "autoSave/delayMs", "autoSave/crashRecovery", "files/openPdfExternally",
     "files/openHtmlExternally", "files/openImagesExternally", "export/showSuccessDialog",
     "defaultSaveFolder", "defaultNewDocMode",
-    "editorFontSize", "editor/fontFamily", "preview/fontFamily",
+    "editorFontSize", "editor/fontFamily", "preview/fontFamily", "print/fontSize",
     "document/lineSpacing", "document/paragraphSpacing", "document/listSpacing", "gitDiffZoomDelta", "editor/highlightCurrentLine", "editor/smoothScrolling", "editor/renderSingleLineBreaks",
     "statusBarVisible", "spellCheck/enabled", "spellCheck/language",
     "find/matchCase", "find/wholeWord", "find/regex", "find/preserveCase",

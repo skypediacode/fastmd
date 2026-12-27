@@ -159,6 +159,7 @@ const QHash<QString, QStringList>& titleAliases()
         { QStringLiteral("paragraph spacing"), { QStringLiteral("paragraph gap"), QStringLiteral("document spacing"), QStringLiteral("typography") } },
         { QStringLiteral("list spacing"),      { QStringLiteral("list gap"), QStringLiteral("list item spacing"), QStringLiteral("document spacing"), QStringLiteral("typography") } },
         { QStringLiteral("print / pdf font"),  { QStringLiteral("pdf font"), QStringLiteral("print font"), QStringLiteral("font family"), QStringLiteral("typeface"), QStringLiteral("standard pdf font") } },
+        { QStringLiteral("print font size"),   { QStringLiteral("printing"), QStringLiteral("print scale"), QStringLiteral("text size"), QStringLiteral("typography") } },
         { QStringLiteral("file associations"), { QStringLiteral("open with"), QStringLiteral("file types"), QStringLiteral("extensions"), QStringLiteral("default app") } },
         { QStringLiteral("open settings"),     { QStringLiteral("spell"), QStringLiteral("spelling"), QStringLiteral("spell check settings") } },
         { QStringLiteral("exit"),              { QStringLiteral("quit"), QStringLiteral("close application") } },

@@ -626,6 +626,10 @@ if(FASTMD_BUILD_TESTS)
         FASTMD_PREVIEW_CSS="${CMAKE_SOURCE_DIR}/resources/preview/preview.css")
     target_link_libraries(FontPreferencesTest PRIVATE Qt6::Core Qt6::Gui md4c md4c-html)
 
+    add_executable(PrintTypographyTest tests/PrintTypographyTest.cpp src/StartupSettings.cpp)
+    target_include_directories(PrintTypographyTest PRIVATE src)
+    target_link_libraries(PrintTypographyTest PRIVATE Qt6::Core)
+
     add_executable(DocumentSpacingTest tests/DocumentSpacingTest.cpp
         src/StartupSettings.cpp src/HeaderFooter.cpp
         src/ExportManager.cpp src/ExportManagerMarkdown.cpp src/MarkdownExtensions.cpp

@@ -6,6 +6,7 @@
 #include "DocumentModel.h"
 #include "DocumentSpacing.h"
 #include "PreferencesTargets.h"
+#include "PrintTypography.h"
 #include "TypstFonts.h"
 
 class QCheckBox;
@@ -87,6 +88,10 @@ public:
     void setPreviewFontFamily(const QString& family);
     QString printFontFamily() const;
     void setPrintFontFamily(const QString& family);
+
+    // Body size in px of Print (Ctrl+P) pages (see PrintTypography.h).
+    int printFontSize() const;
+    void setPrintFontSize(int size);
 
     // Recent Items: history and Start Page limits, in unpinned entries. The
     // dialog keeps each Start Page limit within its history limit.
@@ -173,6 +178,7 @@ private:
     QComboBox*   m_editorFontCombo = nullptr;
     QComboBox*   m_previewFontCombo = nullptr;
     QComboBox*   m_printFontCombo = nullptr;
+    QComboBox*   m_printFontSizeCombo = nullptr;
     QComboBox*   m_lineSpacingCombo = nullptr;
     QComboBox*   m_paragraphSpacingCombo = nullptr;
     QComboBox*   m_listSpacingCombo = nullptr;
