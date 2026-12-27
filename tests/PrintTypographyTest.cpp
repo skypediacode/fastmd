@@ -31,7 +31,7 @@ int main()
 {
     using namespace PrintTypography;
 
-    check(DefaultFontSize == 14, "default is 14px");
+    check(DefaultFontSize == 12, "default is 12px");
     for (const int preset : FontSizePresets)
         check(normalizedFontSize(preset) == preset, "a preset is kept");
     for (const int other : { -1, 0, 9, 17, 400 })
@@ -44,7 +44,7 @@ int main()
     check(markdownPrintCss(13).contains(QLatin1String("white-space:pre-wrap")), "code wraps on paper");
     check(plainTextPrintCss(12).contains(QLatin1String("body>pre{font-size:12px!important;}")), "plain text size");
 
-    check(markdownPrintCss(14).contains(QLatin1String("#content{zoom:0.875;}")), "14px of 16px");
+    check(markdownPrintCss(DefaultFontSize).contains(QLatin1String("#content{zoom:0.75;}")), "12px of 16px");
 
     const QString script = printDialogScript(QStringLiteral("abc"));
     check(script.startsWith(QLatin1String("<script nonce='abc'>")), "script carries the nonce");

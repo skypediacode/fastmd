@@ -14,7 +14,7 @@ namespace PrintTypography {
 inline constexpr QLatin1StringView FontSizeKey{"print/fontSize"};
 
 inline constexpr int ScreenFontSize = 16;
-inline constexpr int DefaultFontSize = 14;
+inline constexpr int DefaultFontSize = 12;
 inline constexpr std::array<int, 8> FontSizePresets{10, 11, 12, 13, 14, 15, 16, 18};
 
 inline int normalizedFontSize(int size)
