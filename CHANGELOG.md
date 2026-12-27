@@ -1,5 +1,11 @@
 # FastMD Changelog
 
+## [3.10.5] - 2026-12-27
+
+### Added
+- Set a default print font size for plain text documents, and open the print dialog when printing plain text.
+- Choose print typography for Markdown documents and keep the selected setting with the document.
+
 ## [3.10.4] - 2026-12-25
 
 A security and reliability update, recommended for everyone.
