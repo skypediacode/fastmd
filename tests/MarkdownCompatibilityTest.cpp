@@ -1065,5 +1065,128 @@ int main(int argc, char** argv)
                       QStringLiteral("YAML front matter parsing failed for tests/fixtures/front-matter.md"));
     }
 
+    // Pandoc image sizing attributes, in the export body and the live preview.
+    {
+        const auto render = [](const QString& markdown, bool preview) {
+            QString html = preview ? ExportManager::markdownToPreviewHtml(markdown)
+                                   : ExportManager::markdownToHtml(markdown);
+            static const QRegularExpression mapping(
+                QStringLiteral(R"RX( data-[a-z-]+="[^"]*")RX"));
+            static const QRegularExpression span(QStringLiteral("</?span>"));
+            return html.remove(mapping).remove(span);
+        };
+        const auto styles = [](const QString& html) {
+            static const QRegularExpression img(QStringLiteral(R"RX(<img\b[^>]*>)RX"));
+            static const QRegularExpression style(QStringLiteral(R"RX( style="([^"]*)")RX"));
+            QStringList found;
+            QRegularExpressionMatchIterator it = img.globalMatch(html);
+            while (it.hasNext())
+                found << style.match(it.next().captured()).captured(1);
+            return found;
+        };
+
+        const std::pair<const char*, const char*> sized[] = {
+            { "![Alt text](image.png){width=45%}", "width:45%;" },
+            { "![](image.png){width=300px}", "width:300px;" },
+            { "![](image.png){width=300}", "width:300px;" },
+            { "![](image.png){height=200px}", "height:200px;object-fit:contain;object-position:left;" },
+            { "![](image.png){width=8cm}", "width:8cm;" },
+            { "![](image.png){width=80mm}", "width:80mm;" },
+            { "![](image.png){width=3in}", "width:3in;" },
+            { "![](image.png){width=3inch}", "width:3in;" },
+            { "![](image.png){width=72pt}", "width:72pt;" },
+            { "![](image.png){width=2.5cm}", "width:2.5cm;" },
+            { "![](image.png){width=300px height=200px}",
+              "width:300px;height:auto;aspect-ratio:300 / 200;object-fit:contain;" },
+            { "![](image.png){height=1in width=2in}",
+              "width:2in;height:auto;aspect-ratio:192 / 96;object-fit:contain;" },
+            { "![](image.png){width=50% height=200px}", "width:50%;height:200px;object-fit:contain;" },
+            { "![](image.png){width=40% height=50%}", "width:40%;" },
+            { "![](image.png){width=\"45%\"}", "width:45%;" },
+            { "![](image.png){width='45%'}", "width:45%;" },
+            { "![](image.png){ width=45% }", "width:45%;" },
+            { "![](image.png){#fig .wide width=45% onerror=\"alert(1)\" style='x:y'}", "width:45%;" },
+            { "![](assets/a b.png){width=45%}", "width:45%;" },
+            { "![](image.png \"Image title\"){width=50%}", "width:50%;" },
+            { "![a][ref]{width=50%}\n\n[ref]: image.png", "width:50%;" },
+            { "![ref]{width=50%}\n\n[ref]: image.png", "width:50%;" },
+            { "[![](image.png){width=50%}](https://example.org)", "width:50%;" },
+            { "![](image.png){height=50%}", "" },
+        };
+        for (const auto& [source, style] : sized) {
+            const QString markdown = QString::fromLatin1(source);
+            for (const bool preview : { false, true }) {
+                const QString html = render(markdown, preview);
+                ok &= require(styles(html) == QStringList { QString::fromLatin1(style) }
+                                  && !html.contains(u'{') && !html.contains(QStringLiteral("FASTMD"))
+                                  && !html.contains(QStringLiteral("alert")),
+                              QStringLiteral("image size %1 (preview %2): %3").arg(markdown).arg(preview).arg(html));
+            }
+        }
+
+        // Path, alt text and title are those of the unsized image.
+        const QString plain = QStringLiteral("![Alt *x*](assets/b%C3%A0i.png \"T\")");
+        for (const bool preview : { false, true }) {
+            QString html = render(plain + QStringLiteral("{width=45%}"), preview);
+            ok &= require(html.remove(QStringLiteral(" style=\"width:45%;\"")) == render(plain, preview),
+                          QStringLiteral("sizing changed more than the style: ") + html);
+        }
+
+        const std::pair<const char*, QStringList> several[] = {
+            { "![](a.png){width=10%} and ![](b.png){height=20} then ![](c.png)\n",
+              { "width:10%;", "height:20px;object-fit:contain;object-position:left;", "" } },
+            { "- ![](a.png){width=10%}\n- [ ] ![](b.png){width=20%}\n\n> ![](c.png){width=30%}\n",
+              { "width:10%;", "width:20%;", "width:30%;" } },
+            { "| a | b |\n|---|---|\n| ![](a.png){width=10%} | ![](b.png){width=20%} |\n",
+              { "width:10%;", "width:20%;" } },
+            { "Note[^1] ![](a.png){width=10%}\n\n[^1]: ![](b.png){width=20%}\n",
+              { "width:10%;", "width:20%;" } },
+            { "Term\n: ![](a.png){width=10%}\n", { "width:10%;" } },
+            { "![](a.png){width=10%}\nnext line\n", { "width:10%;" } },
+        };
+        for (const auto& [source, expected] : several) {
+            for (const bool preview : { false, true }) {
+                const QString html = render(QString::fromLatin1(source), preview);
+                ok &= require(styles(html) == expected && !html.contains(u'{'),
+                              QStringLiteral("image sizes in %1: %2").arg(QLatin1String(source), html));
+            }
+        }
+
+        // Everything else stays as written.
+        const char* literal[] = {
+            "![](a.png){width=abc}", "![](a.png){width=}", "![](a.png){width=0}",
+            "![](a.png){width=-5}", "![](a.png){width=45 %}", "![](a.png){width=\"45 %\"}",
+            "![](a.png){width=2em}", "![](a.png){width=200000}", "![](a.png){width=300 height=x}",
+            "![](a.png){width=45%", "![](a.png) {width=45%}", "![](a.png){.wide}",
+            "![](a.png){width=45% nonsense}", "![](a.png)\\{width=45%}",
+            "![](a.png){width=\"1\\\" onerror=alert(1) x=\\\"\"}",
+            "![](a.png){width=45%;position:fixed}", "![](a.png){width=\"url(x)\"}",
+            "\\![](a.png){width=45%}", "[link](a.png){width=45%}",
+            "`![](a.png){width=45%}`", "```\n![](a.png){width=45%}\n```",
+            "    ![](a.png){width=45%}", "<div>\n![](a.png){width=45%}\n</div>",
+            "<img src=\"a.png\">{width=45%}",
+        };
+        for (const char* source : literal) {
+            const QString markdown = QString::fromLatin1(source);
+            for (const bool preview : { false, true }) {
+                const QString html = render(markdown, preview);
+                ok &= require(styles(html).join(QString()).isEmpty() && html.contains(u'{')
+                                  && !html.contains(QStringLiteral("FASTMD")),
+                              QStringLiteral("not literal (preview %1): %2 -> %3").arg(preview).arg(markdown, html));
+            }
+        }
+        ok &= require(ExportManager::markdownToHtml(QStringLiteral("`![](a.png){width=\"45%\"}`"))
+                          == QStringLiteral("<p><code>![](a.png){width=&quot;45%&quot;}</code></p>\n"),
+                      QStringLiteral("sizing syntax in inline code changed"));
+        ok &= require(ExportManager::markdownToHtml(QStringLiteral("![a](b.png)"))
+                          == QStringLiteral("<p><img src=\"b.png\" alt=\"a\"></p>\n"),
+                      QStringLiteral("an ordinary image changed"));
+
+        const QString headed = ExportManager::markdownToHtml(
+            QStringLiteral("[TOC]\n\n# Logo ![](a.png){width=45%}\n"));
+        ok &= require(!headed.contains(u'{') && headed.contains(QStringLiteral(">Logo</a>")),
+                      QStringLiteral("image size leaked into the table of contents: ") + headed);
+    }
+
     return ok ? 0 : 1;
 }

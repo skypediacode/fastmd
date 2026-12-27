@@ -95,6 +95,41 @@ local function image_dimension(tag, style, name)
   end
 end
 
+-- Markdown {width=...}: the rules of MarkdownExtensions.cpp, so that the
+-- preview and this export accept the same values. An invalid value keeps the
+-- block as text; a percentage height is dropped.
+local SIZE_UNITS = { [""] = "", px = "px", cm = "cm", mm = "mm", ["in"] = "in", inch = "in", pt = "pt", ["%"] = "%" }
+
+local function attribute_length(value)
+  local amount, unit = trim(value):match("^(%d+%.?%d*)([%a%%]*)$")
+  local number = tonumber(amount)
+  unit = SIZE_UNITS[unit]
+  if not number or not unit or number <= 0 or number > 100000 then return nil end
+  return amount .. unit
+end
+
+-- Applies the rules to an Image; returns the literal block when it is invalid.
+local function size_attributes(el)
+  local width, height = el.attributes.width, el.attributes.height
+  if not width and not height then return nil end
+  local w = width and attribute_length(width)
+  local h = height and attribute_length(height)
+  if (width and not w) or (height and not h) then
+    local parts = {}
+    if el.identifier ~= "" then parts[#parts + 1] = "#" .. el.identifier end
+    for _, class in ipairs(el.classes) do parts[#parts + 1] = "." .. class end
+    for key, value in pairs(el.attributes) do
+      if value == "" or value:match("[%s\"'{}=]") then value = '"' .. value .. '"' end
+      parts[#parts + 1] = key .. "=" .. value
+    end
+    el.attributes.width, el.attributes.height = nil, nil
+    return "{" .. table.concat(parts, " ") .. "}"
+  end
+  el.attributes.width = w
+  el.attributes.height = h and not h:find("%", 1, true) and h or nil
+  return nil
+end
+
 local function remote_image(src)
   local lower = src:lower()
   return lower:match("^https?://") or lower:match("^//")
@@ -589,13 +624,16 @@ function main.RawInline(el)
 end
 
 function main.Image(el)
+  local literal = size_attributes(el)
   local src = el.src
   -- A data: URL is decoded into the document by the writer itself.
-  if src:lower():match("^data:") then return nil end
-  if remote_image(src) then src = "fastmd-remote:" .. src end
-  -- The writer decodes %xx once, which would change a web address such as a
-  -- signed URL: TypstExport needs it as written.
-  el.src = src:gsub("%%", "%%25")
+  if not src:lower():match("^data:") then
+    if remote_image(src) then src = "fastmd-remote:" .. src end
+    -- The writer decodes %xx once, which would change a web address such as a
+    -- signed URL: TypstExport needs it as written.
+    el.src = src:gsub("%%", "%%25")
+  end
+  if literal then return { el, pandoc.Str(literal) } end
   return el
 end
 

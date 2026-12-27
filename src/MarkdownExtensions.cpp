@@ -250,6 +250,183 @@ QString blockquoteContent(const QString& line)
     return quoted ? line.mid(pos) : line;
 }
 
+struct ImageLength {
+    double value = 0;
+    QString unit;
+};
+
+// Professional PDF applies the same rules in fastmd-typst.lua.
+bool parseImageLength(QStringView text, ImageLength* length)
+{
+    static const QRegularExpression re(
+        QStringLiteral(R"(^(\d+(?:\.\d*)?)(px|cm|mm|inch|in|pt|%)?\z)"));
+    const QRegularExpressionMatch match = re.matchView(text.trimmed());
+    if (!match.hasMatch())
+        return false;
+    length->value = match.capturedView(1).toDouble();
+    length->unit = match.captured(2);
+    if (length->unit.isEmpty())
+        length->unit = QStringLiteral("px");
+    else if (length->unit == QStringLiteral("inch"))
+        length->unit = QStringLiteral("in");
+    return length->value > 0 && length->value <= 100000;
+}
+
+QString cssNumber(double value)
+{
+    QString text = QString::number(value, 'f', 4);
+    while (text.endsWith(u'0'))
+        text.chop(1);
+    if (text.endsWith(u'.'))
+        text.chop(1);
+    return text;
+}
+
+double cssPixels(const ImageLength& length)
+{
+    if (length.unit == QStringLiteral("cm"))
+        return length.value * 96 / 2.54;
+    if (length.unit == QStringLiteral("mm"))
+        return length.value * 96 / 25.4;
+    if (length.unit == QStringLiteral("in"))
+        return length.value * 96;
+    if (length.unit == QStringLiteral("pt"))
+        return length.value * 96 / 72;
+    return length.value;
+}
+
+// The Pandoc attribute block starting at `open`. False unless it is well
+// formed, sizes something, and every width/height in it is valid. `style` is
+// built from parsed numbers only, so no source text reaches the markup.
+bool parseImageSize(const QString& text, qsizetype open, qsizetype* length, QString* style)
+{
+    static const QString item = QStringLiteral(
+        R"re((?:[#.][^\s{}"'=]++|-|[A-Za-z_][A-Za-z0-9_:.\-]*+=(?:"[^"\r\n]*+"|'[^'\r\n]*+'|[^\s{}"'=]++)))re");
+    static const QRegularExpression blockRe(
+        QStringLiteral(R"(\{[ \t]*+)") + item + QStringLiteral("(?:[ \\t]++") + item
+        + QStringLiteral(R"()*+[ \t]*+\})"));
+    static const QRegularExpression itemRe(item);
+
+    const QRegularExpressionMatch block = blockRe.match(
+        text, open, QRegularExpression::NormalMatch, QRegularExpression::AnchorAtOffsetMatchOption);
+    if (!block.hasMatch())
+        return false;
+
+    ImageLength width, height;
+    bool hasWidth = false, hasHeight = false;
+    const QString body = block.captured().mid(1, block.capturedLength() - 2);
+    QRegularExpressionMatchIterator it = itemRe.globalMatch(body);
+    while (it.hasNext()) {
+        const QString attribute = it.next().captured();
+        const bool isWidth = attribute.startsWith(QStringLiteral("width="));
+        if (!isWidth && !attribute.startsWith(QStringLiteral("height=")))
+            continue;
+        QStringView value = QStringView(attribute).mid(attribute.indexOf(u'=') + 1);
+        if (value.startsWith(u'"') || value.startsWith(u'\''))
+            value = value.mid(1, value.size() - 2);
+        if (!parseImageLength(value, isWidth ? &width : &height))
+            return false;
+        (isWidth ? hasWidth : hasHeight) = true;
+    }
+    if (!hasWidth && !hasHeight)
+        return false;
+
+    // A percentage height has nothing to refer to in flowing HTML.
+    if (hasHeight && height.unit == QStringLiteral("%"))
+        hasHeight = false;
+
+    *length = block.capturedLength();
+    style->clear();
+    const auto css = [](const ImageLength& size) { return cssNumber(size.value) + size.unit; };
+    if (hasWidth)
+        *style += QStringLiteral("width:") + css(width) + u';';
+    if (hasWidth && hasHeight && width.unit != QStringLiteral("%")) {
+        // A ratio instead of a height, so max-width shrinks both together.
+        *style += QStringLiteral("height:auto;aspect-ratio:%1 / %2;object-fit:contain;")
+                      .arg(cssNumber(cssPixels(width)), cssNumber(cssPixels(height)));
+    } else if (hasHeight) {
+        *style += QStringLiteral("height:") + css(height) + QStringLiteral(";object-fit:contain;");
+        if (!hasWidth)
+            *style += QStringLiteral("object-position:left;");
+    }
+    return true;
+}
+
+// Replaces each sizing block that follows ")" or "]" with a token. Whether it
+// really follows an image is MD4C's decision, taken in restore(): anywhere else
+// (code, links, raw HTML) the source text comes back.
+QString tokenizeImageSizes(const QString& markdown, QStringList* snippets)
+{
+    qsizetype open = markdown.indexOf(u'{');
+    if (open < 0)
+        return markdown;
+
+    QString result;
+    qsizetype last = 0;
+    for (; open >= 0; open = markdown.indexOf(u'{', open + 1)) {
+        if (open == 0 || (markdown.at(open - 1) != u')' && markdown.at(open - 1) != u']'))
+            continue;
+        qsizetype length = 0;
+        QString style;
+        if (!parseImageSize(markdown, open, &length, &style))
+            continue;
+        result += QStringView(markdown).mid(last, open - last);
+        result += token(snippets->size());
+        snippets->append(markdown.mid(open, length));
+        last = open + length;
+        open = last - 1;
+    }
+    if (last == 0)
+        return markdown;
+    result += QStringView(markdown).mid(last);
+    return result;
+}
+
+// Adds the size to the <img> tag that `html` ends with. The live preview puts
+// the following text in a source-line span, whose opening tag may sit between.
+bool applyImageSize(QString& html, const QString& block)
+{
+    qsizetype tagEnd = html.size();
+    if (html.endsWith(QStringLiteral("\">"))) {
+        static const QString span = QStringLiteral("<span data-src-line=\"");
+        // Only the tail: a whole-body search per image would be quadratic.
+        const qsizetype window = qMax<qsizetype>(0, html.size() - 40);
+        qsizetype at = QStringView(html).sliced(window).lastIndexOf(span);
+        if (at >= 0) {
+            at += window;
+            qsizetype digit = at + span.size();
+            while (digit < html.size() - 2 && html.at(digit).isDigit())
+                ++digit;
+            if (digit == html.size() - 2)
+                tagEnd = at;
+        }
+    }
+    if (tagEnd < 2 || html.at(tagEnd - 1) != u'>' || html.at(tagEnd - 2) != u'"')
+        return false;
+    const qsizetype image = html.lastIndexOf(QStringLiteral("<img "), tagEnd - 1);
+    if (image < 0)
+        return false;
+    QChar quote;
+    for (qsizetype i = image; i < tagEnd; ++i) {
+        const QChar c = html.at(i);
+        if (!quote.isNull()) {
+            if (c == quote)
+                quote = QChar();
+        } else if (c == u'"') {
+            quote = c;
+        } else if (c == u'>') {
+            qsizetype length = 0;
+            QString style;
+            if (i != tagEnd - 1 || !parseImageSize(block, 0, &length, &style))
+                return false;
+            if (!style.isEmpty())
+                html.insert(i, QStringLiteral(" style=\"") + style + u'"');
+            return true;
+        }
+    }
+    return false;
+}
+
 QString renderMarkdownFragment(const QString& markdown)
 {
     QByteArray utf8 = markdown.toUtf8();
@@ -628,7 +805,8 @@ QString preprocess(const QString& markdown, QStringList* htmlSnippets,
     htmlSnippets->clear();
     QVector<int> loweredOrigins;
     QVector<int>* loweredOriginsOut = outputLineOrigins ? &loweredOrigins : nullptr;
-    const QStringList lines = lowerExtensions(markdown, htmlSnippets,
+    // Before lowering, which renders footnotes and definitions on its own.
+    const QStringList lines = lowerExtensions(tokenizeImageSizes(markdown, htmlSnippets), htmlSnippets,
                                               outputLineOrigins ? inputLineOrigins : nullptr,
                                               loweredOriginsOut, sourceMapping);
     QStringList output;
@@ -698,7 +876,12 @@ QString restore(QString html, const QStringList& htmlSnippets)
             ? QStringView(html).mid(digitsStart, scan - digitsStart).toInt(&ok) : -1;
         if (closed && ok && index >= 0 && index < htmlSnippets.size()) {
             out += QStringView(html).mid(last, cursor - last);
-            out += htmlSnippets.at(index);
+            const QString& snippet = htmlSnippets.at(index);
+            // Only image sizing blocks are stored as Markdown source.
+            if (!snippet.startsWith(u'{'))
+                out += snippet;
+            else if (!applyImageSize(out, snippet))
+                out += snippet.toHtmlEscaped();
             last = scan + 2;
             cursor = html.indexOf(prefix, last);
         } else {

@@ -136,6 +136,35 @@ QString typstBody(const QString& markdown)
 
 // ---------------------------------------------------------------------------
 
+// Needs the bundled converter only, not a Typst compiler. Same values as the
+// HTML cases in MarkdownCompatibilityTest.
+void imageSizes()
+{
+    const auto body = [](const char* attributes) {
+        return typstBody(QStringLiteral("![](a.png)") + QString::fromLatin1(attributes));
+    };
+    const std::pair<const char*, const char*> sized[] = {
+        { "{width=45%}", "width: 45.0%" }, { "{width=\"45%\"}", "width: 45.0%" },
+        { "{width=300px}", "width: 3.125in" }, { "{width=300}", "width: 3.125in" },
+        { "{height=200px}", "height: 2.08333in" }, { "{width=8cm}", "width: 8cm" },
+        { "{width=80mm}", "width: 80mm" }, { "{width=3in}", "width: 3in" },
+        { "{width=3inch}", "width: 3in" }, { "{width=72pt}", "width: 72pt" },
+    };
+    for (const auto& [attributes, argument] : sized) {
+        const QString typ = body(attributes);
+        CHECK(typ.contains(QStringLiteral("image(\"a.png\", %1)").arg(QLatin1String(argument))));
+        CHECK(!typ.contains(u'{'));
+    }
+    const QString both = body("{width=300px height=200px}");
+    CHECK(both.contains(QStringLiteral("width: 3.125in")) && both.contains(QStringLiteral("height: 2.08333in")));
+    CHECK(body("{height=50%}").contains(QStringLiteral("image(\"a.png\")")));
+    for (const char* invalid : { "{width=abc}", "{width=0}", "{width=2em}", "{width=\"45 %\"}",
+                                 "{width=300 height=x}" }) {
+        const QString typ = body(invalid);
+        CHECK(typ.contains(QStringLiteral("image(\"a.png\")")) && typ.contains(QStringLiteral("){")));
+    }
+}
+
 void versionParsing()
 {
     CHECK(TypstCompiler::parseVersion(QStringLiteral("typst 0.15.1 (8ace67d9)")) == QStringLiteral("0.15.1"));
@@ -2157,6 +2186,7 @@ int main(int argc, char* argv[])
     settingsDictionary();
     fontProfiles();
     outputPathsAndPackages();
+    imageSizes();
     imageRewriting(scratch);
     publication(scratch);
     templates(scratch);

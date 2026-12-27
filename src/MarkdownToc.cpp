@@ -26,6 +26,11 @@ QString cleanTitle(QString title)
     if (!title.contains(QLatin1Char('[')))
         return title.trimmed();
     static const QRegularExpression imageRe(QStringLiteral(R"(!\[[^\]]*\]\([^)]+\))"));
+    if (title.contains(QLatin1Char('{'))) {
+        static const QRegularExpression imageSizeRe(QStringLiteral(
+            R"((!\[[^\]]*\]\([^)]+\))\{[^{}]*\b(?:width|height)=[^{}]*\})"));
+        title.replace(imageSizeRe, QStringLiteral("\\1"));
+    }
     title.replace(inlineLinkRe(), QStringLiteral("\\1"));
     title.replace(imageRe, QString());
     return title.trimmed();
