@@ -1,5 +1,11 @@
 # FastMD Changelog
 
+## [3.10.7] - 2026-12-28
+
+### Added
+- Import more formats as Markdown with File ▸ Import as Markdown: HTML, LaTeX, reStructuredText, Org, AsciiDoc, Typst, wiki markups, DocBook, FB2, Jupyter notebooks and others. Files keep their extension-based conversion, and Word, PDF and other formats are converted as before.
+- Imported files are read on their own. Files they include or reference are not read, raw HTML and links or images to local paths are removed, and UTF-16 text is read correctly. An existing Markdown file is never overwritten.
+
 ## [3.10.6] - 2026-12-27
 
 ### Added
