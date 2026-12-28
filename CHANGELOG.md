@@ -1,5 +1,21 @@
 # FastMD Changelog
 
+## [3.10.8] - 2026-12-28
+
+### Added
+- Drag files and folders onto the Start Page. Drop zones show what FastMD can open, import or both, and name the items each zone leaves out. Several files are imported one after another.
+
+### Changed
+- Text PDFs are converted by Weavon, which keeps their text as it is. Scanned and mixed PDFs are still converted by AnyDoc, checked page by page.
+- A page that cannot be read is marked in the Markdown and reported to you. It is never dropped silently.
+
+### Fixed
+- A Latin OCR language is no longer used for text in another language. English text prefers an English recognizer, and Vietnamese uses a Vietnamese one. When the language is not certain, FastMD tells you which one it used.
+- When Windows has no OCR language installed for scanned pages, FastMD names it and says how to add it.
+- A text PDF that Weavon cannot convert falls back to AnyDoc, so no pages are missing.
+- A converter that fails to start is reported as an error, not as an empty document.
+- Forms with spaced dot leaders (. . . .) are no longer treated as garbled text and sent to OCR.
+
 ## [3.10.7] - 2026-12-28
 
 ### Added
