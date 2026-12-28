@@ -2,8 +2,9 @@ Weavon
 ======
 
 FastMD bundles the Weavon command-line tool (weavon.exe) to power DOCX,
-EPUB, ODT, RTF, LaTeX and Plain Text export. Weavon is invoked as an
-external process with --compat=pandoc; it is not linked into FastMD.
+EPUB, ODT, RTF, LaTeX and Plain Text export, and the import of formats such as
+HTML and LaTeX as Markdown. Weavon is invoked as an external process with
+--compat=pandoc; it is not linked into FastMD.
 
 Homepage / source: https://github.com/weavon/weavon
 License: MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE in this directory).

@@ -6,7 +6,7 @@ repo's `*.exe` rule excludes them); both are produced by
 
 | Tool       | What it powers            | Where it comes from                                  |
 | ---------- | ------------------------- | ---------------------------------------------------- |
-| **Weavon** | Export DOCX/EPUB/RTF/ODT/LaTeX/Plain Text | Official x64 release; ARM64 built from the pinned upstream source |
+| **Weavon** | Export DOCX/EPUB/RTF/ODT/LaTeX/Plain Text; Import of formats AnyDoc cannot read | Official x64 release; ARM64 built from the pinned upstream source |
 | **AnyDoc** | File ▸ Import as Markdown | A crates.io **library**, compiled into our own wrapper (`tools/anydoc-wrapper/`) with `cargo` |
 
 Weavon x64 is downloaded; Weavon ARM64 and AnyDoc are built locally.
@@ -30,6 +30,24 @@ ships them beside the executable. The reference documents in
 `resources/docx/`, `resources/odt/` and the RTF template are still derived from
 Pandoc's own data files, which is why Help ▸ Licenses keeps a separate
 "Pandoc reference documents" (GPL-2.0-or-later) entry.
+
+### Import fallback
+
+AnyDoc converts every extension in `ImportManager::supportedExtensions()`.
+`ImportManager::weavonReader()` maps the further extensions Weavon reads to a
+`-f` reader; any other file still goes to AnyDoc, which sniffs content. A
+failed conversion is never retried with the other tool. Insert ▸ Content from
+File uses only the AnyDoc list.
+
+Weavon runs as `--compat=pandoc --sandbox` from an empty temporary folder, with
+`resources/import/fastmd-import.lua` (a Qt resource) cleaning the result. Keep
+`--sandbox`: without it 0.3.3 copies local files into the output (LaTeX `\input`,
+reST/Org includes, man `.so`) and fetches HTML iframes. UTF-16 input is
+transcoded first because Weavon reads it as Latin-1. After a Weavon bump run
+`ImportConversionTest`, and compare `--list-input-formats` with the map.
+
+Deliberately unmapped: Markdown dialects, `.xml`, `.json`, `.asc`, man section
+numbers, and bibliography formats (no body text).
 
 ### Typst (not bundled)
 
@@ -397,7 +415,8 @@ A new version may support formats that `ImportManager::supportedExtensions()`
 doesn't list, which makes them invisible in the Import dialog. That list is the
 only place to add them: the Import and Insert file filters and
 `handlesExtension()` are all derived from it, and `tests/ImportManagerTest.cpp`
-iterates it rather than repeating it.
+iterates it rather than repeating it. Remove a newly supported extension from the
+Weavon map at the same time, so AnyDoc takes it over.
 
 Removing an extension from it has a second effect worth knowing:
 `Insert ▸ Content from File…` routes on `handlesExtension()`, so a format that

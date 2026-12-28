@@ -1,5 +1,6 @@
 #include "ImportManager.h"
 
+#include "ConverterProcess.h"
 #include "WorkspaceFileOps.h"
 
 #include <QCoreApplication>
@@ -8,8 +9,12 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMap>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QStandardPaths>
+#include <QStringDecoder>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QUuid>
 
@@ -20,6 +25,55 @@ namespace {
 // a legitimately slow conversion is never cut short; each scanned page the
 // converter reports starts it over, so long scans are not cut off either.
 constexpr int kConversionTimeoutMs = 5 * 60 * 1000;
+
+// Extensions only Weavon reads, each with the reader passed as -f (its own
+// guessing is never relied on). Absent on purpose: Markdown dialects, ambiguous
+// suffixes (.xml, .json, .asc, man section numbers) and bibliography formats,
+// which have no body text.
+const QMap<QString, QString>& weavonReaders()
+{
+    static const QMap<QString, QString> readers = [] {
+        QMap<QString, QString> map;
+        const auto add = [&map](const char* reader, const char* extensions) {
+            for (const QString& extension : QString::fromLatin1(extensions).split(u' '))
+                map.insert(extension, QString::fromLatin1(reader));
+        };
+        add("html+tex_math_dollars+tex_math_single_backslash", "html htm xhtml xht");
+        add("latex", "tex latex ltx");
+        add("rst", "rst");
+        add("org", "org");
+        add("asciidoc", "adoc asciidoc");
+        add("typst", "typ typst");
+        add("mediawiki", "wiki mediawiki");
+        add("textile", "textile");
+        add("dokuwiki", "dokuwiki");
+        add("twiki", "twiki");
+        add("tikiwiki", "tikiwiki");
+        add("jira", "jira");
+        add("creole", "creole");
+        add("vimwiki", "vimwiki");
+        add("muse", "muse");
+        add("t2t", "t2t");
+        add("pod", "pod");
+        add("man", "man");
+        add("mdoc", "mdoc");
+        add("djot", "dj djot");
+        add("docbook", "dbk docbook");
+        add("jats", "jats nxml");
+        add("opml", "opml");
+        add("fb2", "fb2");
+        add("fodt", "fodt");
+        add("ipynb", "ipynb");
+        add("tsv", "tsv");
+        return map;
+    }();
+    return readers;
+}
+
+QString filterPatterns(const QStringList& extensions)
+{
+    return QStringLiteral("*.") + extensions.join(QStringLiteral(" *."));
+}
 }
 
 ImportManager::ImportManager(QObject* parent)
@@ -48,6 +102,7 @@ void ImportManager::killProcess()
         process->waitForFinished(2000);
     }
     delete process;
+    m_workDir.reset();
 }
 
 QString ImportManager::converterPath()
@@ -80,18 +135,26 @@ bool ImportManager::handlesExtension(const QString& suffix)
     return supportedExtensions().contains(lowered);
 }
 
+QString ImportManager::weavonReader(const QString& suffix)
+{
+    return weavonReaders().value(suffix.toLower());
+}
+
+QStringList ImportManager::weavonExtensions()
+{
+    return weavonReaders().keys();
+}
+
 QString ImportManager::documentFilterEntry()
 {
-    QStringList patterns;
-    patterns.reserve(supportedExtensions().size());
-    for (const QString& extension : supportedExtensions())
-        patterns.append(QStringLiteral("*.") + extension);
-    return QObject::tr("Documents supported by AnyDoc (%1)").arg(patterns.join(QLatin1Char(' ')));
+    return QObject::tr("Documents supported by AnyDoc (%1)").arg(filterPatterns(supportedExtensions()));
 }
 
 QString ImportManager::importFileFilter()
 {
-    return documentFilterEntry() + QStringLiteral(";;") + QObject::tr("All Files (*)");
+    return QObject::tr("Supported Documents (%1)")
+               .arg(filterPatterns(supportedExtensions() + weavonExtensions()))
+        + QStringLiteral(";;") + QObject::tr("All Files (*)");
 }
 
 QString ImportManager::destinationFor(const QString& inputPath)
@@ -148,7 +211,9 @@ bool ImportManager::start(Purpose purpose, const QString& inputPath, const QStri
 {
     if (m_process)
         return false;
-    if (!QFileInfo::exists(converterPath())) {
+    const QString reader = weavonReader(QFileInfo(inputPath).suffix());
+    const QString converter = reader.isEmpty() ? converterPath() : ConverterProcess::bundledWeavonPath();
+    if (!QFileInfo::exists(converter)) {
         emit conversionFailed(purpose, tr("Converter unavailable"),
             tr("The FastMD document converter is missing. Reinstall FastMD or use a complete release package."));
         return false;
@@ -163,7 +228,20 @@ bool ImportManager::start(Purpose purpose, const QString& inputPath, const QStri
     m_markdownPath = markdownPath;
     m_output.clear();
     m_result = QJsonObject();
+    m_reader = reader;
+    QStringList arguments { QStringLiteral("--input"), inputPath, QStringLiteral("--output"), markdownPath };
+    if (!reader.isEmpty()) {
+        arguments = weavonArguments(inputPath);
+        if (arguments.isEmpty()) {
+            m_workDir.reset();
+            emit conversionFailed(purpose, failureTitle(purpose),
+                                  tr("FastMD could not create a temporary folder for the conversion."));
+            return false;
+        }
+    }
     m_process = new QProcess(this);
+    if (m_workDir)
+        m_process->setWorkingDirectory(m_workDir->path());
     m_process->setProcessChannelMode(QProcess::SeparateChannels);
     connect(m_process, qOverload<int, QProcess::ExitStatus>(&QProcess::finished),
             this, [this](int, QProcess::ExitStatus) { finishProcess(); });
@@ -172,10 +250,7 @@ bool ImportManager::start(Purpose purpose, const QString& inputPath, const QStri
             finishProcess();
     });
     connect(m_process, &QProcess::readyReadStandardOutput, this, &ImportManager::readOutput);
-    m_process->start(converterPath(), {
-        QStringLiteral("--input"), inputPath,
-        QStringLiteral("--output"), markdownPath,
-    });
+    m_process->start(converter, arguments);
 
     m_timedOut = false;
     if (!m_timeout) {
@@ -195,11 +270,54 @@ bool ImportManager::start(Purpose purpose, const QString& inputPath, const QStri
     return true;
 }
 
+// The imported file is untrusted. --sandbox stops the readers from copying
+// local files into the result (LaTeX \input, reST/Org includes, man .so) and
+// from fetching HTML iframes; the empty working folder gives relative
+// references nothing to resolve against.
+QStringList ImportManager::weavonArguments(const QString& inputPath)
+{
+    m_workDir = std::make_unique<QTemporaryDir>();
+    const auto write = [this](const QString& name, const QByteArray& bytes) {
+        QFile file(m_workDir->filePath(name));
+        return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.flush();
+    };
+    QFile filter(QStringLiteral(":/import/fastmd-import.lua"));
+    if (!m_workDir->isValid() || !filter.open(QIODevice::ReadOnly)
+        || !write(QStringLiteral("filter.lua"), filter.readAll()))
+        return {};
+
+    // Weavon reads anything that is not UTF-8 as Latin-1, which turns a UTF-16
+    // file (Notepad's "Unicode") into garbage while still reporting success.
+    QString source = QFileInfo(inputPath).absoluteFilePath();
+    QFile input(source);
+    if (input.open(QIODevice::ReadOnly)) {
+        const QByteArray mark = input.peek(2);
+        if (mark == "\xff\xfe" || mark == "\xfe\xff") {
+            QStringDecoder decoder(QStringDecoder::Utf16);
+            const QString text = decoder.decode(input.readAll());
+            if (!write(QStringLiteral("input"), text.toUtf8()))
+                return {};
+            source = m_workDir->filePath(QStringLiteral("input"));
+        }
+    }
+
+    return {
+        QStringLiteral("--compat=pandoc"), QStringLiteral("--sandbox"),
+        QDir::toNativeSeparators(source),
+        QStringLiteral("-f"), m_reader,
+        QStringLiteral("-t"), QStringLiteral("gfm+tex_math_dollars-tex_math_gfm-raw_html"),
+        QStringLiteral("--wrap=none"), QStringLiteral("--eol=lf"),
+        QStringLiteral("--lua-filter=filter.lua"),
+    };
+}
+
 void ImportManager::readOutput()
 {
     if (!m_process)
         return;
     m_output += m_process->readAllStandardOutput();
+    if (!m_reader.isEmpty())
+        return; // Weavon's output is the Markdown itself.
     qsizetype end = -1;
     while ((end = m_output.indexOf('\n')) >= 0) {
         const QByteArray line = m_output.left(end);
@@ -228,16 +346,20 @@ void ImportManager::finishProcess()
     if (m_timeout)
         m_timeout->stop();
     readOutput();
-    handleOutputLine(m_output); // Anything left without a final newline.
+    if (m_reader.isEmpty())
+        handleOutputLine(m_output); // Anything left without a final newline.
     QProcess* process = m_process;
     m_process = nullptr;
     const QString stderrText = QString::fromUtf8(process->readAllStandardError()).trimmed();
     const QJsonObject result = m_result;
-    const bool succeeded = process->exitStatus() == QProcess::NormalExit
-        && process->exitCode() == 0 && result.value(QStringLiteral("ok")).toBool();
+    const bool exited = process->exitStatus() == QProcess::NormalExit;
+    const int exitCode = process->exitCode();
+    const bool succeeded = exited && exitCode == 0
+        && (!m_reader.isEmpty() || result.value(QStringLiteral("ok")).toBool());
     process->deleteLater();
+    m_workDir.reset();
 
-    if (succeeded) {
+    if (succeeded && m_reader.isEmpty()) {
         Outcome outcome;
         outcome.droppedImages = result.value(QStringLiteral("droppedImages")).toInt();
         outcome.ocrPages = result.value(QStringLiteral("ocrPages")).toInt();
@@ -253,10 +375,62 @@ void ImportManager::finishProcess()
         return;
     }
 
+    if (!m_reader.isEmpty()) {
+        finishWeavon(succeeded, exited ? exitCode : -1, stderrText);
+        return;
+    }
+
     const QString code = result.value(QStringLiteral("code")).toString();
     const QString detail = result.value(QStringLiteral("message")).toString();
     emit conversionFailed(m_purpose, failureTitle(m_purpose),
                           errorMessage(code, detail.isEmpty() ? stderrText : detail));
+}
+
+void ImportManager::finishWeavon(bool succeeded, int exitCode, const QString& stderrText)
+{
+    const auto fail = [this](const QString& message) {
+        emit conversionFailed(m_purpose, failureTitle(m_purpose), message);
+    };
+    if (!succeeded) {
+        // 99 is a sandboxed read; the Typst reader has its own wording.
+        if (exitCode == 99 || stderrText.contains(QStringLiteral("outside the permitted scope"))) {
+            fail(tr("This document needs another file (an include or import). For safety, "
+                    "FastMD does not read other files while importing."));
+            return;
+        }
+        QString message = tr("The document could not be converted. It may be damaged, "
+                             "or its content may not match its file extension.");
+        if (!stderrText.isEmpty())
+            message += QStringLiteral("\n\n") + stderrText.right(600);
+        fail(message);
+        return;
+    }
+    if (m_output.trimmed().isEmpty()) {
+        fail(tr("No readable content was found in this document."));
+        return;
+    }
+
+    // NewOnly keeps the promise the AnyDoc wrapper makes: never overwrite.
+    QFile file(m_markdownPath);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+        fail(file.exists() ? errorMessage(QStringLiteral("outputConflict"), QString())
+                           : file.errorString());
+        return;
+    }
+    if (file.write(m_output) != m_output.size() || !file.flush()) {
+        const QString error = file.errorString();
+        file.remove();
+        fail(error);
+        return;
+    }
+    file.close();
+
+    static const QRegularExpression imagesRe(QStringLiteral("fastmd-images:(\\d+)"));
+    Outcome outcome;
+    outcome.droppedImages = imagesRe.match(stderrText).captured(1).toInt();
+    outcome.skippedReferences = stderrText.contains(QStringLiteral("Could not load include file"))
+        || stderrText.contains(QStringLiteral("Could not fetch resource"));
+    emit converted(m_purpose, m_markdownPath, outcome);
 }
 
 // Codes come from AnyDoc's ConvertError::code() plus the wrapper's own. They

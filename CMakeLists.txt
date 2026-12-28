@@ -1045,6 +1045,21 @@ if(FASTMD_BUILD_TESTS)
     # DOCX/EPUB/ODT/RTF/LaTeX/Plain Text export through the real ExportManager
     # pipeline and the bundled converter. It runs from the build directory, so
     # it uses the tools/weavon and export assets FastMD's POST_BUILD stages.
+    # Import as Markdown with the real converters staged by FastMD's POST_BUILD,
+    # checked against the real renderer.
+    qt_add_executable(ImportConversionTest
+        tests/ImportConversionTest.cpp
+        $<TARGET_OBJECTS:FastMDTestObjects>)
+    target_include_directories(ImportConversionTest PRIVATE
+        $<TARGET_PROPERTY:FastMD,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(ImportConversionTest PRIVATE
+        $<TARGET_PROPERTY:FastMD,COMPILE_DEFINITIONS>)
+    target_compile_options(ImportConversionTest PRIVATE
+        $<TARGET_PROPERTY:FastMD,COMPILE_OPTIONS>)
+    target_link_libraries(ImportConversionTest PRIVATE
+        $<TARGET_PROPERTY:FastMD,LINK_LIBRARIES> Qt6::Test)
+    add_dependencies(ImportConversionTest FastMD)
+
     qt_add_executable(ConverterExportTest
         tests/ConverterExportTest.cpp
         $<TARGET_OBJECTS:FastMDTestObjects>)

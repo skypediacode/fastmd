@@ -5,12 +5,15 @@
 #include <QString>
 #include <QStringList>
 
+#include <memory>
+
 class QProcess;
+class QTemporaryDir;
 class QTimer;
 
-// Owns one native AnyDoc conversion. The converter is deliberately an external
-// FastMD-owned executable: this keeps Rust and document parsers out of the Qt
-// startup path and preserves the application's no-Node policy.
+// Owns one document conversion by a bundled external converter: AnyDoc, or
+// Weavon for the formats AnyDoc cannot read. External processes keep Rust and
+// document parsers out of the Qt startup path and preserve the no-Node policy.
 class ImportManager final : public QObject {
     Q_OBJECT
 public:
@@ -30,17 +33,23 @@ public:
         // Scanned PDF pages read with Windows OCR, and the language it used.
         int ocrPages = 0;
         QString ocrLanguage;
+        // Weavon only: the document pointed at files that were not read.
+        bool skippedReferences = false;
     };
 
     explicit ImportManager(QObject* parent = nullptr);
     ~ImportManager() override;
 
     static QString converterPath();
-    // The one list of formats the bundled converter handles (lowercase, no
-    // leading dot). Both file filters and the Insert routing decision are
-    // derived from it -- see dev-docs/BUNDLED_TOOLS.md before changing it.
+    // The one list of formats AnyDoc handles (lowercase, no leading dot). The
+    // Insert routing decision and both file filters are derived from it -- see
+    // dev-docs/BUNDLED_TOOLS.md before changing it.
     static const QStringList& supportedExtensions();
     static bool handlesExtension(const QString& suffix);
+    // Weavon reader for a suffix AnyDoc cannot read; empty for everything else.
+    // Import only: Insert keeps pasting these text formats verbatim.
+    static QString weavonReader(const QString& suffix);
+    static QStringList weavonExtensions();
     // "Documents supported by AnyDoc (*.doc *.docx ...)" -- one filter entry,
     // for dialogs that offer other entries alongside it.
     static QString documentFilterEntry();
@@ -71,6 +80,10 @@ private:
     void finishProcess();
     // Terminates the converter and reaps it without blocking indefinitely.
     void killProcess();
+    // Prepares the private working folder and returns Weavon's arguments, or
+    // an empty list when the folder could not be written.
+    QStringList weavonArguments(const QString& inputPath);
+    void finishWeavon(bool succeeded, int exitCode, const QString& stderrText);
     static QString errorMessage(const QString& code, const QString& detail);
     static QString failureTitle(Purpose purpose);
 
@@ -81,4 +94,7 @@ private:
     QString m_markdownPath;
     QByteArray m_output;
     QJsonObject m_result;
+    // Set while Weavon runs: its reader, and the folder it runs in.
+    QString m_reader;
+    std::unique_ptr<QTemporaryDir> m_workDir;
 };

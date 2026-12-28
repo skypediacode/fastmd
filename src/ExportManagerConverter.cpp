@@ -672,10 +672,7 @@ QString ExportManager::docxReferenceDocPath()
 // ---------------------------------------------------------------------------
 QString ExportManager::converterExecutablePath()
 {
-    // Only the copy bundled next to the executable. A converter found on PATH
-    // would be an unpinned, unverified program of unknown version.
-    const QString bundled = QCoreApplication::applicationDirPath()
-        + QStringLiteral("/tools/weavon/weavon.exe");
+    const QString bundled = ConverterProcess::bundledWeavonPath();
     return QFileInfo::exists(bundled) ? bundled : QString();
 }
 

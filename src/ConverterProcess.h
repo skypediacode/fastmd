@@ -2,6 +2,7 @@
 
 #include "AppShutdown.h"
 
+#include <QCoreApplication>
 #include <QProcess>
 #include <QThread>
 
@@ -15,6 +16,13 @@
 // Shared by the export pipelines that run an external program on an export
 // worker thread (Weavon, Typst) or own a long-running child (WinGet).
 namespace ConverterProcess {
+
+// Only the copy bundled next to the executable. A converter found on PATH
+// would be an unpinned, unverified program of unknown version.
+inline QString bundledWeavonPath()
+{
+    return QCoreApplication::applicationDirPath() + QStringLiteral("/tools/weavon/weavon.exe");
+}
 
 #ifdef Q_OS_WIN
 // The child is assigned to a job object at creation, so a timeout or a

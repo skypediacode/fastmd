@@ -46,7 +46,7 @@ See the [changelog](CHANGELOG.md) for version history and [release information](
 
 - **Writing**: GitHub-flavored Markdown; syntax highlighting for code, math, and chemistry; formatting toolbars; spell checking; Auto Save; crash recovery.
 - **Preview**: Live, synced preview with offline math, Mermaid diagrams, and an interactive mind map (`F10`).
-- **Export and import**: PDF, Word, HTML, EPUB, and more. Import Word, PowerPoint, Excel, PDF, and other files as Markdown.
+- **Export and import**: PDF, Word, HTML, EPUB, and more. Import Word, PowerPoint, Excel, PDF, HTML, LaTeX, and many other files as Markdown.
 - **Workspace, Git, and Terminal**: Explorer-style file tree, file search, and multiple tabs. Source Control (`F7`) and an integrated Terminal.
 - **Viewers and shortcuts**: built-in PDF, HTML, SVG, and image viewers. Command palette (`F1`) for every command; optimized for keyboard use.
 

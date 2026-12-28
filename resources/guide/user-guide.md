@@ -443,12 +443,29 @@ read-only, and **Save As** makes a copy of what is shown.
 
 ## 14. Import, export and printing
 
-**File ▸ Import as Markdown ▸ From File…** (`Ctrl+Shift+I`) converts DOCX, ODT, RTF, EPUB, CSV and
-PDF into Markdown. Scanned PDF pages are read with the text recognition built
+**File ▸ Import as Markdown ▸ From File…** (`Ctrl+Shift+I`) converts these documents into Markdown:
+
+| Documents | Extensions |
+| --- | --- |
+| Word, PowerPoint, Excel | `.doc .docx .docm .ppt .pps .pot .pptx .pptm .ppsx .ppsm .xls .xlsx .xlsm .xlsb` |
+| OpenDocument, RTF, EPUB, CSV, PDF | `.odt .ods .odp .fodt .rtf .epub .csv .tsv .pdf` |
+| Web pages | `.html .htm .xhtml .xht` |
+| Typesetting and technical writing | `.tex .latex .ltx .typ .typst .rst .org .adoc .asciidoc .pod .man .mdoc` |
+| Wiki and lightweight markup | `.wiki .mediawiki .textile .dokuwiki .twiki .tikiwiki .jira .creole .vimwiki .muse .t2t .dj .djot` |
+| XML, books and notebooks | `.dbk .docbook .jats .nxml .opml .fb2 .ipynb` |
+
+A file is converted according to its extension. An imported file is read on its own:
+files it includes or embeds by reference are not read, and nothing is downloaded.
+Raw HTML, scripts, and links or images pointing at local system paths are removed.
+Layout tables (with lists, code or other tables inside) become ordinary paragraphs.
+Relative image paths are kept, so they show when the images sit beside the document.
+Scanned PDF pages are read with the text recognition built
 into Windows, so nothing leaves your PC; accuracy depends on the scan and on the
 languages installed in Windows. The result is written next to the original
 (`Report.docx` → `Report.md`, never overwriting an existing file) and opens as
 an ordinary document. Embedded images become alt text rather than files.
+**Insert ▸ Content from File** is unchanged: it converts the Office, OpenDocument,
+RTF, EPUB, CSV and PDF formats and inserts other text files as they are.
 
 **File ▸ Import as Markdown ▸ From URL…** (`Ctrl+Shift+U`) opens a web page in a new, unsaved
 Markdown tab. Paste an HTTP or HTTPS address and press Enter. Clear **Extract

@@ -2,6 +2,7 @@
 <RCC version="1.0">
   <qresource prefix="/">
     <file alias="fastmd.ico">fastmd.ico</file>
+    <file alias="import/fastmd-import.lua">import/fastmd-import.lua</file>
     <file alias="fonts/MaterialIcons-Regular.ttf">fonts/MaterialIcons-Regular.ttf</file>
     <file alias="fonts/MaterialIconsOutlined-Regular.otf">fonts/MaterialIconsOutlined-Regular.otf</file>
     <file alias="icons/checkmark.svg">icons/checkmark.svg</file>

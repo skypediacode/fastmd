@@ -301,6 +301,8 @@ void MainWindow::ensureImportManager()
                 else if (outcome.ocrPages > 0)
                     status = tr("Imported %1. %n scanned page(s) read with Windows OCR (%2).", nullptr,
                                 outcome.ocrPages).arg(name, outcome.ocrLanguage);
+                if (outcome.skippedReferences)
+                    status += QLatin1Char(' ') + tr("Referenced files were not included.");
                 statusBar()->showMessage(status, 6000);
             });
     connect(m_importManager, &ImportManager::ocrProgress, this, [this](int page, int total) {

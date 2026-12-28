@@ -114,6 +114,32 @@ int main(int argc, char** argv)
     ok &= require(!QFileInfo::exists(scratchFolder),
                   QStringLiteral("removeTemporary must delete the scratch folder"));
 
+    // Only the formats AnyDoc cannot read route to Weavon, in any case.
+    for (const auto& [suffix, reader] : { std::pair(QStringLiteral("HTM"), QStringLiteral("html")),
+                                          std::pair(QStringLiteral("Html"), QStringLiteral("html")),
+                                          std::pair(QStringLiteral("TEX"), QStringLiteral("latex")),
+                                          std::pair(QStringLiteral("rst"), QStringLiteral("rst")),
+                                          std::pair(QStringLiteral("tsv"), QStringLiteral("tsv")) }) {
+        ok &= require(ImportManager::weavonReader(suffix).startsWith(reader),
+                      QStringLiteral("%1 must route to Weavon's %2 reader").arg(suffix, reader));
+    }
+    for (const QString& extension : ImportManager::supportedExtensions())
+        ok &= require(ImportManager::weavonReader(extension).isEmpty(),
+                      QStringLiteral("%1 must stay with AnyDoc").arg(extension));
+    for (const QString& suffix : { QStringLiteral("md"), QStringLiteral("markdown"), QStringLiteral("xml"),
+                                   QStringLiteral("json"), QStringLiteral("bib"), QStringLiteral("asc"),
+                                   QStringLiteral("txt"), QStringLiteral("xyz"), QStringLiteral("") }) {
+        ok &= require(ImportManager::weavonReader(suffix).isEmpty(),
+                      QStringLiteral("'%1' must not route to Weavon").arg(suffix));
+    }
+    // Insert keeps pasting Weavon's text formats verbatim.
+    for (const QString& extension : ImportManager::weavonExtensions()) {
+        ok &= require(!ImportManager::handlesExtension(extension),
+                      QStringLiteral("Insert must not convert %1").arg(extension));
+        ok &= require(filter.section(QStringLiteral(";;"), 0, 0).contains(QStringLiteral("*.%1").arg(extension)),
+                      QStringLiteral("import filter missing *.%1").arg(extension));
+    }
+
     // The destination is derived from the source with no dialog, lands beside
     // the source document, and never collides with an existing file.
     QTemporaryDir dir;
