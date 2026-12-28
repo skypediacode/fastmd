@@ -1,6 +1,7 @@
 #include "StartPage.h"
 
 #include "ApplicationTheme.h"
+#include "FileDropOverlay.h"
 #include "IconHelper.h"
 #include "Motion.h"
 #include "RecentHistory.h"
@@ -13,6 +14,7 @@
 #include <QCursor>
 #include <QDesktopServices>
 #include <QDir>
+#include <QDragEnterEvent>
 #include <QFileInfo>
 #include <QGridLayout>
 #include <QHelpEvent>
@@ -21,6 +23,7 @@
 #include <QListWidget>
 #include <QLocale>
 #include <QMenu>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QScrollArea>
@@ -655,6 +658,17 @@ private:
 using StartPageDetail::QuickActionButton;
 using StartPageDetail::RecentList;
 
+namespace {
+QStringList localPaths(const QMimeData* mime)
+{
+    QStringList paths;
+    for (const QUrl& url : mime->urls())
+        if (url.isLocalFile())
+            paths.append(url.toLocalFile());
+    return paths;
+}
+}
+
 int StartPageWidget::normalizedZoom(int percent)
 {
     const int bounded = qBound(MinimumZoom, percent, MaximumZoom);
@@ -807,6 +821,95 @@ void StartPageWidget::setZoomPercent(int percent)
         return;
     m_zoom = percent;
     applyZoom();
+}
+
+void StartPageWidget::setDropClassifier(DropClassifier classifier)
+{
+    m_classifyDrop = std::move(classifier);
+    setAcceptDrops(bool(m_classifyDrop));
+}
+
+void StartPageWidget::dragEnterEvent(QDragEnterEvent* event)
+{
+    const QStringList paths = localPaths(event->mimeData());
+    if (paths.isEmpty()) {
+        event->ignore();
+        return;
+    }
+    if (event->source()) {
+        event->acceptProposedAction();
+        return;
+    }
+    if (!m_dropOverlay)
+        m_dropOverlay = new FileDropOverlay(this);
+    m_dropOverlay->showPlan(m_classifyDrop(paths));
+    trackDrag(event);
+    // The enter is accepted even off a zone, or no move events would follow.
+    event->accept();
+}
+
+void StartPageWidget::dragMoveEvent(QDragMoveEvent* event)
+{
+    if (event->source())
+        event->acceptProposedAction();
+    else
+        trackDrag(event);
+}
+
+// Always a copy: a Move would let Explorer delete the source afterwards.
+void StartPageWidget::trackDrag(QDragMoveEvent* event)
+{
+    const int zone = m_dropOverlay ? m_dropOverlay->zoneAt(event->position().toPoint()) : -1;
+    if (m_dropOverlay)
+        m_dropOverlay->setHoveredZone(zone);
+    if (zone < 0) {
+        event->ignore();
+        return;
+    }
+    event->setDropAction(Qt::CopyAction);
+    event->accept();
+}
+
+void StartPageWidget::dragLeaveEvent(QDragLeaveEvent* event)
+{
+    if (m_dropOverlay)
+        m_dropOverlay->dismiss();
+    event->accept();
+}
+
+void StartPageWidget::dropEvent(QDropEvent* event)
+{
+    if (event->source()) {
+        event->acceptProposedAction();
+        emit internalFilesDropped(localPaths(event->mimeData()));
+        return;
+    }
+    const int index = m_dropOverlay ? m_dropOverlay->zoneAt(event->position().toPoint()) : -1;
+    if (index < 0) {
+        if (m_dropOverlay)
+            m_dropOverlay->dismiss();
+        event->ignore();
+        return;
+    }
+    const FileDrop::Zone zone = m_dropOverlay->plan().zones.at(index);
+    m_dropOverlay->dismiss();
+    event->setDropAction(Qt::CopyAction);
+    event->accept();
+    emit dropRequested(zone.action, zone.paths, zone.excluded);
+}
+
+void StartPageWidget::resizeEvent(QResizeEvent* event)
+{
+    QWidget::resizeEvent(event);
+    if (m_dropOverlay)
+        m_dropOverlay->setGeometry(rect());
+}
+
+void StartPageWidget::hideEvent(QHideEvent* event)
+{
+    QWidget::hideEvent(event);
+    if (m_dropOverlay)
+        m_dropOverlay->dismiss();
 }
 
 int StartPageWidget::px(int value) const

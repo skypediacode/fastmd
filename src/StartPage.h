@@ -1,7 +1,11 @@
 #pragma once
 
+#include "FileDropPlan.h"
+
 #include <QList>
 #include <QWidget>
+
+#include <functional>
 
 class QAction;
 class QBoxLayout;
@@ -12,6 +16,7 @@ class QLabel;
 class QScrollArea;
 class QToolButton;
 class QVBoxLayout;
+class FileDropOverlay;
 class RecentHistory;
 
 namespace StartPageDetail {
@@ -47,6 +52,9 @@ public:
     StartPageWidget(RecentHistory* files, RecentHistory* folders,
                     const StartPageActions& actions = {}, QWidget* parent = nullptr);
     void setShowOnStartup(bool enabled);
+    // Turns on file drops. The classifier decides which drop zones a drag gets.
+    using DropClassifier = std::function<FileDrop::Plan(const QStringList&)>;
+    void setDropClassifier(DropClassifier classifier);
     void setZoomPercent(int percent);
     int zoomPercent() const { return m_zoom; }
 
@@ -57,11 +65,21 @@ signals:
     // Ctrl+Wheel over the page: +1 zoom in, -1 zoom out. MainWindow routes it
     // through the same Zoom In / Zoom Out commands as the keyboard.
     void zoomRequested(int delta);
+    // A drop on a zone; excluded are the dragged items that action leaves alone.
+    void dropRequested(FileDrop::Action action, const QStringList& paths, const QStringList& excluded);
+    // Files dragged from within FastMD get no overlay and simply open.
+    void internalFilesDropped(const QStringList& paths);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
     void changeEvent(QEvent* event) override;
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dragMoveEvent(QDragMoveEvent* event) override;
+    void dragLeaveEvent(QDragLeaveEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
 
 private:
     struct Section {
@@ -73,6 +91,7 @@ private:
         StartPageDetail::RecentList* list;
     };
 
+    void trackDrag(QDragMoveEvent* event);
     int px(int value) const;
     void applyZoom();
     void updateLayout();
@@ -96,4 +115,7 @@ private:
     int m_zoom = DefaultZoom;
     double m_scale = 1.0;
     int m_wheelRemainder = 0;
+    DropClassifier m_classifyDrop;
+    // Built on the first file drag.
+    FileDropOverlay* m_dropOverlay = nullptr;
 };

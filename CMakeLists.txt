@@ -167,6 +167,8 @@ set(SOURCES
     src/RecoveryManager.cpp
     src/RecentHistory.cpp
     src/StartPage.cpp
+    src/FileDropPlan.cpp
+    src/FileDropOverlay.cpp
     src/RecentFilesManager.cpp
     src/RecentFoldersManager.cpp
     src/ShellWarmUp.cpp
@@ -367,9 +369,20 @@ if(FASTMD_BUILD_TESTS)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     qt_add_executable(StartPageTest tests/StartPageTest.cpp
         src/StartPage.cpp src/RecentHistory.cpp src/StartupSettings.cpp src/ApplicationTheme.cpp
-        src/RowHoverFade.cpp src/Motion.cpp)
+        src/RowHoverFade.cpp src/Motion.cpp src/FileDropOverlay.cpp)
     target_include_directories(StartPageTest PRIVATE src)
     target_link_libraries(StartPageTest PRIVATE Qt6::Widgets Qt6::Test)
+
+    qt_add_executable(FileDropTest tests/FileDropTest.cpp
+        src/FileDropPlan.cpp src/FileDropOverlay.cpp src/StartPage.cpp src/RecentHistory.cpp
+        src/StartupSettings.cpp src/ApplicationTheme.cpp src/RowHoverFade.cpp src/Motion.cpp
+        src/ImportManager.cpp src/WorkspaceFileOps.cpp src/ImageFormats.cpp
+        src/SyntaxDefinitionResolver.cpp src/SyntaxHighlightingRepository.cpp)
+    target_include_directories(FileDropTest PRIVATE src)
+    target_link_libraries(FileDropTest PRIVATE Qt6::Widgets Qt6::Test KF6SyntaxHighlighting
+        shell32 ole32)
+    target_compile_definitions(FileDropTest PRIVATE
+        FASTMD_KSYNTAXHIGHLIGHTING_DATA_DIR="${CMAKE_SOURCE_DIR}/resources/ksyntaxhighlighting")
 
     add_executable(NavigationHistoryTest tests/NavigationHistoryTest.cpp src/NavigationHistory.cpp)
     target_include_directories(NavigationHistoryTest PRIVATE src)

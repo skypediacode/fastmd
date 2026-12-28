@@ -66,6 +66,7 @@ class OutlinePopup;
 class AlignedMenu;
 class RecentFilesManager;
 class StartPageWidget;
+namespace FileDrop { enum class Action; }
 class WorkspacePanelController;
 class TabDragController;
 class MathToolbar;
@@ -163,6 +164,13 @@ private slots:
     void newWindow();
     void openFile();
     void importAsMarkdown();
+    // Shared by File > Import and the Start Page's Import drop zone.
+    void importDocument(const QString& inputPath);
+    // Converts the next dropped file once the converter is free.
+    void continueImportBatch();
+    void handleStartPageDrop(FileDrop::Action action, const QStringList& paths,
+                             const QStringList& excluded);
+    void showDropNote(const QString& note);
     void importFromUrl();
     // Insert > Content from File: text files go in verbatim, converter formats
     // through the same AnyDoc pipeline as Import, but into the caret.
@@ -805,6 +813,10 @@ private:
     AlignedMenu*  m_recentMenu;
     RecentFilesManager* m_recentFilesMgr = nullptr;
     ImportManager* m_importManager = nullptr;
+    // A multi-file Import drop: converted one at a time.
+    QStringList m_importQueue;
+    int m_importBatchSize = 0;
+    QString m_importExcludedNote;
     // The editor Insert > Content from File was invoked on. A QPointer because
     // the conversion is asynchronous and its tab can close while it runs.
     QPointer<MarkdownEditor> m_insertContentTarget;

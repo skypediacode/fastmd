@@ -37,6 +37,8 @@
 #include <QSettings>
 #include <QCloseEvent>
 #include <QDragEnterEvent>
+#include "FileDropOverlay.h"
+#include "FileDropPlan.h"
 #include <QDropEvent>
 #include <QMimeData>
 #include <QFileSystemWatcher>
@@ -293,6 +295,7 @@ void MainWindow::ensureImportManager()
                 if (purpose == ImportManager::Purpose::InsertContent) {
                     finishInsertContentFromFile(markdownPath, outcome.droppedImages);
                     showNotice();
+                    QTimer::singleShot(0, this, &MainWindow::continueImportBatch);
                     return;
                 }
                 // Opened through the normal path, so the tab carries the
@@ -311,6 +314,7 @@ void MainWindow::ensureImportManager()
                     status += QLatin1Char(' ') + tr("Referenced files were not included.");
                 statusBar()->showMessage(status, 6000);
                 showNotice();
+                QTimer::singleShot(0, this, &MainWindow::continueImportBatch);
             });
     connect(m_importManager, &ImportManager::ocrProgress, this, [this](int page, int total) {
         statusBar()->showMessage(tr("Reading scanned page %1 of %2…").arg(page).arg(total));
@@ -322,6 +326,7 @@ void MainWindow::ensureImportManager()
                 if (purpose == ImportManager::Purpose::InsertContent)
                     m_insertContentTarget.clear();
                 themedWarning(this, title, message);
+                QTimer::singleShot(0, this, &MainWindow::continueImportBatch);
             });
 }
 
@@ -357,9 +362,13 @@ void MainWindow::importAsMarkdown()
     const QString inputPath = QFileDialog::getOpenFileName(
         this, tr("Import Document as Markdown"), m_lastOpenFolder,
         ImportManager::importFileFilter());
-    if (inputPath.isEmpty())
-        return;
+    if (!inputPath.isEmpty())
+        importDocument(inputPath);
+}
 
+void MainWindow::importDocument(const QString& inputPath)
+{
+    ensureImportManager();
     // No Save As step: the destination is derived from the source and made
     // collision-free up front, so import is one uninterrupted action.
     const QFileInfo inputInfo(inputPath);
@@ -367,6 +376,7 @@ void MainWindow::importAsMarkdown()
     if (markdownPath.isEmpty()) {
         themedWarning(this, tr("Import failed"),
                       tr("FastMD could not find a writable folder for the imported Markdown."));
+        QTimer::singleShot(0, this, &MainWindow::continueImportBatch);
         return;
     }
 
@@ -377,6 +387,67 @@ void MainWindow::importAsMarkdown()
     if (m_importManager->start(ImportManager::Purpose::ImportDocument,
                                inputInfo.absoluteFilePath(), markdownPath))
         QGuiApplication::setOverrideCursor(Qt::WaitCursor);
+}
+
+// ---------------------------------------------------------------------------
+void MainWindow::continueImportBatch()
+{
+    if (m_importBatchSize == 0 || m_importManager->isRunning())
+        return;
+    if (m_importQueue.isEmpty()) {
+        m_importBatchSize = 0;
+        const QString note = std::exchange(m_importExcludedNote, QString());
+        if (!note.isEmpty())
+            showDropNote(note);
+        return;
+    }
+    const int position = m_importBatchSize - int(m_importQueue.size()) + 1;
+    importDocument(m_importQueue.takeFirst());
+    // A failure to start schedules the next file itself.
+    if (m_importManager->isRunning() && m_importBatchSize > 1)
+        statusBar()->showMessage(tr("Importing %1 of %2…").arg(position).arg(m_importBatchSize));
+}
+
+void MainWindow::handleStartPageDrop(FileDrop::Action action, const QStringList& paths,
+                                     const QStringList& excluded)
+{
+    const QString note = excluded.isEmpty()
+        ? QString() : tr("Not included: %1").arg(FileDropOverlay::nameList(excluded));
+    if (action == FileDrop::Action::Import) {
+        ensureImportManager();
+        if (m_importManager->isRunning() || m_importBatchSize > 0) {
+            themedInformation(this, tr("Import in progress"),
+                              tr("Wait for the current document import to finish."));
+            return;
+        }
+        m_importQueue = paths;
+        m_importBatchSize = int(paths.size());
+        m_importExcludedNote = note;
+        continueImportBatch();
+        return;
+    }
+    for (const QString& path : paths) {
+        if (QFileInfo(path).isDir()) {
+            m_workspacePanelCtrl->openRecentFolder(path);
+            m_lastOpenFolder = path;
+        } else {
+            // As source rather than the OS default app for anything undecodable.
+            openFilePath(path, true);
+        }
+    }
+    if (!note.isEmpty())
+        showDropNote(note);
+}
+
+// Keeps whatever the status bar already says, such as an import result.
+void MainWindow::showDropNote(const QString& note)
+{
+    if (!m_statusBarVisible) {
+        themedInformation(this, tr("Some items were not included"), note);
+        return;
+    }
+    const QString current = statusBar()->currentMessage();
+    statusBar()->showMessage(current.isEmpty() ? note : current + QLatin1Char(' ') + note, 10000);
 }
 
 // ---------------------------------------------------------------------------
@@ -826,6 +897,14 @@ void MainWindow::showStartPage()
                                 {m_actNewTab, m_actOpenFile, m_actOpenFolder, m_actImportMarkdown,
                                  m_actImportUrl});
     m_startPage->setShowOnStartup(m_showStartPageOnStartup);
+    m_startPage->setDropClassifier(&FileDrop::plan);
+    // Queued: a drop must return to Explorer before any dialog opens.
+    connect(m_startPage, &StartPageWidget::dropRequested, this, &MainWindow::handleStartPageDrop,
+            Qt::QueuedConnection);
+    connect(m_startPage, &StartPageWidget::internalFilesDropped, this, [this](const QStringList& paths) {
+        for (const QString& path : paths)
+            openFilePath(path);
+    }, Qt::QueuedConnection);
     m_startPage->setZoomPercent(m_startPageZoom);
     connect(m_startPage, &StartPageWidget::zoomRequested, this, [this](int delta) {
         if (delta > 0)

@@ -237,19 +237,24 @@ QString saveFilterPatterns(const QString& definitionName)
     return patterns.join(QLatin1Char(' '));
 }
 
+bool hasEditableTextName(const QString& filePath)
+{
+    if (resolve(filePath, EditorMode::PlainText).isValid())
+        return true;
+    static QMimeDatabase mimeDatabase;
+    const auto mimeType = mimeDatabase.mimeTypeForFile(QFileInfo(filePath), QMimeDatabase::MatchExtension);
+    return mimeType.name().startsWith(QStringLiteral("text/"))
+        || mimeType.inherits(QStringLiteral("text/plain"));
+}
+
 bool isLikelyEditableTextFile(const QString& filePath)
 {
     const QFileInfo info(filePath);
     if (!info.isFile())
         return false;
 
-    const auto definition = resolve(filePath, EditorMode::PlainText);
-    static QMimeDatabase mimeDatabase;
-    const auto mimeType = mimeDatabase.mimeTypeForFile(info, QMimeDatabase::MatchExtension);
-    if (!definition.isValid() && !mimeType.name().startsWith(QStringLiteral("text/"))
-        && !mimeType.inherits(QStringLiteral("text/plain"))) {
+    if (!hasEditableTextName(filePath))
         return false;
-    }
 
     QFile file(filePath);
     if (!file.open(QIODevice::ReadOnly))

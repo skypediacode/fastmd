@@ -4,7 +4,6 @@
 
 #include <QFile>
 #include <QFileInfo>
-#include <QMimeDatabase>
 #include <QStringDecoder>
 #include <QStringEncoder>
 #include <QStringList>
@@ -335,12 +334,7 @@ EditableTextFileLoadResult loadEditableTextFile(const QString& path, QString* co
     if (!info.isFile())
         return EditableTextFileLoadResult::ReadError;
 
-    const auto definition = SyntaxDefinitionResolver::resolve(path, EditorMode::PlainText);
-    static QMimeDatabase mimeDatabase;
-    const auto mimeType = mimeDatabase.mimeTypeForFile(info, QMimeDatabase::MatchExtension);
-    const bool isTextMimeType = mimeType.name().startsWith(QStringLiteral("text/"))
-        || mimeType.inherits(QStringLiteral("text/plain"));
-    if (!definition.isValid() && !isTextMimeType)
+    if (!SyntaxDefinitionResolver::hasEditableTextName(path))
         return EditableTextFileLoadResult::NotEditable;
 
     QFile f(path);

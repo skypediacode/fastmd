@@ -18,6 +18,10 @@ namespace SyntaxDefinitionResolver {
 
 KSyntaxHighlighting::Definition resolve(const QString& filePath, EditorMode mode);
 
+// The name-based half of that decision: a syntax definition or a text MIME type
+// claims the file name. Reads nothing from the file.
+bool hasEditableTextName(const QString& filePath);
+
 // Bounded probe for UI affordances such as context menus. loadEditableTextFile()
 // has the final say when the file is actually opened.
 bool isLikelyEditableTextFile(const QString& filePath);
