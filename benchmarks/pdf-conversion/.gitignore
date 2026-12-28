@@ -1,0 +1,7 @@
+outputs/
+work/
+probe/target/
+__pycache__/
+# These quote the benchmarked document.
+ground_truth.json
+formula_scores.json

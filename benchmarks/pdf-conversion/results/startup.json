@@ -1,0 +1,1031 @@
+{
+ "anydoc-bundled": {
+  "command": [
+   "<repo>\\tools\\anydoc\\x64\\fastmd-anydoc.exe",
+   "--input",
+   "{pdf}",
+   "--output",
+   "{dir}/out.md"
+  ],
+  "env": {},
+  "offline": true,
+  "runs": [
+   {
+    "exit": 0,
+    "seconds": 0.017,
+    "peak_rss_mb": 10.9,
+    "peak_commit_mb": 6.0
+   },
+   {
+    "exit": 0,
+    "seconds": 0.016,
+    "peak_rss_mb": 9.9,
+    "peak_commit_mb": 6.2
+   },
+   {
+    "exit": 0,
+    "seconds": 0.015,
+    "peak_rss_mb": 9.8,
+    "peak_commit_mb": 6.1
+   }
+  ],
+  "median_seconds": 0.016,
+  "peak_rss_mb": 10.9,
+  "peak_commit_mb": 6.2
+ },
+ "anydoc-patched": {
+  "command": [
+   "<work>\\patched\\fastmd-anydoc.exe",
+   "--input",
+   "{pdf}",
+   "--output",
+   "{dir}/out.md"
+  ],
+  "env": {},
+  "offline": true,
+  "runs": [
+   {
+    "exit": 0,
+    "seconds": 0.024,
+    "peak_rss_mb": 2.0,
+    "peak_commit_mb": 6.3
+   },
+   {
+    "exit": 0,
+    "seconds": 0.015,
+    "peak_rss_mb": 10.8,
+    "peak_commit_mb": 6.3
+   },
+   {
+    "exit": 0,
+    "seconds": 0.015,
+    "peak_rss_mb": 9.8,
+    "peak_commit_mb": 6.1
+   }
+  ],
+  "median_seconds": 0.015,
+  "peak_rss_mb": 10.8,
+  "peak_commit_mb": 6.3
+ },
+ "anydoc-workaround-wholedoc": {
+  "command": [
+   "<work>\\patched\\pdfprobe.exe",
+   "{pdf}",
+   "{dir}/out.md"
+  ],
+  "env": {},
+  "offline": true,
+  "runs": [
+   {
+    "exit": 0,
+    "seconds": 0.017,
+    "peak_rss_mb": 8.5,
+    "peak_commit_mb": 5.9
+   },
+   {
+    "exit": 0,
+    "seconds": 0.014,
+    "peak_rss_mb": 9.3,
+    "peak_commit_mb": 5.9
+   },
+   {
+    "exit": 0,
+    "seconds": 0.014,
+    "peak_rss_mb": 8.9,
+    "peak_commit_mb": 5.9
+   }
+  ],
+  "median_seconds": 0.014,
+  "peak_rss_mb": 9.3,
+  "peak_commit_mb": 5.9
+ },
+ "anydoc-upstream-0.2.5": {
+  "command": [
+   "<work>\\envs\\anydocpy\\Scripts\\python.exe",
+   "-I",
+   "<repo>\\benchmarks\\pdf-conversion\\adapters.py",
+   "anydoc",
+   "{pdf}",
+   "{dir}"
+  ],
+  "env": {},
+  "offline": true,
+  "runs": [
+   {
+    "exit": 0,
+    "seconds": 0.117,
+    "peak_rss_mb": 22.4,
+    "peak_commit_mb": 17.1
+   },
+   {
+    "exit": 0,
+    "seconds": 0.113,
+    "peak_rss_mb": 24.4,
+    "peak_commit_mb": 17.1
+   },
+   {
+    "exit": 0,
+    "seconds": 0.114,
+    "peak_rss_mb": 23.3,
+    "peak_commit_mb": 17.9
+   }
+  ],
+  "median_seconds": 0.114,
+  "peak_rss_mb": 24.4,
+  "peak_commit_mb": 17.9
+ },
+ "weavon-default": {
+  "command": [
+   "<repo>\\tools\\weavon\\weavon.exe",
+   "{pdf}",
+   "-o",
+   "{dir}/out.md"
+  ],
+  "env": {},
+  "offline": true,
+  "runs": [
+   {
+    "exit": 0,
+    "seconds": 0.009,
+    "peak_rss_mb": 0.0,
+    "peak_commit_mb": 1.2
+   },
+   {
+    "exit": 0,
+    "seconds": 0.008,
+    "peak_rss_mb": 0.0,
+    "peak_commit_mb": 1.2
+   },
+   {
+    "exit": 0,
+    "seconds": 0.008,
+    "peak_rss_mb": 0.0,
+    "peak_commit_mb": 1.2
+   }
+  ],
+  "median_seconds": 0.008,
+  "peak_rss_mb": 0.0,
+  "peak_commit_mb": 1.2
+ },
+ "weavon-gfm": {
+  "command": [
+   "<repo>\\tools\\weavon\\weavon.exe",
+   "{pdf}",
+   "--sandbox",
+   "-t",
+   "gfm+tex_math_dollars-tex_math_gfm-raw_html",
+   "--wrap=none",
+   "--eol=lf",
+   "-o",
+   "{dir}/out.md"
+  ],
+  "env": {},
+  "offline": true,
+  "runs": [
+   {
+    "exit": 0,
+    "seconds": 0.009,
+    "peak_rss_mb": 0.0,
+    "peak_commit_mb": 1.2
+   },
+   {
+    "exit": 0,
+    "seconds": 0.009,
+    "peak_rss_mb": 0.0,
+    "peak_commit_mb": 1.2
+   },
+   {
+    "exit": 0,
+    "seconds": 0.008,
+    "peak_rss_mb": 0.0,
+    "peak_commit_mb": 1.2
+   }
+  ],
+  "median_seconds": 0.009,
+  "peak_rss_mb": 0.0,
+  "peak_commit_mb": 1.2
+ },
+ "weavon-extract": {
+  "command": [
+   "<repo>\\tools\\weavon\\weavon.exe",
+   "extract",
+   "{pdf}",
+   "-o",
+   "{dir}/out.md"
+  ],
+  "env": {},
+  "offline": true,
+  "runs": [
+   {
+    "exit": 0,
+    "seconds": 0.009,
+    "peak_rss_mb": 0.0,
+    "peak_commit_mb": 0.7
+   },
+   {
+    "exit": 0,
+    "seconds": 0.008,
+    "peak_rss_mb": 0.0,
+    "peak_commit_mb": 0.7
+   },
+   {
+    "exit": 0,
+    "seconds": 0.008,
+    "peak_rss_mb": 0.0,
+    "peak_commit_mb": 0.7
+   }
+  ],
+  "median_seconds": 0.008,
+  "peak_rss_mb": 0.0,
+  "peak_commit_mb": 0.7
+ },
+ "weavon-ocr-tesseract": {
+  "command": [
+   "<repo>\\tools\\weavon\\weavon.exe",
+   "extract",
+   "{pdf}",
+   "--timeout",
+   "600",
+   "--ocr",
+   "<work>/envs/harness/Scripts/python.exe <repo>/benchmarks/pdf-conversion/ocr_page.py <work>/envs/native/Library/bin/tesseract.exe <work>/tessdata",
+   "-o",
+   "{dir}/out.md"
+  ],
+  "env": {},
+  "offline": true,
+  "runs": [
+   {
+    "exit": 0,
+    "seconds": 0.011,
+    "peak_rss_mb": 5.6,
+    "peak_commit_mb": 0.7
+   },
+   {
+    "exit": 0,
+    "seconds": 0.008,
+    "peak_rss_mb": 0.0,
+    "peak_commit_mb": 0.7
+   },
+   {
+    "exit": 0,
+    "seconds": 0.008,
+    "peak_rss_mb": 0.0,
+    "peak_commit_mb": 0.7
+   }
+  ],
+  "median_seconds": 0.008,
+  "peak_rss_mb": 5.6,
+  "peak_commit_mb": 0.7
+ },
+ "markitdown": {
+  "command": [
+   "<work>\\envs\\markitdown\\Scripts\\markitdown.exe",
+   "{pdf}",
+   "-o",
+   "{dir}/out.md"
+  ],
+  "env": {},
+  "offline": true,
+  "runs": [
+   {
+    "exit": 0,
+    "seconds": 0.525,
+    "peak_rss_mb": 93.1,
+    "peak_commit_mb": 682.5
+   },
+   {
+    "exit": 0,
+    "seconds": 0.525,
+    "peak_rss_mb": 93.0,
+    "peak_commit_mb": 682.5
+   },
+   {
+    "exit": 0,
+    "seconds": 0.554,
+    "peak_rss_mb": 96.9,
+    "peak_commit_mb": 682.4
+   }
+  ],
+  "median_seconds": 0.525,
+  "peak_rss_mb": 96.9,
+  "peak_commit_mb": 682.5
+ },
+ "pymupdf4llm-default": {
+  "command": [
+   "<work>\\envs\\pymupdf4llm\\Scripts\\python.exe",
+   "-I",
+   "<repo>\\benchmarks\\pdf-conversion\\adapters.py",
+   "pymupdf4llm",
+   "{pdf}",
+   "{dir}"
+  ],
+  "env": {},
+  "offline": true,
+  "runs": [
+   {
+    "exit": 0,
+    "seconds": 1.042,
+    "peak_rss_mb": 196.8,
+    "peak_commit_mb": 838.4
+   },
+   {
+    "exit": 0,
+    "seconds": 1.091,
+    "peak_rss_mb": 189.8,
+    "peak_commit_mb": 838.8
+   },
+   {
+    "exit": 0,
+    "seconds": 1.154,
+    "peak_rss_mb": 206.4,
+    "peak_commit_mb": 839.3
+   }
+  ],
+  "median_seconds": 1.091,
+  "peak_rss_mb": 206.4,
+  "peak_commit_mb": 839.3
+ },
+ "pymupdf4llm-images": {
+  "command": [
+   "<work>\\envs\\pymupdf4llm\\Scripts\\python.exe",
+   "-I",
+   "<repo>\\benchmarks\\pdf-conversion\\adapters.py",
+   "pymupdf4llm",
+   "--images",
+   "{pdf}",
+   "{dir}"
+  ],
+  "env": {},
+  "offline": true,
+  "runs": [
+   {
+    "exit": 0,
+    "seconds": 1.022,
+    "peak_rss_mb": 192.7,
+    "peak_commit_mb": 838.0
+   },
+   {
+    "exit": 0,
+    "seconds": 1.011,
+    "peak_rss_mb": 193.8,
+    "peak_commit_mb": 838.3
+   },
+   {
+    "exit": 0,
+    "seconds": 1.236,
+    "peak_rss_mb": 193.0,
+    "peak_commit_mb": 837.8
+   }
+  ],
+  "median_seconds": 1.022,
+  "peak_rss_mb": 193.8,
+  "peak_commit_mb": 838.3
+ },
+ "pymupdf4llm-ocr-vie": {
+  "command": [
+   "<work>\\envs\\pymupdf4llm\\Scripts\\python.exe",
+   "-I",
+   "<repo>\\benchmarks\\pdf-conversion\\adapters.py",
+   "pymupdf4llm",
+   "--force-ocr",
+   "{pdf}",
+   "{dir}"
+  ],
+  "env": {
+   "TESSDATA_PREFIX": "<work>\\tessdata"
+  },
+  "offline": true,
+  "runs": [
+   {
+    "exit": 0,
+    "seconds": 0.952,
+    "peak_rss_mb": 196.1,
+    "peak_commit_mb": 839.5
+   },
+   {
+    "exit": 0,
+    "seconds": 0.853,
+    "peak_rss_mb": 189.0,
+    "peak_commit_mb": 838.4
+   },
+   {
+    "exit": 0,
+    "seconds": 0.98,
+    "peak_rss_mb": 194.1,
+    "peak_commit_mb": 838.8
+   }
+  ],
+  "median_seconds": 0.952,
+  "peak_rss_mb": 196.1,
+  "peak_commit_mb": 839.5
+ },
+ "docling-default-cpu": {
+  "command": [
+   "<work>\\envs\\docling\\Scripts\\docling.exe",
+   "convert",
+   "{pdf}",
+   "--to",
+   "md",
+   "--output",
+   "{dir}",
+   "--image-export-mode",
+   "placeholder"
+  ],
+  "env": {
+   "CUDA_VISIBLE_DEVICES": "-1"
+  },
+  "offline": true,
+  "runs": [
+   {
+    "exit": 0,
+    "seconds": 8.027,
+    "peak_rss_mb": 1381.4,
+    "peak_commit_mb": 3199.0
+   },
+   {
+    "exit": 0,
+    "seconds": 8.003,
+    "peak_rss_mb": 1381.0,
+    "peak_commit_mb": 3202.1
+   },
+   {
+    "exit": 0,
+    "seconds": 7.983,
+    "peak_rss_mb": 1381.3,
+    "peak_commit_mb": 3202.4
+   }
+  ],
+  "median_seconds": 8.003,
+  "peak_rss_mb": 1381.4,
+  "peak_commit_mb": 3202.4
+ },
+ "docling-default-gpu": {
+  "command": [
+   "<work>\\envs\\docling\\Scripts\\docling.exe",
+   "convert",
+   "{pdf}",
+   "--to",
+   "md",
+   "--output",
+   "{dir}",
+   "--image-export-mode",
+   "placeholder"
+  ],
+  "env": {},
+  "offline": true,
+  "runs": [
+   {
+    "exit": 0,
+    "seconds": 8.329,
+    "peak_rss_mb": 1898.0,
+    "peak_commit_mb": 4495.6
+   },
+   {
+    "exit": 0,
+    "seconds": 8.268,
+    "peak_rss_mb": 1898.7,
+    "peak_commit_mb": 4492.2
+   },
+   {
+    "exit": 0,
+    "seconds": 8.253,
+    "peak_rss_mb": 1907.8,
+    "peak_commit_mb": 4502.0
+   }
+  ],
+  "median_seconds": 8.268,
+  "peak_rss_mb": 1907.8,
+  "peak_commit_mb": 4502.0
+ },
+ "docling-native-cpu": {
+  "command": [
+   "<work>\\envs\\docling\\Scripts\\docling.exe",
+   "convert",
+   "{pdf}",
+   "--to",
+   "md",
+   "--output",
+   "{dir}",
+   "--image-export-mode",
+   "placeholder",
+   "--no-ocr"
+  ],
+  "env": {
+   "CUDA_VISIBLE_DEVICES": "-1"
+  },
+  "offline": true,
+  "runs": [
+   {
+    "exit": 0,
+    "seconds": 7.701,
+    "peak_rss_mb": 1370.2,
+    "peak_commit_mb": 3188.5
+   },
+   {
+    "exit": 0,
+    "seconds": 7.732,
+    "peak_rss_mb": 1370.5,
+    "peak_commit_mb": 3188.8
+   },
+   {
+    "exit": 0,
+    "seconds": 7.674,
+    "peak_rss_mb": 1369.8,
+    "peak_commit_mb": 3187.6
+   }
+  ],
+  "median_seconds": 7.701,
+  "peak_rss_mb": 1370.5,
+  "peak_commit_mb": 3188.8
+ },
+ "docling-native-gpu": {
+  "command": [
+   "<work>\\envs\\docling\\Scripts\\docling.exe",
+   "convert",
+   "{pdf}",
+   "--to",
+   "md",
+   "--output",
+   "{dir}",
+   "--image-export-mode",
+   "placeholder",
+   "--no-ocr"
+  ],
+  "env": {},
+  "offline": true,
+  "runs": [
+   {
+    "exit": 0,
+    "seconds": 7.978,
+    "peak_rss_mb": 1893.6,
+    "peak_commit_mb": 4481.7
+   },
+   {
+    "exit": 0,
+    "seconds": 7.96,
+    "peak_rss_mb": 1893.8,
+    "peak_commit_mb": 4492.0
+   },
+   {
+    "exit": 0,
+    "seconds": 7.995,
+    "peak_rss_mb": 1883.8,
+    "peak_commit_mb": 4489.1
+   }
+  ],
+  "median_seconds": 7.978,
+  "peak_rss_mb": 1893.8,
+  "peak_commit_mb": 4492.0
+ },
+ "docling-tesseract-vie": {
+  "command": [
+   "<work>\\envs\\docling\\Scripts\\docling.exe",
+   "convert",
+   "{pdf}",
+   "--to",
+   "md",
+   "--output",
+   "{dir}",
+   "--image-export-mode",
+   "placeholder",
+   "--ocr-mode",
+   "full_page",
+   "--ocr-engine",
+   "tesseract",
+   "--ocr-lang",
+   "vie,eng"
+  ],
+  "env": {
+   "CUDA_VISIBLE_DEVICES": "-1",
+   "PATH": "<work>/envs/native/Library/bin;<PATH>",
+   "TESSDATA_PREFIX": "<work>\\tessdata"
+  },
+  "offline": true,
+  "runs": [
+   {
+    "exit": 0,
+    "seconds": 8.805,
+    "peak_rss_mb": 1506.8,
+    "peak_commit_mb": 3189.6
+   },
+   {
+    "exit": 0,
+    "seconds": 8.825,
+    "peak_rss_mb": 1506.5,
+    "peak_commit_mb": 3188.4
+   },
+   {
+    "exit": 0,
+    "seconds": 8.746,
+    "peak_rss_mb": 1505.0,
+    "peak_commit_mb": 3188.0
+   }
+  ],
+  "median_seconds": 8.805,
+  "peak_rss_mb": 1506.8,
+  "peak_commit_mb": 3189.6
+ },
+ "marker-noocr-cpu": {
+  "command": [
+   "<work>\\envs\\marker\\Scripts\\marker_single.exe",
+   "{pdf}",
+   "--output_dir",
+   "{dir}",
+   "--mode",
+   "no_ocr"
+  ],
+  "env": {
+   "CUDA_VISIBLE_DEVICES": "-1"
+  },
+  "offline": true,
+  "runs": [
+   {
+    "exit": 0,
+    "seconds": 4.997,
+    "peak_rss_mb": 617.2,
+    "peak_commit_mb": 1836.1
+   },
+   {
+    "exit": 0,
+    "seconds": 4.814,
+    "peak_rss_mb": 594.1,
+    "peak_commit_mb": 1835.4
+   },
+   {
+    "exit": 0,
+    "seconds": 4.858,
+    "peak_rss_mb": 592.7,
+    "peak_commit_mb": 1835.3
+   }
+  ],
+  "median_seconds": 4.858,
+  "peak_rss_mb": 617.2,
+  "peak_commit_mb": 1836.1
+ },
+ "marker-default-cpu": {
+  "command": [
+   "<work>\\envs\\marker\\Scripts\\marker_single.exe",
+   "{pdf}",
+   "--output_dir",
+   "{dir}"
+  ],
+  "env": {
+   "CUDA_VISIBLE_DEVICES": "-1"
+  },
+  "offline": true,
+  "runs": [
+   {
+    "exit": 0,
+    "seconds": 4.884,
+    "peak_rss_mb": 618.7,
+    "peak_commit_mb": 1848.6
+   },
+   {
+    "exit": 0,
+    "seconds": 5.056,
+    "peak_rss_mb": 602.1,
+    "peak_commit_mb": 1849.2
+   },
+   {
+    "exit": 0,
+    "seconds": 4.837,
+    "peak_rss_mb": 616.3,
+    "peak_commit_mb": 1848.6
+   }
+  ],
+  "median_seconds": 4.884,
+  "peak_rss_mb": 618.7,
+  "peak_commit_mb": 1849.2
+ },
+ "marker-default-gpu": {
+  "command": [
+   "<work>\\envs\\marker\\Scripts\\marker_single.exe",
+   "{pdf}",
+   "--output_dir",
+   "{dir}"
+  ],
+  "env": {},
+  "offline": true,
+  "runs": [
+   {
+    "exit": 0,
+    "seconds": 4.885,
+    "peak_rss_mb": 610.6,
+    "peak_commit_mb": 1848.0
+   },
+   {
+    "exit": 0,
+    "seconds": 4.917,
+    "peak_rss_mb": 617.2,
+    "peak_commit_mb": 1848.5
+   },
+   {
+    "exit": 0,
+    "seconds": 4.876,
+    "peak_rss_mb": 648.1,
+    "peak_commit_mb": 1848.8
+   }
+  ],
+  "median_seconds": 4.885,
+  "peak_rss_mb": 648.1,
+  "peak_commit_mb": 1848.8
+ },
+ "mineru-flash": {
+  "command": [
+   "<work>\\envs\\mineru\\Scripts\\mineru-kit.exe",
+   "parse",
+   "{pdf}",
+   "-o",
+   "{dir}/out.md",
+   "--tier",
+   "flash"
+  ],
+  "env": {
+   "CUDA_VISIBLE_DEVICES": "-1",
+   "MINERU_DEVICE_MODE": "cpu",
+   "MINERU_MODEL_ONNX_DEVICE": "cpu"
+  },
+  "offline": true,
+  "runs": [
+   {
+    "exit": 0,
+    "seconds": 1.821,
+    "peak_rss_mb": 137.5,
+    "peak_commit_mb": 719.5
+   },
+   {
+    "exit": 0,
+    "seconds": 1.757,
+    "peak_rss_mb": 137.5,
+    "peak_commit_mb": 719.5
+   },
+   {
+    "exit": 0,
+    "seconds": 1.784,
+    "peak_rss_mb": 137.5,
+    "peak_commit_mb": 719.5
+   }
+  ],
+  "median_seconds": 1.784,
+  "peak_rss_mb": 137.5,
+  "peak_commit_mb": 719.5
+ },
+ "mineru-basic-cpu": {
+  "command": [
+   "<work>\\envs\\mineru\\Scripts\\mineru-kit.exe",
+   "parse",
+   "{pdf}",
+   "-o",
+   "{dir}/out.md",
+   "--tier",
+   "basic"
+  ],
+  "env": {
+   "CUDA_VISIBLE_DEVICES": "-1",
+   "MINERU_DEVICE_MODE": "cpu",
+   "MINERU_MODEL_ONNX_DEVICE": "cpu"
+  },
+  "offline": true,
+  "runs": [
+   {
+    "exit": 0,
+    "seconds": 4.006,
+    "peak_rss_mb": 560.9,
+    "peak_commit_mb": 1767.9
+   },
+   {
+    "exit": 0,
+    "seconds": 3.974,
+    "peak_rss_mb": 576.3,
+    "peak_commit_mb": 1768.9
+   },
+   {
+    "exit": 0,
+    "seconds": 3.962,
+    "peak_rss_mb": 574.6,
+    "peak_commit_mb": 1767.5
+   }
+  ],
+  "median_seconds": 3.974,
+  "peak_rss_mb": 576.3,
+  "peak_commit_mb": 1768.9
+ },
+ "mineru-basic-gpu": {
+  "command": [
+   "<work>\\envs\\mineru\\Scripts\\mineru-kit.exe",
+   "parse",
+   "{pdf}",
+   "-o",
+   "{dir}/out.md",
+   "--tier",
+   "basic"
+  ],
+  "env": {},
+  "offline": true,
+  "runs": [
+   {
+    "exit": 0,
+    "seconds": 4.816,
+    "peak_rss_mb": 657.8,
+    "peak_commit_mb": 2490.1
+   },
+   {
+    "exit": 0,
+    "seconds": 4.643,
+    "peak_rss_mb": 658.6,
+    "peak_commit_mb": 2485.9
+   },
+   {
+    "exit": 0,
+    "seconds": 4.68,
+    "peak_rss_mb": 665.1,
+    "peak_commit_mb": 2488.6
+   }
+  ],
+  "median_seconds": 4.68,
+  "peak_rss_mb": 665.1,
+  "peak_commit_mb": 2490.1
+ },
+ "mineru-basic-ocr-gpu": {
+  "command": [
+   "<work>\\envs\\mineru\\Scripts\\mineru-kit.exe",
+   "parse",
+   "{pdf}",
+   "-o",
+   "{dir}/out.md",
+   "--tier",
+   "basic",
+   "--ocr-mode",
+   "ocr"
+  ],
+  "env": {},
+  "offline": true,
+  "runs": [
+   {
+    "exit": 0,
+    "seconds": 4.782,
+    "peak_rss_mb": 664.7,
+    "peak_commit_mb": 2743.7
+   },
+   {
+    "exit": 0,
+    "seconds": 4.794,
+    "peak_rss_mb": 671.7,
+    "peak_commit_mb": 2749.9
+   },
+   {
+    "exit": 0,
+    "seconds": 4.746,
+    "peak_rss_mb": 659.1,
+    "peak_commit_mb": 2740.7
+   }
+  ],
+  "median_seconds": 4.782,
+  "peak_rss_mb": 671.7,
+  "peak_commit_mb": 2749.9
+ },
+ "mineru-standard-gpu": {
+  "command": [
+   "<work>\\envs\\mineru\\Scripts\\mineru-kit.exe",
+   "parse",
+   "{pdf}",
+   "-o",
+   "{dir}/out.md",
+   "--tier",
+   "standard"
+  ],
+  "env": {},
+  "offline": true,
+  "runs": [
+   {
+    "exit": 0,
+    "seconds": 8.279,
+    "peak_rss_mb": 1942.5,
+    "peak_commit_mb": 5552.9
+   },
+   {
+    "exit": 0,
+    "seconds": 8.216,
+    "peak_rss_mb": 1710.0,
+    "peak_commit_mb": 5547.8
+   },
+   {
+    "exit": 0,
+    "seconds": 8.203,
+    "peak_rss_mb": 1706.1,
+    "peak_commit_mb": 5551.3
+   }
+  ],
+  "median_seconds": 8.216,
+  "peak_rss_mb": 1942.5,
+  "peak_commit_mb": 5552.9
+ },
+ "poppler": {
+  "command": [
+   "<work>\\envs\\native\\Library\\bin\\pdftotext.exe",
+   "-enc",
+   "UTF-8",
+   "{pdf}",
+   "{dir}/out.md"
+  ],
+  "env": {},
+  "offline": true,
+  "runs": [
+   {
+    "exit": 0,
+    "seconds": 0.018,
+    "peak_rss_mb": 7.9,
+    "peak_commit_mb": 3.0
+   },
+   {
+    "exit": 0,
+    "seconds": 0.015,
+    "peak_rss_mb": 8.2,
+    "peak_commit_mb": 3.0
+   },
+   {
+    "exit": 0,
+    "seconds": 0.015,
+    "peak_rss_mb": 8.0,
+    "peak_commit_mb": 3.0
+   }
+  ],
+  "median_seconds": 0.015,
+  "peak_rss_mb": 8.2,
+  "peak_commit_mb": 3.0
+ },
+ "poppler-layout": {
+  "command": [
+   "<work>\\envs\\native\\Library\\bin\\pdftotext.exe",
+   "-enc",
+   "UTF-8",
+   "-layout",
+   "{pdf}",
+   "{dir}/out.md"
+  ],
+  "env": {},
+  "offline": true,
+  "runs": [
+   {
+    "exit": 0,
+    "seconds": 0.016,
+    "peak_rss_mb": 7.9,
+    "peak_commit_mb": 3.0
+   },
+   {
+    "exit": 0,
+    "seconds": 0.015,
+    "peak_rss_mb": 8.0,
+    "peak_commit_mb": 3.0
+   },
+   {
+    "exit": 0,
+    "seconds": 0.015,
+    "peak_rss_mb": 8.2,
+    "peak_commit_mb": 3.0
+   }
+  ],
+  "median_seconds": 0.015,
+  "peak_rss_mb": 8.2,
+  "peak_commit_mb": 3.0
+ },
+ "tesseract-vie-eng": {
+  "command": [
+   "<work>\\envs\\harness\\Scripts\\python.exe",
+   "-I",
+   "<repo>\\benchmarks\\pdf-conversion\\adapters.py",
+   "tesseract",
+   "--tesseract",
+   "<work>\\envs\\native\\Library\\bin\\tesseract.exe",
+   "--tessdata",
+   "<work>\\tessdata",
+   "{pdf}",
+   "{dir}"
+  ],
+  "env": {},
+  "offline": true,
+  "runs": [
+   {
+    "exit": 0,
+    "seconds": 0.689,
+    "peak_rss_mb": 180.6,
+    "peak_commit_mb": 155.2
+   },
+   {
+    "exit": 0,
+    "seconds": 0.689,
+    "peak_rss_mb": 180.7,
+    "peak_commit_mb": 155.6
+   },
+   {
+    "exit": 0,
+    "seconds": 0.681,
+    "peak_rss_mb": 180.4,
+    "peak_commit_mb": 155.0
+   }
+  ],
+  "median_seconds": 0.689,
+  "peak_rss_mb": 180.7,
+  "peak_commit_mb": 155.6
+ }
+}

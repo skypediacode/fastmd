@@ -1,0 +1,21 @@
+{
+ "source": "Transcribed by hand from page renders of the input; independent of any converter.",
+ "phrases": [
+  "A phrase copied from the document",
+  "Another phrase"
+ ],
+ "question_numbers": [
+  1,
+  2,
+  3
+ ],
+ "question_pattern": "Question ?(\\d{1,2}) ?[.:]",
+ "data_rows": [
+  "1 2 3 4"
+ ],
+ "grid_pages": [
+  1,
+  1
+ ],
+ "figures": 0
+}
