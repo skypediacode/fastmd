@@ -388,7 +388,9 @@ void ImportManager::finishProcess()
     m_process = nullptr;
     const QString stderrText = QString::fromUtf8(process->readAllStandardError()).trimmed();
     const QJsonObject result = m_result;
-    const bool exited = process->exitStatus() == QProcess::NormalExit;
+    // A process that never started reports a normal exit with code 0.
+    const bool exited = process->error() != QProcess::FailedToStart
+        && process->exitStatus() == QProcess::NormalExit;
     const int exitCode = process->exitCode();
     const bool succeeded = exited && exitCode == 0
         && (!m_reader.isEmpty() || result.value(QStringLiteral("ok")).toBool());
@@ -499,8 +501,9 @@ QString ImportManager::ocrNotice(const Outcome& outcome)
                         "character recognition, then import again.").arg(outcome.missingOcrLanguage);
     }
     if (outcome.ocrLanguageGuessed)
-        notes << tr("Scanned pages were read as %1, because the document does not show which language "
-                    "it uses. If it is in another language, the text may be wrong.").arg(outcome.ocrLanguage);
+        notes << tr("Scanned pages were read as %1, but the document does not show for certain which "
+                    "language it uses. If it is in another language, the text may be wrong.")
+                     .arg(outcome.ocrLanguage);
     return notes.join(QStringLiteral("\n\n"));
 }
 

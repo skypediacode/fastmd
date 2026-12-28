@@ -37,7 +37,7 @@ public:
         // language that was missing if that is why.
         int skippedPages = 0;
         QString missingOcrLanguage;
-        // ocrLanguage is the user's own; the document did not show its own.
+        // The document did not show for certain that it is in ocrLanguage.
         bool ocrLanguageGuessed = false;
         // A PDF whose pages all had a text layer, converted by Weavon.
         bool textLayer = false;

@@ -82,14 +82,17 @@ fn is_blank(document: &Document, id: ObjectId) -> bool {
     })
 }
 
-/// The writing system of a document, as far as it matters for choosing an OCR
-/// recognizer. Vietnamese is apart from Latin because other Latin recognizers
-/// lose its tone marks.
+/// What a document's text tells about the OCR recognizer it needs: its writing
+/// system, and its language where that can be told. English and Vietnamese are
+/// apart from other Latin text because their recognizers are not
+/// interchangeable: an English one loses Vietnamese tone marks.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Script {
     /// Too little text to tell, as in a fully scanned document.
     Unknown,
+    /// Latin letters in a language that could not be told.
     Latin,
+    English,
     Vietnamese,
     Cyrillic,
     Greek,
@@ -105,7 +108,7 @@ pub enum Script {
 impl Script {
     pub fn detect(text: &str) -> Script {
         const MIN_LETTERS: usize = 20;
-        let (mut letters, mut vietnamese, mut kana, mut han) = (0, 0, 0, 0);
+        let (mut letters, mut vietnamese, mut kana, mut han, mut accented) = (0, 0, 0, 0, 0);
         let mut others = [
             (Script::Cyrillic, 0),
             (Script::Greek, 0),
@@ -137,7 +140,10 @@ impl Script {
                 '\u{0900}'..='\u{097F}' => Script::Devanagari,
                 '\u{0E00}'..='\u{0E7F}' => Script::Thai,
                 '\u{1100}'..='\u{11FF}' | '\u{AC00}'..='\u{D7AF}' => Script::Korean,
-                _ => continue,
+                _ => {
+                    accented += usize::from(!c.is_ascii());
+                    continue;
+                }
             };
             if let Some(entry) = others.iter_mut().find(|(script, _)| *script == other) {
                 entry.1 += 1;
@@ -158,6 +164,9 @@ impl Script {
         if vietnamese >= 5 && vietnamese * 50 >= letters {
             return Script::Vietnamese;
         }
+        if accented * 100 <= letters && reads_as_english(text) {
+            return Script::English;
+        }
         Script::Latin
     }
 
@@ -166,6 +175,7 @@ impl Script {
         match self {
             Script::Unknown => "any language",
             Script::Latin => "a Latin-alphabet language",
+            Script::English => "English",
             Script::Vietnamese => "Vietnamese",
             Script::Cyrillic => "a Cyrillic-alphabet language",
             Script::Greek => "Greek",
@@ -185,7 +195,7 @@ impl Script {
             || (primary == "sr" && tag.contains("Cyrl"));
         match self {
             Script::Unknown => true,
-            Script::Latin => {
+            Script::Latin | Script::English => {
                 !cyrillic && !matches!(primary, "el" | "ar" | "fa" | "ur" | "he" | "hi" | "mr" | "ne" | "th")
             }
             Script::Vietnamese => primary == "vi",
@@ -200,15 +210,54 @@ impl Script {
             Script::Chinese => matches!(primary, "zh" | "ja"),
         }
     }
+
+    /// Whether reading with `tag` is known to be the document's own language.
+    /// Otherwise the choice is a guess the user has to be told about: several
+    /// languages share the script, or nothing showed which one this is.
+    pub fn identifies(self, tag: &str) -> bool {
+        match self {
+            Script::Unknown | Script::Latin | Script::Cyrillic | Script::Arabic | Script::Devanagari
+            | Script::Chinese => false,
+            Script::English => tag.split('-').next() == Some("en"),
+            _ => self.read_by(tag),
+        }
+    }
+
+    /// Lower is better; `None` cannot read the document.
+    fn rank(self, tag: &str) -> Option<u8> {
+        if !self.read_by(tag) {
+            return None;
+        }
+        if self.identifies(tag) {
+            return Some(0);
+        }
+        // East Asian recognizers read Latin letters, but drop most accents.
+        let east_asian = matches!(tag.split('-').next(), Some("zh" | "ja" | "ko"));
+        Some(if east_asian && matches!(self, Script::Latin | Script::English) { 2 } else { 1 })
+    }
 }
 
-/// The user's preferred recognizer if it can read `script`, else any installed
-/// one that can, else none: a wrong recognizer produces plausible garbage.
+/// Common words that other Latin-alphabet languages do not share. Text with too
+/// few of them, such as a form or a table, stays unidentified.
+fn reads_as_english(text: &str) -> bool {
+    let (mut words, mut common) = (0, 0);
+    for word in text.split(|c: char| !c.is_alphabetic()).filter(|word| !word.is_empty()) {
+        words += 1;
+        let marker = ["the", "and", "that", "this", "with", "which", "from", "are"];
+        common += usize::from(marker.iter().any(|m| word.eq_ignore_ascii_case(m)));
+    }
+    common >= 3 && common * 100 >= words * 8
+}
+
+/// The installed recognizer that suits `script` best, the user's preferred one
+/// winning a tie, else none: a wrong recognizer produces plausible garbage.
 pub fn choose_language<'a>(script: Script, preferred: Option<&'a str>, installed: &'a [String]) -> Option<&'a str> {
     preferred
         .into_iter()
         .chain(installed.iter().map(String::as_str))
-        .find(|tag| script.read_by(tag))
+        .filter_map(|tag| Some((script.rank(tag)?, tag)))
+        .min_by_key(|&(rank, _)| rank)
+        .map(|(_, tag)| tag)
 }
 
 #[cfg(test)]
@@ -310,6 +359,9 @@ pub(crate) mod tests {
     fn script_is_detected_from_native_text() {
         for (text, script) in [
             ("Plain English prose without any special letters at all.", Script::Latin),
+            ("The results of the test are listed with the date and the name.", Script::English),
+            ("Le rapport décrit comment l'équipe a amélioré la qualité des données.", Script::Latin),
+            ("Het verslag beschrijft hoe het team de invoer van bestanden verbeterde.", Script::Latin),
             ("Ein Grundsatz über die Qualität der Prüfung für Schüler.", Script::Latin),
             ("Tiếng Việt có nhiều dấu thanh điệu, được dùng ở khắp nơi.", Script::Vietnamese),
             ("Это обычный текст на русском языке для проверки.", Script::Cyrillic),
@@ -319,6 +371,24 @@ pub(crate) mod tests {
         ] {
             assert_eq!(Script::detect(text), script, "{text}");
         }
+    }
+
+    #[test]
+    fn languages_sharing_a_script_are_not_interchangeable() {
+        let installed: Vec<String> = ["ja", "de-DE", "vi-VN", "en-GB"].map(String::from).to_vec();
+        // The document's language beats the user's own.
+        assert_eq!(choose_language(Script::English, Some("vi-VN"), &installed), Some("en-GB"));
+        assert_eq!(choose_language(Script::Vietnamese, Some("en-GB"), &installed), Some("vi-VN"));
+        assert_eq!(choose_language(Script::Latin, Some("ja"), &installed), Some("de-DE"));
+        assert!(Script::English.identifies("en-GB") && Script::Vietnamese.identifies("vi-VN"));
+
+        // What can only be a guess is reported as one.
+        let german = vec!["de-DE".to_owned()];
+        assert_eq!(choose_language(Script::English, None, &german), Some("de-DE"));
+        assert!(!Script::English.identifies("de-DE"));
+        assert!(!Script::Latin.identifies("en-US"));
+        assert!(!Script::Cyrillic.identifies("ru"));
+        assert!(!Script::Unknown.identifies("en-US"));
     }
 
     #[test]
@@ -333,5 +403,6 @@ pub(crate) mod tests {
         let both = vec!["en-US".to_owned(), "ru".to_owned()];
         assert_eq!(choose_language(Script::Cyrillic, Some("en-US"), &both), Some("ru"));
         assert_eq!(choose_language(Script::Latin, Some("ru"), &both), Some("en-US"));
+        assert_eq!(choose_language(Script::English, Some("ru"), &both), Some("en-US"));
     }
 }

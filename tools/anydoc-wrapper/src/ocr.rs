@@ -24,8 +24,7 @@ pub struct Output {
     pub markdown: String,
     pub ocr_pages: usize,
     pub language: String,
-    /// Nothing in the document showed its language, so `language` is the
-    /// user's own and may not be the document's.
+    /// The document did not show for certain that it is in `language`.
     pub language_guessed: bool,
     /// Pages not fully read, each marked in `markdown`.
     pub skipped_pages: usize,
@@ -127,7 +126,7 @@ pub fn convert(
     Ok(Output {
         markdown: parts.join("\n\n") + "\n",
         ocr_pages,
-        language_guessed: ocr_pages > 0 && script == Script::Unknown,
+        language_guessed: ocr_pages > 0 && !script.identifies(&language),
         language,
         skipped_pages,
         missing_language: if engine.is_none() && skipped_pages > 0 { script.name() } else { "" },

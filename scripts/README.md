@@ -52,7 +52,8 @@ Example:
 
 Builds the x64 test programs, then runs every test with CTest: the C++ tests,
 the browser page tests of `tests/preview` and `tests/terminal` in headless Edge
-or Chrome, and the PDF checks of `tests/pdf`. It takes about two minutes and
+or Chrome, and the PDF checks of `tests/pdf`; then `cargo test --locked` for the
+AnyDoc wrapper (warned about and skipped without Rust). It takes about two minutes and
 opens some windows briefly. The exit code is not zero when a test fails.
 
 - `-Filter <pattern>` — run only tests whose name matches.

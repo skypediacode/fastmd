@@ -57,11 +57,14 @@ Insert ▸ Content from File uses only the AnyDoc list.
 - A page neither source can read is marked in the Markdown, counted in
   `skippedPages`, and reported to the user. It is never dropped silently.
 
-OCR language: the script is detected from the document's own text
-(Vietnamese, Cyrillic, Greek, CJK and so on), and only a recognizer that can
-read it is used. With none installed, text pages are still imported and scanned
-pages are marked. A fully scanned document shows nothing to detect, so the
-user's Windows recognizer is used and the user is told which one.
+OCR language: detected from the text of the pages that need no OCR, and only a
+recognizer that can read that script is used. Latin text is not one language:
+Vietnamese needs a `vi` recognizer, text recognised as English prefers `en`, and
+any other Latin text takes the user's Latin recognizer. The user is told which
+language was used whenever it is not certain: unidentified Latin, Cyrillic,
+Arabic, Devanagari or Chinese text, an English document with no `en`
+recognizer, or a fully scanned one. With no suitable recognizer, text pages are
+still imported and scanned pages are marked.
 
 Weavon runs as `--compat=pandoc --sandbox` from an empty temporary folder, with
 `resources/import/fastmd-import.lua` (a Qt resource) cleaning the result. Keep
@@ -456,7 +459,8 @@ On every AnyDoc bump:
    script for both architectures, then `ImportConversionTest`.
 4. Regenerate the crate notices.
 
-`cargo test` is not part of `run-tests.ps1`; run it after any wrapper change.
+`run-tests.ps1` runs `cargo test --locked` after ctest (`-Filter AnyDocWrapper`
+for only that); without Rust it warns that they were skipped.
 
 ### AnyDoc: new formats appear — *silent*
 
