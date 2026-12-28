@@ -9,6 +9,7 @@ mod math;
 mod web;
 mod layout;
 mod ocr;
+mod pdf;
 
 use std::env;
 use std::fs;
@@ -85,13 +86,33 @@ fn main() {
         .unwrap_or_else(|| fail("unsupported", "unrecognized document format"));
 
     let dropped = embedded_asset_count(&bytes, format);
-    let (markdown, ocr_pages, ocr_language) = match anydoc::to_markdown_bytes(&bytes, format) {
-        Ok(markdown) => (markdown, 0, String::new()),
-        Err(anydoc::ConvertError::NeedsOcr { .. }) => {
-            let output = ocr::convert(&bytes, report_progress).unwrap_or_else(|e| fail(e.code, e.message));
-            (output.markdown, output.ocr_pages, output.language)
+    // Extra result fields only an OCR conversion has.
+    let mut ocr_fields = String::new();
+    let markdown = if format == anydoc::Format::Pdf {
+        match pdf::plan(&bytes) {
+            // The host converts a fully text-based PDF with Weavon instead.
+            pdf::Plan::Text(_) if env::args().any(|a| a == "--route-text-pdf") => {
+                println!("{{\"ok\":true,\"route\":\"text\"}}");
+                return;
+            }
+            pdf::Plan::Text(markdown) => markdown,
+            pdf::Plan::Mixed { pages, blank } => {
+                let read = ocr::convert(&bytes, pages, &blank, report_progress)
+                    .unwrap_or_else(|e| fail(e.code, e.message));
+                ocr_fields = format!(
+                    ",\"ocrPages\":{},\"ocrLanguage\":\"{}\",\"ocrLanguageGuessed\":{},\"skippedPages\":{},\"missingLanguage\":\"{}\"",
+                    read.ocr_pages,
+                    json_escape(&read.language),
+                    read.language_guessed,
+                    read.skipped_pages,
+                    read.missing_language,
+                );
+                read.markdown
+            }
+            pdf::Plan::Fail { code, message } => fail(code, message),
         }
-        Err(e) => fail(e.code(), e.to_string()),
+    } else {
+        anydoc::to_markdown_bytes(&bytes, format).unwrap_or_else(|e| fail(e.code(), e.to_string()))
     };
 
     // Publish atomically, so a failed conversion never leaves a partial .md
@@ -105,6 +126,5 @@ fn main() {
         let _ = fs::remove_file(&temp);
         fail("io", e.to_string());
     });
-    println!("{{\"ok\":true,\"droppedImages\":{dropped},\"ocrPages\":{ocr_pages},\"ocrLanguage\":\"{}\"}}",
-             json_escape(&ocr_language));
+    println!("{{\"ok\":true,\"droppedImages\":{dropped}{ocr_fields}}}");
 }

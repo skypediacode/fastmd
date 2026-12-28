@@ -4,7 +4,9 @@ Rust crates in the AnyDoc and web import helper
 fastmd-anydoc.exe, the FastMD helper behind Import as Markdown and File > Import as
 Markdown > From URL, is built from tools/anydoc-wrapper for x64 and ARM64. It links
 the crates listed below statically, at the exact versions pinned in
-tools/anydoc-wrapper/Cargo.lock. The crates are unmodified copies from crates.io.
+tools/anydoc-wrapper/Cargo.lock. The crates are unmodified copies from crates.io,
+except pdf-inspector (MIT), which FastMD builds with a one-line fix to its text-quality
+check (tools/anydoc-wrapper/patches).
 AnyDoc 0.2.5 itself is MIT licensed and its notice is in anydoc-MIT.txt.
 
 Where a crate offers a choice of licenses, FastMD uses the MIT License when the crate

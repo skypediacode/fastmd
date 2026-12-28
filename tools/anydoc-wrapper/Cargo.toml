@@ -13,9 +13,11 @@ dom_query = "=0.30.0"
 url = "=2.5.2"
 encoding_rs = "0.8"
 
-# AnyDoc's own PDF backend, named directly for its per-page API. Keep it
-# unpinned: it must resolve to the copy the pinned AnyDoc uses.
-pdf-inspector = "1"
+# AnyDoc's own PDF backend, named directly for its per-page API. It must stay
+# the copy the pinned AnyDoc uses, at the exact version vendored below.
+pdf-inspector = "=1.17.0"
+# Already linked by pdf-inspector; used to tell blank pages from scanned ones.
+lopdf = "0.42"
 
 # Windows' built-in PDF renderer and OCR engine (bindings only, nothing shipped).
 windows = { version = "0.62", features = [
@@ -27,3 +29,10 @@ windows = { version = "0.62", features = [
     "Media_Ocr",
     "Storage_Streams",
 ] }
+
+# Locally patched; see dev-docs/BUNDLED_TOOLS.md before changing AnyDoc.
+[patch.crates-io]
+pdf-inspector = { path = "vendor/pdf-inspector" }
+
+[workspace]
+exclude = ["vendor/pdf-inspector"]

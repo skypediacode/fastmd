@@ -36,8 +36,32 @@ Pandoc's own data files, which is why Help ▸ Licenses keeps a separate
 AnyDoc converts every extension in `ImportManager::supportedExtensions()`.
 `ImportManager::weavonReader()` maps the further extensions Weavon reads to a
 `-f` reader; any other file still goes to AnyDoc, which sniffs content. A
-failed conversion is never retried with the other tool. Insert ▸ Content from
-File uses only the AnyDoc list.
+failed conversion is never retried with the other tool, except for PDF (below).
+Insert ▸ Content from File uses only the AnyDoc list.
+
+### PDF routing
+
+`ImportManager` first runs the AnyDoc wrapper with `--route-text-pdf`
+(`tools/anydoc-wrapper/src/pdf.rs`):
+
+- **Every page with content has a reliable text layer:** the wrapper writes
+  nothing and replies `"route":"text"`; Weavon converts the file (`--sandbox`,
+  `-f pdf`, the same Lua filter and temporary folder, no `--compat=pandoc`,
+  which has no PDF reader). If Weavon fails, returns nothing, or reports
+  `W_PDF_SCANNED_PAGE_NEEDS_OCR`, AnyDoc converts it instead. A timeout or
+  cancellation is final.
+- **Any page needs OCR** (scanned or mixed): AnyDoc handles the whole document,
+  one source per page. Every page is checked, because AnyDoc alone reports no
+  error for image-only pages in a mostly-text PDF. Pages that draw nothing are
+  ignored.
+- A page neither source can read is marked in the Markdown, counted in
+  `skippedPages`, and reported to the user. It is never dropped silently.
+
+OCR language: the script is detected from the document's own text
+(Vietnamese, Cyrillic, Greek, CJK and so on), and only a recognizer that can
+read it is used. With none installed, text pages are still imported and scanned
+pages are marked. A fully scanned document shows nothing to detect, so the
+user's Windows recognizer is used and the user is told which one.
 
 Weavon runs as `--compat=pandoc --sandbox` from an empty temporary folder, with
 `resources/import/fastmd-import.lua` (a Qt resource) cleaning the result. Keep
@@ -404,10 +428,35 @@ and reads those pages with Windows OCR (`tools/anydoc-wrapper/src/ocr.rs`), so
 renaming that variant fails the build. The wrapper's own codes are
 `ocrUnavailable`, `ocrNoText` and `ocrFailed`.
 
-It also calls AnyDoc's PDF backend, `pdf-inspector`, for per-page text. Leave
-that dependency unpinned (`"1"`) so it resolves to the copy AnyDoc uses; if
-AnyDoc ever moves to another major version, change it to match, or two copies
-are linked.
+### Upgrading AnyDoc: the patched `pdf-inspector`
+
+The wrapper builds AnyDoc's PDF backend from
+`tools/anydoc-wrapper/vendor/pdf-inspector`: the crates.io 1.17.0 sources plus
+`patches/pdf-inspector-spaced-dot-leaders.patch`. Without it, a form with spaced
+dot leaders (`. . . .`) is judged garbled and sent to OCR. `[patch.crates-io]`
+in `Cargo.toml` selects the copy, and the wrapper also names the crate with an
+exact version so Cargo cannot pick an unpatched newer release. The trimmed copy
+holds `Cargo.toml`, `LICENSE`, `docs/rust-api.md`, `src/` and `external/bcmaps/`.
+
+Cargo only *warns* when a patch goes unused, so two guards exist: the sync
+script refuses to build if `Cargo.lock` takes the crate from the registry, and
+the `spaced_dot_leaders_are_not_garbled_text` test fails without the fix.
+
+On every AnyDoc bump:
+
+1. Check whether upstream `is_garbage_text` (`src/text_quality.rs`) now ignores
+   whitespace between leader characters. If the test passes against the
+   registry crate, delete `vendor/`, `patches/`, the `[patch]` and
+   `[workspace]` tables, and the guard in `sync-bundled-tools.ps1`.
+2. Otherwise find the `pdf-inspector` version the new AnyDoc requires
+   (`cargo info anydoc@x.y.z`), replace `vendor/pdf-inspector` with those
+   sources, and from the repository root run
+   `git apply --directory=tools/anydoc-wrapper/vendor/pdf-inspector tools/anydoc-wrapper/patches/pdf-inspector-spaced-dot-leaders.patch`.
+3. Set the same exact version in `Cargo.toml`, run `cargo test`, then the sync
+   script for both architectures, then `ImportConversionTest`.
+4. Regenerate the crate notices.
+
+`cargo test` is not part of `run-tests.ps1`; run it after any wrapper change.
 
 ### AnyDoc: new formats appear — *silent*
 

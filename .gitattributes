@@ -1,1 +1,5 @@
 cmake/patches/*.patch text eol=lf
+
+# Vendored crate and its patch are kept byte for byte.
+tools/anydoc-wrapper/vendor/** -text
+tools/anydoc-wrapper/patches/*.patch text eol=lf

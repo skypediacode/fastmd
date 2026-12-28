@@ -44,6 +44,20 @@ int main(int argc, char** argv)
     QCoreApplication app(argc, argv);
     bool ok = true;
 
+    ImportManager::Outcome read;
+    read.ocrPages = 3;
+    read.ocrLanguage = QStringLiteral("en-US");
+    ok &= require(ImportManager::ocrNotice(read).isEmpty(),
+                  QStringLiteral("a verified OCR language needs no warning"));
+    read.ocrLanguageGuessed = true;
+    ok &= require(ImportManager::ocrNotice(read).contains(QStringLiteral("en-US")),
+                  QStringLiteral("a guessed OCR language must be named"));
+    ImportManager::Outcome skipped;
+    skipped.skippedPages = 2;
+    skipped.missingOcrLanguage = QStringLiteral("Vietnamese");
+    ok &= require(ImportManager::ocrNotice(skipped).contains(QStringLiteral("Vietnamese")),
+                  QStringLiteral("a missing OCR language must be named"));
+
     const QString filter = ImportManager::importFileFilter();
     for (const QString& extension : { QStringLiteral("*.doc"), QStringLiteral("*.docx"),
                                      QStringLiteral("*.pptx"), QStringLiteral("*.xlsx"),

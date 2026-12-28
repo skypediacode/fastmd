@@ -3,12 +3,17 @@
 //! it. Neither needs package identity, so the Store and Portable builds share
 //! this path.
 
+use std::collections::HashSet;
+
 use crate::layout::{self, Line, Page, Rect, Word};
+use crate::pdf::{self, Script};
+use pdf_inspector::{OCR_REASON_SUSPECTED_GARBLED_TEXT, PageMarkdown, PdfOptions};
 use windows::Data::Pdf::{PdfDocument, PdfPageRenderOptions};
+use windows::Globalization::Language;
 use windows::Graphics::Imaging::{BitmapAlphaMode, BitmapDecoder, BitmapEncoder, BitmapPixelFormat};
 use windows::Media::Ocr::{OcrEngine, OcrResult};
 use windows::Storage::Streams::{DataWriter, InMemoryRandomAccessStream};
-use windows::core::Result;
+use windows::core::{HSTRING, Result};
 
 /// `PdfPage::Size` is in 1/96 inch units.
 const SIZE_UNITS_PER_INCH: f64 = 96.0;
@@ -19,6 +24,13 @@ pub struct Output {
     pub markdown: String,
     pub ocr_pages: usize,
     pub language: String,
+    /// Nothing in the document showed its language, so `language` is the
+    /// user's own and may not be the document's.
+    pub language_guessed: bool,
+    /// Pages not fully read, each marked in `markdown`.
+    pub skipped_pages: usize,
+    /// What was missing when pages were skipped for lack of a recognizer.
+    pub missing_language: &'static str,
 }
 
 pub struct Failure {
@@ -32,66 +44,125 @@ impl Failure {
     }
 }
 
-/// Converts a PDF that AnyDoc rejected with `NeedsOcr`. Every page comes from
-/// exactly one source, text extraction or OCR. `progress` gets (done, total)
-/// before each page that is recognized.
+/// Converts a PDF with pages AnyDoc cannot read. Every page comes from one
+/// source, text extraction or OCR; a page neither can read is marked, never
+/// dropped. `progress` gets (done, total) before each page that is recognized.
 pub fn convert(
     bytes: &[u8],
+    extracted: Vec<PageMarkdown>,
+    blank: &HashSet<u32>,
     mut progress: impl FnMut(usize, usize),
 ) -> std::result::Result<Output, Failure> {
-    let extracted = pdf_inspector::extract_pages_markdown_mem(bytes, None)
-        .map_err(|e| Failure::new("malformed", e.to_string()))?
-        .pages;
-    let engine = create_engine()?;
-    let recognizer = engine.RecognizerLanguage().ok();
-    let language = recognizer
-        .as_ref()
-        .and_then(|l| l.LanguageTag().ok())
-        .map(|tag| tag.to_string())
-        .unwrap_or_default();
+    let native: String = extracted
+        .iter()
+        .filter(|page| !page.needs_ocr)
+        .map(|page| page.markdown.as_str())
+        .collect();
+    let unread = |page: &PageMarkdown| page.needs_ocr && !blank.contains(&page.page);
+    let total = extracted.iter().filter(|page| unread(page)).count();
+    let script = Script::detect(&native);
+    let (engine, language) = match create_engine(script) {
+        Ok(Some((engine, tag))) => (Some(engine), tag),
+        // With text to keep, the document is still worth importing.
+        _ if !native.trim().is_empty() => (None, String::new()),
+        Ok(None) => return Err(Failure::new("ocrUnavailable", "no OCR language is installed")),
+        Err(e) => return Err(Failure::new("ocrUnavailable", e.to_string())),
+    };
     let primary = language.split('-').next().unwrap_or_default();
     let right_to_left = matches!(primary, "ar" | "he" | "fa" | "ur");
 
-    let document = open_pdf(bytes)
-        .map_err(|e| Failure::new("ocrFailed", format!("Windows could not open the PDF: {e}")))?;
-
-    let total = extracted.iter().filter(|page| page.needs_ocr).count();
-    let density = render_density(&document).unwrap_or(1.0);
-    let mut scans = Vec::with_capacity(total);
-    for page in extracted.iter().filter(|page| page.needs_ocr) {
-        progress(scans.len(), total);
-        let scan = recognize(&engine, &document, page.page, density).map_err(|e| {
-            Failure::new("ocrFailed", format!("Text recognition failed on page {}: {e}", page.page + 1))
-        })?;
-        scans.push(scan);
+    let mut scans = Vec::new();
+    if let Some(engine) = engine.as_ref().filter(|_| total > 0) {
+        let document = open_pdf(bytes)
+            .map_err(|e| Failure::new("ocrFailed", format!("Windows could not open the PDF: {e}")))?;
+        let density = render_density(&document).unwrap_or(1.0);
+        for page in extracted.iter().filter(|page| unread(page)) {
+            progress(scans.len(), total);
+            let scan = recognize(engine, &document, page.page, density).map_err(|e| {
+                Failure::new("ocrFailed", format!("Text recognition failed on page {}: {e}", page.page + 1))
+            })?;
+            scans.push(scan);
+        }
     }
 
     // Laid out together, so heading sizes are judged against the document's
     // body text instead of whatever happens to share the page.
     let mut recognized = layout::to_markdown(&scans, right_to_left).into_iter();
-    let parts: Vec<String> = extracted
-        .into_iter()
-        .map(|page| {
-            if page.needs_ocr { recognized.next().unwrap_or_default() } else { page.markdown }
-        })
-        .map(|markdown| markdown.trim().to_owned())
-        .filter(|markdown| !markdown.is_empty())
-        .collect();
-    if parts.is_empty() {
+    let (mut parts, mut ocr_pages, mut skipped_pages) = (Vec::new(), 0, 0);
+    let mut readable = false;
+    for page in &extracted {
+        let markdown = if !page.needs_ocr {
+            let text = page.markdown.trim().to_owned();
+            readable |= !text.is_empty();
+            text
+        } else if blank.contains(&page.page) {
+            String::new()
+        } else {
+            let text = recognized.next().unwrap_or_default().trim().to_owned();
+            if text.is_empty() {
+                skipped_pages += 1;
+                let why = if engine.is_some() {
+                    "No text could be recognized on it.".to_owned()
+                } else {
+                    format!("Windows has no text recognition (OCR) installed for {}.", script.name())
+                };
+                let marker = format!("> **Page {} was not fully read.** {why}", page.page + 1);
+                match unrecognized_page_text(bytes, page) {
+                    Some(kept) => format!("{marker}\n\n{kept}"),
+                    None => marker,
+                }
+            } else {
+                ocr_pages += 1;
+                readable = true;
+                text
+            }
+        };
+        if !markdown.is_empty() {
+            parts.push(markdown);
+        }
+    }
+    if !readable {
         return Err(Failure::new("ocrNoText", "no text was recognized"));
     }
-    Ok(Output { markdown: parts.join("\n\n") + "\n", ocr_pages: total, language })
+    Ok(Output {
+        markdown: parts.join("\n\n") + "\n",
+        ocr_pages,
+        language_guessed: ocr_pages > 0 && script == Script::Unknown,
+        language,
+        skipped_pages,
+        missing_language: if engine.is_none() && skipped_pages > 0 { script.name() } else { "" },
+    })
 }
 
-/// The user's preferred language that has an OCR recognizer, otherwise any
-/// installed recognizer: it still reads a shared alphabet.
-fn create_engine() -> std::result::Result<OcrEngine, Failure> {
-    OcrEngine::TryCreateFromUserProfileLanguages()
-        .or_else(|_| {
-            let language = OcrEngine::AvailableRecognizerLanguages()?.GetAt(0)?;
-            OcrEngine::TryCreateFromLanguage(&language)
-        })
-        .map_err(|e| Failure::new("ocrUnavailable", e.to_string()))
+/// Whatever text layer a page has that OCR could not replace, unless that
+/// layer is itself the garbage.
+fn unrecognized_page_text(bytes: &[u8], page: &PageMarkdown) -> Option<String> {
+    if page.ocr_reason.as_deref() == Some(OCR_REASON_SUSPECTED_GARBLED_TEXT) {
+        return None;
+    }
+    let options = PdfOptions::new().pages([page.page + 1]);
+    let result = pdf_inspector::process_pdf_mem_with_options(bytes, options).ok()?;
+    if result.has_encoding_issues {
+        return None;
+    }
+    result.markdown.map(|m| m.trim().to_owned()).filter(|m| !m.is_empty())
+}
+
+/// An engine that can read `script`, and its language tag.
+fn create_engine(script: Script) -> Result<Option<(OcrEngine, String)>> {
+    let preferred = OcrEngine::TryCreateFromUserProfileLanguages()
+        .and_then(|engine| engine.RecognizerLanguage()?.LanguageTag())
+        .ok()
+        .map(|tag| tag.to_string());
+    let mut installed = Vec::new();
+    for language in OcrEngine::AvailableRecognizerLanguages()? {
+        installed.push(language.LanguageTag()?.to_string());
+    }
+    let Some(tag) = pdf::choose_language(script, preferred.as_deref(), &installed) else {
+        return Ok(None);
+    };
+    let engine = OcrEngine::TryCreateFromLanguage(&Language::CreateLanguage(&HSTRING::from(tag))?)?;
+    Ok(Some((engine, tag.to_owned())))
 }
 
 fn open_pdf(bytes: &[u8]) -> Result<PdfDocument> {

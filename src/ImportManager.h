@@ -33,6 +33,14 @@ public:
         // Scanned PDF pages read with Windows OCR, and the language it used.
         int ocrPages = 0;
         QString ocrLanguage;
+        // Scanned PDF pages that are only marked in the text, and the OCR
+        // language that was missing if that is why.
+        int skippedPages = 0;
+        QString missingOcrLanguage;
+        // ocrLanguage is the user's own; the document did not show its own.
+        bool ocrLanguageGuessed = false;
+        // A PDF whose pages all had a text layer, converted by Weavon.
+        bool textLayer = false;
         // Weavon only: the document pointed at files that were not read.
         bool skippedReferences = false;
     };
@@ -57,6 +65,8 @@ public:
     // Markdown destination beside the source document, never overwriting an
     // existing file: Report.docx -> Report.md, or Report (2).md if taken.
     static QString destinationFor(const QString& inputPath);
+    // What the user has to be told about an OCR result; empty when nothing.
+    static QString ocrNotice(const Outcome& outcome);
     // Private, unique scratch destination for a conversion whose Markdown is
     // only read back and discarded. Pair with removeTemporary().
     static QString temporaryDestinationFor(const QString& inputPath);
@@ -74,6 +84,10 @@ signals:
     void conversionFailed(ImportManager::Purpose purpose, const QString& title, const QString& message);
 
 private:
+    void launch(const QString& program, const QStringList& arguments);
+    // routeTextPdf lets the wrapper hand a fully text-based PDF to Weavon.
+    void startAnyDoc(bool routeTextPdf);
+    void startTextPdf();
     // One line of converter output: progress, or the final result object.
     void handleOutputLine(const QByteArray& line);
     void readOutput();
@@ -91,6 +105,7 @@ private:
     QTimer* m_timeout = nullptr;
     bool m_timedOut = false;
     Purpose m_purpose = Purpose::ImportDocument;
+    QString m_inputPath;
     QString m_markdownPath;
     QByteArray m_output;
     QJsonObject m_result;

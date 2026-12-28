@@ -225,8 +225,10 @@ function Sync-AnyDoc {
     # not which target was last built. When that pin changes, Cargo.toml becomes
     # newer than an old target artifact, ensuring that a following x64 then
     # Arm64 sync rebuilds both without needing duplicated version manifests.
+    $sources = @($manifest, (Join-Path $wrapper "Cargo.lock"), (Join-Path $wrapper "src"), (Join-Path $wrapper "vendor"))
     $manifestChangedSinceBuild = (Test-Path $exe) -and
-        ((Get-Item $manifest).LastWriteTimeUtc -gt (Get-Item $exe).LastWriteTimeUtc)
+        ($sources | Get-ChildItem -Recurse -File |
+            Where-Object LastWriteTimeUtc -gt (Get-Item $exe).LastWriteTimeUtc | Select-Object -First 1)
     if (!$Force -and !$repinned -and !$manifestChangedSinceBuild -and (Test-Path $exe) -and (Test-Path $hashFile) -and (Get-Stamp $stamp) -eq $AnyDocVersion) {
         Write-Host "  AnyDoc $Architecture wrapper $AnyDocVersion already built." -ForegroundColor DarkGray
         return
@@ -277,6 +279,13 @@ function Sync-AnyDoc {
     & $cargo build --release --target $rustTarget --manifest-path $manifest
     if ($LASTEXITCODE -ne 0) {
         throw "cargo build failed. If anydoc $AnyDocVersion moved its API, update tools\anydoc-wrapper\src\main.rs (see dev-docs/BUNDLED_TOOLS.md)."
+    }
+
+    # Cargo only warns when a [patch] goes unused, which would ship the unfixed
+    # crate. A patched (path) package has no "source" line in the lock file.
+    $lock = Get-Content (Join-Path $wrapper "Cargo.lock") -Raw
+    if ($lock -notmatch '(?m)^name = "pdf-inspector"\r?\nversion = "[^"]+"\r?\n(?!source = )') {
+        throw "The vendored pdf-inspector patch is not in use. See 'Upgrading AnyDoc' in dev-docs\BUNDLED_TOOLS.md."
     }
 
     $built = Join-Path $wrapper "target\$rustTarget\release\fastmd-anydoc.exe"

@@ -1,0 +1,12 @@
+--- a/src/text_quality.rs
++++ b/src/text_quality.rs
+@@ -437,7 +437,8 @@
+     let mut alphanum = 0usize;
+     let mut non_alphanum = 0usize;
+ 
+-    let chars: Vec<char> = markdown.chars().collect();
++    // Spaced leaders (". . . .") are as decorative as contiguous ones.
++    let chars: Vec<char> = markdown.chars().filter(|c| !c.is_whitespace()).collect();
+     let mut i = 0usize;
+     while i < chars.len() {
+         let ch = chars[i];

@@ -540,6 +540,7 @@ dependencies = [
  "dom_query",
  "dom_smoothie",
  "encoding_rs",
+ "lopdf",
  "pdf-inspector",
  "url",
  "windows",
@@ -990,8 +991,6 @@ dependencies = [
 [[package]]
 name = "pdf-inspector"
 version = "1.17.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6cdfc6057e1b38a2ae84490c5e64abc5c81738d4d5ac1ccc55cf1a2c9b87334e"
 dependencies = [
  "env_logger",
  "include_dir",

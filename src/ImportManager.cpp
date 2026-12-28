@@ -225,33 +225,53 @@ bool ImportManager::start(Purpose purpose, const QString& inputPath, const QStri
     }
 
     m_purpose = purpose;
+    m_inputPath = inputPath;
     m_markdownPath = markdownPath;
+    m_reader = reader;
+    if (reader.isEmpty()) {
+        // PDFs with a reliable text layer go to Weavon, which the wrapper
+        // decides; without Weavon it converts them itself.
+        startAnyDoc(QFileInfo(inputPath).suffix().compare(QStringLiteral("pdf"), Qt::CaseInsensitive) == 0
+                    && QFileInfo::exists(ConverterProcess::bundledWeavonPath()));
+        return true;
+    }
+    const QStringList arguments = weavonArguments(inputPath);
+    if (arguments.isEmpty()) {
+        m_workDir.reset();
+        emit conversionFailed(purpose, failureTitle(purpose),
+                              tr("FastMD could not create a temporary folder for the conversion."));
+        return false;
+    }
+    launch(converter, arguments);
+    return true;
+}
+
+void ImportManager::startAnyDoc(bool routeTextPdf)
+{
+    m_reader.clear();
+    QStringList arguments { QStringLiteral("--input"), m_inputPath,
+                            QStringLiteral("--output"), m_markdownPath };
+    if (routeTextPdf)
+        arguments << QStringLiteral("--route-text-pdf");
+    launch(converterPath(), arguments);
+}
+
+void ImportManager::startTextPdf()
+{
+    m_reader = QStringLiteral("pdf");
+    const QStringList arguments = weavonArguments(m_inputPath);
+    if (arguments.isEmpty()) {
+        m_workDir.reset();
+        startAnyDoc(false);
+        return;
+    }
+    launch(ConverterProcess::bundledWeavonPath(), arguments);
+}
+
+void ImportManager::launch(const QString& program, const QStringList& arguments)
+{
     m_output.clear();
     m_result = QJsonObject();
-    m_reader = reader;
-    QStringList arguments { QStringLiteral("--input"), inputPath, QStringLiteral("--output"), markdownPath };
-    if (!reader.isEmpty()) {
-        arguments = weavonArguments(inputPath);
-        if (arguments.isEmpty()) {
-            m_workDir.reset();
-            emit conversionFailed(purpose, failureTitle(purpose),
-                                  tr("FastMD could not create a temporary folder for the conversion."));
-            return false;
-        }
-    }
-    m_process = new QProcess(this);
-    if (m_workDir)
-        m_process->setWorkingDirectory(m_workDir->path());
-    m_process->setProcessChannelMode(QProcess::SeparateChannels);
-    connect(m_process, qOverload<int, QProcess::ExitStatus>(&QProcess::finished),
-            this, [this](int, QProcess::ExitStatus) { finishProcess(); });
-    connect(m_process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart)
-            finishProcess();
-    });
-    connect(m_process, &QProcess::readyReadStandardOutput, this, &ImportManager::readOutput);
-    m_process->start(converter, arguments);
-
     m_timedOut = false;
     if (!m_timeout) {
         m_timeout = new QTimer(this);
@@ -267,7 +287,19 @@ bool ImportManager::start(Purpose purpose, const QString& inputPath, const QStri
         });
     }
     m_timeout->start(kConversionTimeoutMs);
-    return true;
+
+    m_process = new QProcess(this);
+    if (m_workDir)
+        m_process->setWorkingDirectory(m_workDir->path());
+    m_process->setProcessChannelMode(QProcess::SeparateChannels);
+    connect(m_process, qOverload<int, QProcess::ExitStatus>(&QProcess::finished),
+            this, [this](int, QProcess::ExitStatus) { finishProcess(); });
+    connect(m_process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart)
+            finishProcess();
+    });
+    connect(m_process, &QProcess::readyReadStandardOutput, this, &ImportManager::readOutput);
+    m_process->start(program, arguments);
 }
 
 // The imported file is untrusted. --sandbox stops the readers from copying
@@ -301,14 +333,18 @@ QStringList ImportManager::weavonArguments(const QString& inputPath)
         }
     }
 
-    return {
-        QStringLiteral("--compat=pandoc"), QStringLiteral("--sandbox"),
+    QStringList arguments {
+        QStringLiteral("--sandbox"),
         QDir::toNativeSeparators(source),
         QStringLiteral("-f"), m_reader,
         QStringLiteral("-t"), QStringLiteral("gfm+tex_math_dollars-tex_math_gfm-raw_html"),
         QStringLiteral("--wrap=none"), QStringLiteral("--eol=lf"),
         QStringLiteral("--lua-filter=filter.lua"),
     };
+    // Weavon's pandoc compatibility mode has no PDF reader.
+    if (m_reader != QStringLiteral("pdf"))
+        arguments.prepend(QStringLiteral("--compat=pandoc"));
+    return arguments;
 }
 
 void ImportManager::readOutput()
@@ -359,11 +395,28 @@ void ImportManager::finishProcess()
     process->deleteLater();
     m_workDir.reset();
 
+    if (succeeded && m_reader.isEmpty()
+        && result.value(QStringLiteral("route")).toString() == QStringLiteral("text")) {
+        startTextPdf();
+        return;
+    }
+    // Weavon failing on a text PDF, or finding a page it cannot read, leaves
+    // the document to AnyDoc rather than importing it with pages missing.
+    if (m_reader == QStringLiteral("pdf") && !m_timedOut
+        && (!succeeded || m_output.trimmed().isEmpty()
+            || stderrText.contains(QStringLiteral("W_PDF_SCANNED_PAGE_NEEDS_OCR")))) {
+        startAnyDoc(false);
+        return;
+    }
+
     if (succeeded && m_reader.isEmpty()) {
         Outcome outcome;
         outcome.droppedImages = result.value(QStringLiteral("droppedImages")).toInt();
         outcome.ocrPages = result.value(QStringLiteral("ocrPages")).toInt();
         outcome.ocrLanguage = result.value(QStringLiteral("ocrLanguage")).toString();
+        outcome.skippedPages = result.value(QStringLiteral("skippedPages")).toInt();
+        outcome.missingOcrLanguage = result.value(QStringLiteral("missingLanguage")).toString();
+        outcome.ocrLanguageGuessed = result.value(QStringLiteral("ocrLanguageGuessed")).toBool();
         emit converted(m_purpose, m_markdownPath, outcome);
         return;
     }
@@ -428,9 +481,27 @@ void ImportManager::finishWeavon(bool succeeded, int exitCode, const QString& st
     static const QRegularExpression imagesRe(QStringLiteral("fastmd-images:(\\d+)"));
     Outcome outcome;
     outcome.droppedImages = imagesRe.match(stderrText).captured(1).toInt();
+    outcome.textLayer = m_reader == QStringLiteral("pdf");
     outcome.skippedReferences = stderrText.contains(QStringLiteral("Could not load include file"))
         || stderrText.contains(QStringLiteral("Could not fetch resource"));
     emit converted(m_purpose, m_markdownPath, outcome);
+}
+
+QString ImportManager::ocrNotice(const Outcome& outcome)
+{
+    QStringList notes;
+    if (outcome.skippedPages > 0) {
+        notes << tr("%n page(s) could not be fully read. Each one is marked in the text.", nullptr,
+                    outcome.skippedPages);
+        if (!outcome.missingOcrLanguage.isEmpty())
+            notes << tr("Windows has no text recognition (OCR) installed for %1. In Windows Settings, "
+                        "open Time & language > Language & region, add a language that offers Optical "
+                        "character recognition, then import again.").arg(outcome.missingOcrLanguage);
+    }
+    if (outcome.ocrLanguageGuessed)
+        notes << tr("Scanned pages were read as %1, because the document does not show which language "
+                    "it uses. If it is in another language, the text may be wrong.").arg(outcome.ocrLanguage);
+    return notes.join(QStringLiteral("\n\n"));
 }
 
 // Codes come from AnyDoc's ConvertError::code() plus the wrapper's own. They

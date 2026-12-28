@@ -12,6 +12,51 @@
 
 namespace {
 
+// One page per entry: its lines of text, or a blank picture when empty.
+QByteArray samplePdf(const QList<QByteArrayList>& pages)
+{
+    QByteArrayList objects {
+        "<< /Type /Catalog /Pages 2 0 R >>", QByteArray(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+        "<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray "
+        "/BitsPerComponent 8 /Length 1 >>\nstream\n\xff\nendstream",
+    };
+    QByteArray kids;
+    for (const QByteArrayList& lines : pages) {
+        QByteArray content = "q 500 0 0 700 40 60 cm /Im1 Do Q";
+        if (!lines.isEmpty()) {
+            content = "BT /F1 11 Tf 16 TL 50 780 Td ";
+            for (const QByteArray& line : lines)
+                content += "(" + line + ") Tj T* ";
+            content += "ET";
+        }
+        const int number = int(objects.size()) + 1;
+        kids += QByteArray::number(number) + " 0 R ";
+        objects << "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << "
+                       + QByteArray(lines.isEmpty() ? "/XObject << /Im1 4 0 R >>" : "/Font << /F1 3 0 R >>")
+                       + " >> /Contents " + QByteArray::number(number + 1) + " 0 R >>";
+        objects << "<< /Length " + QByteArray::number(content.size()) + " >>\nstream\n" + content + "\nendstream";
+    }
+    objects[1] = "<< /Type /Pages /Kids [" + kids + "] /Count " + QByteArray::number(pages.size()) + " >>";
+
+    QByteArray pdf = "%PDF-1.4\n";
+    QByteArray table = "0000000000 65535 f \n";
+    for (int i = 0; i < objects.size(); ++i) {
+        table += QByteArray::number(pdf.size()).rightJustified(10, '0') + " 00000 n \n";
+        pdf += QByteArray::number(i + 1) + " 0 obj\n" + objects[i] + "\nendobj\n";
+    }
+    const QByteArray size = QByteArray::number(objects.size() + 1);
+    const QByteArray start = QByteArray::number(pdf.size());
+    return pdf + "xref\n0 " + size + "\n" + table + "trailer\n<< /Size " + size
+        + " /Root 1 0 R >>\nstartxref\n" + start + "\n%%EOF\n";
+}
+
+const QByteArrayList kProse {
+    "The quarterly report describes how the team improved the import pipeline.",
+    "Every page of this sample holds ordinary selectable text in English.",
+    "Reliable text layers should be converted without any recognition step.",
+};
+
 struct Result {
     bool ok = false;
     QString markdown;
@@ -39,6 +84,9 @@ private slots:
     void existingDestinationIsKept();
     void destructionStopsTheConverter();
     void anyDocStillImports();
+    void textPdfGoesToWeavon();
+    void imagePagesAreNeverDroppedSilently();
+    void scannedPdfGoesToAnyDoc();
 
 private:
     QString source(const QString& name, const QByteArray& bytes);
@@ -319,6 +367,45 @@ void ImportConversionTest::anyDocStillImports()
     const Result result = run(source(QStringLiteral("table.CSV"), "name,qty\napple,2\n"));
     QVERIFY2(result.ok, qPrintable(result.message));
     QVERIFY2(result.markdown.contains(QStringLiteral("| apple")), qPrintable(result.markdown));
+}
+
+void ImportConversionTest::textPdfGoesToWeavon()
+{
+    if (!QFileInfo::exists(ImportManager::converterPath()))
+        QSKIP("AnyDoc is not staged");
+    // Spaced leaders used to make AnyDoc treat the page as needing OCR.
+    const QByteArrayList form = kProse + QByteArrayList { "Name: " + QByteArray(". ").repeated(80) };
+    const Result result = run(source(QStringLiteral("text.PDF"), samplePdf({ form, kProse })));
+    QVERIFY2(result.ok, qPrintable(result.message));
+    QVERIFY2(result.outcome.textLayer, qPrintable(result.markdown));
+    QCOMPARE(result.outcome.ocrPages, 0);
+    QCOMPARE(result.outcome.skippedPages, 0);
+    QVERIFY2(result.markdown.contains(QStringLiteral("quarterly report")), qPrintable(result.markdown));
+}
+
+void ImportConversionTest::imagePagesAreNeverDroppedSilently()
+{
+    if (!QFileInfo::exists(ImportManager::converterPath()))
+        QSKIP("AnyDoc is not staged");
+    const Result result = run(source(QStringLiteral("mixed.pdf"), samplePdf({ kProse, {}, kProse })));
+    QVERIFY2(result.ok, qPrintable(result.message));
+    QVERIFY(!result.outcome.textLayer);
+    // The picture holds no words, so its page has to be reported instead.
+    QCOMPARE(result.outcome.skippedPages, 1);
+    QVERIFY2(result.markdown.contains(QStringLiteral("Page 2 was not fully read")), qPrintable(result.markdown));
+    QCOMPARE(result.markdown.count(QStringLiteral("quarterly report")), 2);
+}
+
+void ImportConversionTest::scannedPdfGoesToAnyDoc()
+{
+    if (!QFileInfo::exists(ImportManager::converterPath()))
+        QSKIP("AnyDoc is not staged");
+    const Result result = run(source(QStringLiteral("scan.pdf"), samplePdf({ {} })));
+    QVERIFY(!result.ok);
+    // Which of the two depends on whether this Windows has any OCR language.
+    QVERIFY2(result.message.startsWith(QStringLiteral("No readable text was found"))
+                 || result.message.contains(QStringLiteral("text recognition (OCR)")),
+             qPrintable(result.message));
 }
 
 QTEST_GUILESS_MAIN(ImportConversionTest)

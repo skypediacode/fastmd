@@ -285,8 +285,14 @@ void MainWindow::ensureImportManager()
                    const ImportManager::Outcome& outcome) {
                 QGuiApplication::restoreOverrideCursor();
                 statusBar()->clearMessage();
+                const QString notice = ImportManager::ocrNotice(outcome);
+                const auto showNotice = [this, &notice] {
+                    if (!notice.isEmpty())
+                        themedWarning(this, tr("Check the imported text"), notice);
+                };
                 if (purpose == ImportManager::Purpose::InsertContent) {
                     finishInsertContentFromFile(markdownPath, outcome.droppedImages);
+                    showNotice();
                     return;
                 }
                 // Opened through the normal path, so the tab carries the
@@ -304,6 +310,7 @@ void MainWindow::ensureImportManager()
                 if (outcome.skippedReferences)
                     status += QLatin1Char(' ') + tr("Referenced files were not included.");
                 statusBar()->showMessage(status, 6000);
+                showNotice();
             });
     connect(m_importManager, &ImportManager::ocrProgress, this, [this](int page, int total) {
         statusBar()->showMessage(tr("Reading scanned page %1 of %2…").arg(page).arg(total));
