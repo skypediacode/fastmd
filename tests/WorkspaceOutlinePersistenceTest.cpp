@@ -15,15 +15,18 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFileSystemModel>
+#include <QHeaderView>
 #include <QInputMethodEvent>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QListView>
+#include <QScrollBar>
 #include <QSignalSpy>
 #include <QStandardItemModel>
 #include <QSettings>
 #include <QSplitter>
 #include <QSplitterHandle>
+#include <QStyleFactory>
 #include <QStackedWidget>
 #include <QTemporaryDir>
 #include <QTreeView>
@@ -253,6 +256,39 @@ void defaults()
         window.workspace();
         CHECK(std::abs(window.outlineRatio() - 1.0 / 3.0) < 0.01);
     }
+}
+
+void defaultNameColumnFitsViewport()
+{
+    std::printf("G: default Name column fits the viewport beside the Reveal button\n");
+    QSettings().clear();
+    // The app runs Qt's Windows 11 style; its scrollbar width sets the tree viewport.
+    QApplication::setStyle(QStyleFactory::create(QStringLiteral("windows11")));
+    QTemporaryDir folder;
+    CHECK(folder.isValid());
+    // Enough rows to show the vertical scrollbar, which narrows the viewport.
+    for (int i = 0; i < 80; ++i) {
+        QFile file(folder.filePath(QStringLiteral("note%1.md").arg(i)));
+        CHECK(file.open(QIODevice::WriteOnly));
+        file.close();
+    }
+    QWidget window;
+    WorkspacePanelController controller(&window, [] { return QString(); }, [] { return false; });
+    auto* layout = new QHBoxLayout(&window);
+    layout->addWidget(controller.panelWidget());
+    controller.panelWidget()->setFixedWidth(380);
+    window.resize(400, 600);
+    controller.setRoot(folder.path(), false);
+    controller.setVisible(true, false);
+    window.show();
+    settle();
+    QTreeView* tree = controller.treeView();
+    CHECK(tree != nullptr);
+    if (!tree)
+        return;
+    CHECK(QTest::qWaitFor([&] { return tree->verticalScrollBar()->isVisible(); }, 5000));
+    settle();
+    CHECK(tree->header()->sectionSize(0) <= tree->viewport()->width());
 }
 
 void modeToggleBehavior()
@@ -815,6 +851,7 @@ int main(int argc, char** argv)
     searchSeeding();
     WorkspaceFileSearchNavigationTest::run();
     startupTreeBuild();
+    defaultNameColumnFitsViewport();
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

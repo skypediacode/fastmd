@@ -149,7 +149,10 @@ private:
 
 namespace
 {
-    constexpr int kDefaultNameColumnWidth = 380;
+    // The 372px tree viewport (380px panel less its insets) keeps a 12-16px
+    // vertical scrollbar beside the Name column without horizontal overflow, so
+    // the hover Reveal button (8px inside the Name column's edge) stays visible.
+    constexpr int kDefaultNameColumnWidth = 352;
 
     QString searchListStyle(bool dark)
     {
