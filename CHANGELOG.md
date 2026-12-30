@@ -1,5 +1,10 @@
 # FastMD Changelog
 
+## [3.10.9] - 2026-12-30
+
+### Fixed
+- The default Name column in the Workspace file list fits the panel beside the Reveal button, so the button no longer runs past the edge of the list.
+
 ## [3.10.8] - 2026-12-28
 
 ### Added
