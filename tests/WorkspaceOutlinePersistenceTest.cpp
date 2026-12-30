@@ -3,6 +3,7 @@
 // the restart boundary; the exact state written by shutdown is read back.
 #include "WorkspacePanelController.h"
 #include "ShellWarmUp.h"
+#include "Stylesheet.h"
 #include "ThemedSplitter.h"
 #include "WorkspaceSearchPanel.h"
 
@@ -12,6 +13,7 @@
 #include <QDir>
 #include <QEventLoop>
 #include <QImage>
+#include <QMouseEvent>
 #include <QFile>
 #include <QFileInfo>
 #include <QFileSystemModel>
@@ -262,33 +264,62 @@ void defaultNameColumnFitsViewport()
 {
     std::printf("G: default Name column fits the viewport beside the Reveal button\n");
     QSettings().clear();
-    // The app runs Qt's Windows 11 style; its scrollbar width sets the tree viewport.
     QApplication::setStyle(QStyleFactory::create(QStringLiteral("windows11")));
-    QTemporaryDir folder;
-    CHECK(folder.isValid());
-    // Enough rows to show the vertical scrollbar, which narrows the viewport.
-    for (int i = 0; i < 80; ++i) {
-        QFile file(folder.filePath(QStringLiteral("note%1.md").arg(i)));
-        CHECK(file.open(QIODevice::WriteOnly));
-        file.close();
+    // The app-wide stylesheet's 12px tree scrollbar sets the viewport width.
+    qApp->setStyleSheet(AppStyle::light());
+    // 80 rows show the vertical scrollbar; 3 rows do not.
+    for (const int fileCount : {80, 3}) {
+        QTemporaryDir folder;
+        CHECK(folder.isValid());
+        for (int i = 0; i < fileCount; ++i) {
+            QFile file(folder.filePath(QStringLiteral("note%1.md").arg(i)));
+            CHECK(file.open(QIODevice::WriteOnly));
+            file.close();
+        }
+        QWidget window;
+        WorkspacePanelController controller(&window, [] { return QString(); }, [] { return false; });
+        auto* layout = new QHBoxLayout(&window);
+        layout->addWidget(controller.panelWidget());
+        controller.panelWidget()->setFixedWidth(380);
+        window.resize(400, 600);
+        controller.setRoot(folder.path(), false);
+        controller.setVisible(true, false);
+        window.show();
+        settle();
+        QTreeView* tree = controller.treeView();
+        CHECK(tree != nullptr);
+        if (!tree)
+            continue;
+        const bool scrollbar = fileCount > 3;
+        CHECK(QTest::qWaitFor([&] { return tree->verticalScrollBar()->isVisible() == scrollbar; }, 5000));
+        settle();
+        const int column = tree->header()->sectionSize(0);
+        const int viewport = tree->viewport()->width();
+        CHECK(column <= viewport);
+        if (scrollbar)
+            CHECK(column == viewport);
+        CHECK(!tree->horizontalScrollBar()->isVisible());
+
+        // Hover a file row the way the pointer does (row 0 may be the ".."
+        // parent entry, which shows no Reveal button); the button must then sit
+        // wholly inside the viewport.
+        const int rowHeight = tree->sizeHintForRow(0);
+        const QModelIndex row = tree->indexAt(QPoint(20, rowHeight + rowHeight / 2));
+        CHECK(row.isValid());
+        if (row.isValid()) {
+            const QPoint center = tree->visualRect(row).center();
+            QMouseEvent move(QEvent::MouseMove, QPointF(center), QPointF(center), Qt::NoButton,
+                             Qt::NoButton, Qt::NoModifier);
+            QApplication::sendEvent(tree->viewport(), &move);
+        }
+        const auto* reveal = tree->viewport()->findChild<QToolButton*>(QStringLiteral("workspaceRevealButton"));
+        CHECK(reveal != nullptr);
+        if (reveal) {
+            CHECK(reveal->isVisible());
+            CHECK(tree->viewport()->rect().contains(reveal->geometry()));
+        }
     }
-    QWidget window;
-    WorkspacePanelController controller(&window, [] { return QString(); }, [] { return false; });
-    auto* layout = new QHBoxLayout(&window);
-    layout->addWidget(controller.panelWidget());
-    controller.panelWidget()->setFixedWidth(380);
-    window.resize(400, 600);
-    controller.setRoot(folder.path(), false);
-    controller.setVisible(true, false);
-    window.show();
-    settle();
-    QTreeView* tree = controller.treeView();
-    CHECK(tree != nullptr);
-    if (!tree)
-        return;
-    CHECK(QTest::qWaitFor([&] { return tree->verticalScrollBar()->isVisible(); }, 5000));
-    settle();
-    CHECK(tree->header()->sectionSize(0) <= tree->viewport()->width());
+    qApp->setStyleSheet(QString());
 }
 
 void modeToggleBehavior()
